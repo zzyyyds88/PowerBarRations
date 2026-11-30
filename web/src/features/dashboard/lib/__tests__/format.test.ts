@@ -32,7 +32,7 @@ describe('formatModelThroughput', () => {
   })
 
   it('returns null for failover-only models (no clean samples)', () => {
-    // deepseek-flash / deepseek-v4.1-flash 的请求全部经过 3~5 次故障转移，
+    // 两个高频模型的请求全部经过 3~5 次故障转移，
     // total_attempts > 1，干净样本为 0；服务状态只显示 p50，不出现孤零零的 `-`。
     expect(formatModelThroughput({ output_tps: 0, tps_samples: 0 })).toBeNull()
   })

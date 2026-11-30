@@ -32,15 +32,15 @@ const CATALOG: PBRChannelCatalogEntry[] = [
   {
     name: 'ch-b',
     enabled: true,
-    models: ['glm-5.3-flash'],
-    model_mapping: { 'glm-5.3-flash': 'deepseek-v4.2-flash' },
+    models: ['model-beta'],
+    model_mapping: { 'model-beta': 'upstream-model-v2' },
   },
 ]
 
 describe('resolvedUpstreamForMember', () => {
   it('returns the mapping target when the selected model is mapped', () => {
-    expect(resolvedUpstreamForMember('ch-b', 'glm-5.3-flash', CATALOG)).toBe(
-      'deepseek-v4.2-flash'
+    expect(resolvedUpstreamForMember('ch-b', 'model-beta', CATALOG)).toBe(
+      'upstream-model-v2'
     )
   })
 
@@ -68,18 +68,18 @@ describe('resolvedUpstreamForMember', () => {
   // 池化车道（车道名 ≠ 成员所选模型）也必须命中映射：本函数不接收车道名，
   // 因此结果只随渠道映射变化，这正是"改名在渠道配置一次"的兑现。
   it('follows the channel mapping so a mapping edit changes the displayed name', () => {
-    const before = resolvedUpstreamForMember('ch-b', 'glm-5.3-flash', CATALOG)
-    const after = resolvedUpstreamForMember('ch-b', 'glm-5.3-flash', [
+    const before = resolvedUpstreamForMember('ch-b', 'model-beta', CATALOG)
+    const after = resolvedUpstreamForMember('ch-b', 'model-beta', [
       CATALOG[0],
       {
         name: 'ch-b',
         enabled: true,
-        models: ['glm-5.3-flash'],
-        model_mapping: { 'glm-5.3-flash': 'deepseek-v4.3-flash' },
+        models: ['model-beta'],
+        model_mapping: { 'model-beta': 'upstream-model-v3' },
       },
     ])
-    expect(before).toBe('deepseek-v4.2-flash')
-    expect(after).toBe('deepseek-v4.3-flash')
+    expect(before).toBe('upstream-model-v2')
+    expect(after).toBe('upstream-model-v3')
   })
 
   it('uses the same-name channel that declares the selected model', () => {
