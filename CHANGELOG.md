@@ -26,6 +26,7 @@
   状态码范围与关键词写入时校验。
 
 ### Added
+- **成员组拖拽排序与空组**（ADR 0009 2026-11-30 修订）：组间 `priority` 决定管理面列表/选料器顺序，`PUT /api/member-groups/order` 整体落库（不参与选路）；成员组允许没有成员，作为可回填的占位配置，创建/更新不再拒绝空组。
 - **出站准入控制**（ADR 0012、routing-spec §3.2）：渠道级 `rate_limits`（按模型）支持
   `max_concurrency`（含 `-1` 自适应 AIMD）、`max_rpm`、`queue_limit`、`queue_wait_seconds`；
   默认不限制，按渠道显式开启；准入排队超界时模型面返回 `429` + `Retry-After`，

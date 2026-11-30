@@ -333,6 +333,7 @@
 {
   "name": "group-alpha",
   "enabled": true,
+  "priority": 10,
   "members": [
     { "channel": "channel-a", "model": "model-x", "public_alias": "", "priority": 2, "enabled": true },
     { "channel": "channel-b", "model": "model-y", "public_alias": "", "priority": 1, "enabled": true,
@@ -346,6 +347,8 @@
 
 - 成员组的成员与车道散成员**同构**：`channel`（渠道名）+ 所选 `model` + `public_alias` + `priority`（**组内顺序**，数字大者优先，数组顺序即写库顺序）+ `enabled`（组内成员级人工停用，三态写入口径同 §4.2）+ `overrides`（成员级六键覆盖，进入所有引用它的车道共享）。
 - 组名全局唯一，与渠道名、车道名互不冲突（各是独立命名空间）。
+- **`priority` 是组间显示顺序**（数字大者靠前，同值按组名升序）：只影响管理面列表与选料器的排列，**不参与选路**；车道只决定组引用在链上的位置，组内成员顺序仍由 `members[].priority` 表达。新建组默认 `0`；整体拖拽排序走 §5.2.1 的 `PUT /api/member-groups/order`。
+- **组可以为空**：空组是合法的占位配置（先建组、后填成员），创建/更新都不再拒绝 `[]`。空组展开后贡献零个成员，不改变车道链上的其他成员；若车道链展开后一个有效成员都没有，则按既有"无可用"语义返回 `503`（不是配置写错误，也不是删除车道的理由）。
 - 组内 `(渠道, 所选模型)` 唯一（同车道口径）；引用了悬空渠道的成员同样标 `orphan`（只读）。
 - **两层开关**：本对象的 `enabled` 是**组全局开关**；车道侧引用元素另有自己的 `enabled`（§4.2）。两层开关与组内成员停用的生效判定：routing-spec §1.4。
 - `referenced_by`（只读）：引用该组的车道名列表，供删除确认与排障。
@@ -437,13 +440,14 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/member-groups` | 列表（不分页，含 `referenced_by`）；组内成员按 `priority` 降序 |
+| GET | `/api/member-groups` | 列表（不分页，含 `referenced_by`）；**组间按 `priority` 降序、同值按组名升序**；组内成员按 `priority` 降序 |
 | GET | `/api/member-groups/{name}` | 详情（写后回读同形）；不存在 → 404 `member_group_not_found` |
-| POST | `/api/member-groups` | 创建：body `{name, enabled?, members: [...]}`（成员字段同 §4.5，`enabled` 省略 = 启用）；空名/空成员 → 422；重名 → 409 `conflict`；成员渠道不存在或重名歧义 → 422 `validation_failed`；组内 `(渠道, 模型)` 重复 → 422 `duplicate_member` |
-| PUT | `/api/member-groups/{name}` | 全量 upsert：body 同创建（含 `members` 整体替换，三态 `enabled` 口径同 §4.2）；**`members` 省略 = 保留现有成员**，显式 `[]` → 422 `group_has_no_members`（组不允许空，空组没有存在意义——删组即可）；组内顺序/成员/开关的改动对引用它的车道**立即生效**（解析层展开，无缓存重存） |
+| POST | `/api/member-groups` | 创建：body `{name, enabled?, members?}`（成员字段同 §4.5，`enabled` 省略 = 启用；`members` 省略/`[]` = 创建空组）；空名 → 422；重名 → 409 `conflict`；成员渠道不存在或重名歧义 → 422 `validation_failed`；组内 `(渠道, 模型)` 重复 → 422 `duplicate_member` |
+| PUT | `/api/member-groups/{name}` | 全量 upsert：body 同创建（含 `members` 整体替换，三态 `enabled` 口径同 §4.2）；**`members` 省略 = 保留现有成员**，显式 `[]` = 清空成员（允许空组）；组内顺序/成员/开关的改动对引用它的车道**立即生效**（解析层展开，无缓存重存）；本端点不改组间顺序 |
+| PUT | `/api/member-groups/order` | **整体排序（拖拽落库）**：body `{names:[...]}` 必须**恰好包含全部组名各一次**（否则 400 `validation_failed`）；按数组顺序把 `priority` 重写为 `N..1`；成功 `{"changed":n}`；`dry_run=true` 走 preview |
 | DELETE | `/api/member-groups/{name}` | **级联删除**：移除所有车道上的该组引用；链因此为空的车道整条删除。成功 `{"deleted":true,"name":"...","cleaned_lanes":[...],"deleted_lanes":[...]}`；确认框必须展示 `referenced_by`（ui-spec §6.3） |
 
-- 审计：`POST/PUT` 记 `resource=member_group`、`action=add|update`；`DELETE` 记 `action=delete`。摘要口径同 §2.7。
+- 审计：`POST/PUT` 记 `resource=member_group`、`action=add|update`（排序记为 `name=order`）；`DELETE` 记 `action=delete`。摘要口径同 §2.7。
 - **组的启停即改写 `PUT /api/member-groups/{name}` 的 `enabled`**——组全局关闭后，所有引用它的车道里该组成员立即按"人工停用"跳过（routing-spec §1.4：不写冷却、不动熔断、留痕 `disabled`），重新打开立即恢复。
 
 ### 5.3 渠道
@@ -454,7 +458,7 @@
 | GET | `/api/channels/{name}` | 详情 |
 | PUT | `/api/channels/{name}` | 全量 upsert（`key` 只写不读）；`model_mapping` 为"路由键 → 上游真名"的 JSON dict。**收窄 `models` 时按成员所选模型判定**：被移除模型仍被车道/成员组引用则 409 `conflict`，**车道名在 `error.details.lanes`、成员组名在 `error.details.groups`**（机器可判定，不要解析 message）。`?force=1` 只允许清理散成员（从命中车道移除本渠道的**被移除模型**成员，成员清空的空车道整条删除）；**成员组引用一律阻断，必须先编辑组**。发生清理时响应附带 `cleaned_lanes` / `deleted_lanes` |
 | DELETE | `/api/channels/{name}` | 删除；被车道或成员组引用时 409 `conflict`，引用它的车道名在 `error.details.lanes`、成员组名在 `error.details.groups`。**严格语义不变**；控制台"删除"入口走下面的 retire |
-| POST | `/api/channels/{name}/retire?dry_run=` | **退役编排**（design-v1 §7.9）：事务内 停用 → 移除全部散成员（成员清空的车道整条删除）→ 从成员组移除条目（**组保留**；变空组列在 `groups_emptied`）→ 通过空组失效的车道一并删除 → 删除渠道 → 历史标记（`pbr_request_logs` 按 `member_channel_id`、`pbr_stats_hourly` 的 `channel`/`channel_model` 组键改写为 `原名（已退役 YYYY-MM-DD HH:MM）`）。成功返回 `{"retired":true,"name",lanes_cleaned,lanes_deleted,groups_affected,groups_emptied,manual_lanes_cleared,logs_renamed,stats_rows_renamed,pending_async_objects}`。`dry_run=true` 返回 `{dry_run:true,plan:{...}}`（逐项预览，不落库）；`dry_run` 类别 preview |
+| POST | `/api/channels/{name}/retire?dry_run=` | **退役编排**（design-v1 §7.9）：事务内 停用 → 移除全部散成员（成员清空的车道整条删除）→ 从成员组移除条目（**组保留**；变空组列在 `groups_emptied`，空组继续作为合法占位）→ 因组变空而失去全部有效成员的车道一并删除 → 删除渠道 → 历史标记（`pbr_request_logs` 按 `member_channel_id`、`pbr_stats_hourly` 的 `channel`/`channel_model` 组键改写为 `原名（已退役 YYYY-MM-DD HH:MM）`）。成功返回 `{"retired":true,"name",lanes_cleaned,lanes_deleted,groups_affected,groups_emptied,manual_lanes_cleared,logs_renamed,stats_rows_renamed,pending_async_objects}`。`dry_run=true` 返回 `{dry_run:true,plan:{...}}`（逐项预览，不落库）；`dry_run` 类别 preview |
 | GET | `/api/channels/status` | **全部渠道的状态汇总**（只读）：`?window=24h` 或 `7d`（默认 `24h`）。形状与口径见 §6.12；控制台「渠道状态」页用它一次取全量。任一统计/引用查询失败 → `503 stats_unavailable`（不得用全 0 冒充"没有请求"） |
 | GET | `/api/channel-speed` | **按渠道聚合的实时速度**（只读）：`?from=&to=`（省略 = 最近 15 分钟）。按渠道返回请求数、成功率、延迟分位、输出速度（干净样本 tps）与 Token；只返回配置的渠道，空闲渠道也出现并带零值。形状与口径见 §6.14 |
 | GET | `/api/channels/{name}/status` | **单渠道状态详情**（只读）：配置摘要 + 车道引用 + 成员运行态（冷却/熔断）+ 窗口统计与逐日序列 + 最近失败 + 探活历史 + 上游模型变动提示。形状与口径见 §6.12；任一项统计/引用/日志查询失败 → `503 stats_unavailable`，不返回全 0 的假状态 |
@@ -597,8 +601,8 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/export` | 导出完整配置 JSON（不含密钥明文与哈希）。渠道对象**逐字段导出**（含 `models` / `param_override` / `proxy` / **`prices`** / **`rate_limits`** / **`model_mapping`** / **`status_code_mapping`** / `enabled`，密钥只有 `key_set`）；客户端密钥含 `key_prefix` 与全部策略字段（不含明文与哈希）；含 `lanes`（含成员与 `overrides`，成员**恒带 `enabled`**，组引用元素原样导出）、**`member_groups`（含组内成员与组开关）**与 `system_options`。 |
-| POST | `/api/import?dry_run=` | 导入并可选 dry-run，返回 diff。字段缺席 = 保持原值；显式空值（`{}` / `[]` / `""`） = 清空。**成员的 `enabled` 必须随导出/导入往返**（导出的关闭状态在导入后仍是关闭；导入文件里省略该字段按 §4.2 的三态规则处理：新建成员 = 启用、命中既有成员 = 保留原值），否则"导出→清空→导入"会把运维人工停用的成员静默放回选路。**成员组先于车道导入**（车道链上的组引用按组名解析；bundle 与库里都没有的组引用从链上跳过并计入 `warnings`）。**导出文件只用于同版本 PBR 实例间还原配置**（bundle 内声明的渠道在构造车道时即视为存在，成员按名字回填真实渠道 id）；只有"bundle 与库里都没有"的成员才被跳过，并在 `warnings` / `diff.skipped` 列出，成员清空的启用车道转为停用。**它不是旧系统迁移或数据恢复工具；密钥明文不在文件里** |
+| GET | `/api/export` | 导出完整配置 JSON（不含密钥明文与哈希）。渠道对象**逐字段导出**（含 `models` / `param_override` / `proxy` / **`prices`** / **`rate_limits`** / **`model_mapping`** / **`status_code_mapping`** / `enabled`，密钥只有 `key_set`）；客户端密钥含 `key_prefix` 与全部策略字段（不含明文与哈希）；含 `lanes`（含成员与 `overrides`，成员**恒带 `enabled`**，组引用元素原样导出）、**`member_groups`（含组内成员、组开关与 `priority`；空组照常导出）**与 `system_options`。 |
+| POST | `/api/import?dry_run=` | 导入并可选 dry-run，返回 diff。字段缺席 = 保持原值；显式空值（`{}` / `[]` / `""`） = 清空。**成员的 `enabled` 必须随导出/导入往返**（导出的关闭状态在导入后仍是关闭；导入文件里省略该字段按 §4.2 的三态规则处理：新建成员 = 启用、命中既有成员 = 保留原值），否则"导出→清空→导入"会把运维人工停用的成员静默放回选路。**成员组先于车道导入**（车道链上的组引用按组名解析；bundle 与库里都没有的组引用从链上跳过并计入 `warnings`）；组条目全部因渠道缺失被剔除时**保留空组**并告警，不再丢弃组与它的车道引用。`member_groups[].priority` 随 bundle 往返，导入后组间顺序与导出时一致。**导出文件只用于同版本 PBR 实例间还原配置**（bundle 内声明的渠道在构造车道时即视为存在，成员按名字回填真实渠道 id）；只有"bundle 与库里都没有"的成员才被跳过，并在 `warnings` / `diff.skipped` 列出，成员清空的启用车道转为停用。**它不是旧系统迁移或数据恢复工具；密钥明文不在文件里** |
 | — | `diff` 形状（import 响应） | **组名与导出体刻意不同名，两组都是稳定契约**：`diff.channels` / `diff.lanes` / **`diff.keys`** 是 `{add, update, unchanged, remove, skipped}` 五数组；**`diff.options` 是 `{"changed": [...]}`**（不是五数组）。注意命名差异：导出体里叫 `client_keys`、`system_options`，diff 里叫 `keys`、`options`——按本节取键，不要按导出体字段名去取 `diff.client_keys`（会拿到 `undefined`，把"有变更"误判成"无变更"）。 |
 
 ### 5.7 模型路由（车道）
@@ -756,6 +760,7 @@ curl -s $PBR/api/routes/model-1 -H "Authorization: Bearer $ADMIN_KEY"
 | POST | `/api/model-catalog/sync-upstream` | `diff.model_metadata.{add,update,remove}` |
 | POST | `/api/member-groups` | `diff.member_groups.add` |
 | PUT | `/api/member-groups/{name}` | `diff.member_groups.update` |
+| PUT | `/api/member-groups/order` | `diff.member_groups.update`（`name=order`；只做顺序校验，不落库） |
 | DELETE | `/api/member-groups/{name}` | `diff.member_groups.remove` + `diff.lanes.{update,remove}`（级联清理组引用） |
 | POST | `/api/stats/rebuild` | 将重建的聚合行数、保留桶数（`preserved_buckets`）与成本合计差异（before/after）；不落库 |
 | DELETE | `/api/system/log-files` | `diff.log_files.remove`（将删的文件名） |
