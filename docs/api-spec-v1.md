@@ -183,7 +183,7 @@
     "member_max_attempts": 2,
     "member_retry_interval_seconds": 3,
     "member_non_stream_response_timeout_seconds": 120,
-    "member_stream_first_event_timeout_seconds": 30,
+    "member_stream_first_event_timeout_seconds": 120,
     "member_cooldown_seconds": 60,
     "member_affinity_seconds": 0
   },
@@ -205,6 +205,7 @@
 - **`priority` 是车道内顺序，数字大者优先**（示例中的 2/1 表示 channel-a 先试）。控制台按成员行的位置维护顺序（**拖拽或上移/下移**，见 ui-spec §6.3），写库即该值；成员数组顺序与 `priority` 降序一致，界面不暴露 `priority` 数字输入。
 - **成员没有 `weight` 字段**（随 `weighted` 模式一并删除）；旧配置里出现会被忽略。
 - `overrides` 为成员级六键覆盖，省略字段表示继承车道。**读回口径**：`GET /api/routes/{model}`（编排器草稿来源）**恒回**，无覆盖时为 `{}`；`GET /api/lanes/{name}`（纯查看面）只在有覆盖时给出——"缺席"与"空对象"在继承语义下等价，不影响回填（§5.7）。
+- **`config` 是键级补丁（单处规范）**：`PUT /lanes/{name}` 省略整个 `config` = 保持原值；给出对象时，**缺席的键保留原值**，显式给出的键覆盖（给出全部六键即整体替换）。缺少"部分键"必须保留而不是回落 0——`member_retry_interval_seconds` 的合法值包含 `0`，把缺席当零值会把"没配这个字段"静默变成"显式不重试"（2026-11-27 生产实修踩过）。未知键、负值、超上限一律 `400 validation_failed`（`hint` 指出字段），且失败不写库。新建车道时缺席键在读取/生效时回落到 `lane_defaults`（§6.9）。
 - **成员级 `enabled`（人工停用开关，可逆）**：`false` 表示"该成员临时不参与选路"，**不是删除成员的别名**——它仍留在成员链里、仍占 `priority`、仍出现在所有成员读端点与导出文件里，随时可重新打开。后果固定为：failover 跳过该成员并在 `attempts[].status` 留痕为 `disabled`（与 `cooldown`/`circuit_break`/`skipped` 可区分，算法见 routing-spec §2.2/§9）；`manual` 模式下 `active_member` 被关闭时该模型按"**无可用**"处理，**不换人**（manual 没有替代者，见 routing-spec §2.1）；**切换开关不写冷却、不改熔断状态**（冷却/熔断是运行态故障统计，开关是配置态人工干预，两者不得互相污染）。把一条车道的成员**全部**关闭后，模型仍在 `GET /api/models` 列出、调用返回 `503 no_available_member`——与"上游全挂"同形，但排障时靠 `disabled_member_count`（§5.7）与健康快照的 `enabled`（§6.5）区分"我关的"与"上游挂了"。**全部成员被关闭不是写入错误**：它不同于空成员链（后者仍按 `422 lane_has_no_members` 拒绝），"关掉一切但保留配置"是合法的人工干预状态。**同理，`manual` 车道的 `active_member` 指向一个被停用的成员也不返回 422**——该组合运行期必然 `503` 且不换人，但"先关成员、再改别的配置"是合法的中间态，硬拒会把调用方锁在编辑之外；界面必须行内告警让用户看见（ui-spec §6.3），API 侧不拦。
 - **`enabled` 的写入是三态（可空布尔）**：请求体成员**省略** `enabled` 时，**新建成员按"启用"处理、既有成员保留原值**；显式 `true`/`false` 生效。"既有成员"按成员唯一键 `(channel, model)` 与该车道当前成员链匹配（ADR 0006/0008）；改了这个键即视为新成员，按"新建 → 启用"处理。**为什么必须三态**：成员写入是**全量替换**（§5.2），若缺省按 `false` 处理，任何不带该字段的调用方一发请求就会把整条成员链关掉。
 - **开关不进 `overrides`**：`overrides` 是六键**数值**覆盖容器（六个 `*int`，`nil` = 继承车道），人工停用是一等配置态选路概念；混进去会让"继承车道"与"人工关闭"共用一个 JSON 串，并整体承受 §5.2 全量替换的清空风险。
@@ -419,7 +420,7 @@
 |---|---|---|
 | GET | `/api/lanes` | 列表（cursor） |
 | GET | `/api/lanes/{name}` | 详情（含成员）；成员**恒回** `enabled`（§4.2） |
-| PUT | `/api/lanes/{name}` | 全量 upsert；`members` **省略 = 保留现有成员链**（防呆：只改开关/六键/启停不会静默清空成员），显式 `[]` 才清空，提供时按数组顺序即优先级。**给出 `members` 即整体替换**：漏发成员就是删除它，漏发成员级字段就是清空它（`enabled` 除外——它是三态，省略 = 既有成员保留原值，§4.2） |
+| PUT | `/api/lanes/{name}` | 全量 upsert；`members` **省略 = 保留现有成员链**（防呆：只改开关/六键/启停不会静默清空成员），显式 `[]` 才清空，提供时按数组顺序即优先级。**给出 `members` 即整体替换**：漏发成员就是删除它，漏发成员级字段就是清空它（`enabled` 除外——它是三态，省略 = 既有成员保留原值，§4.2）。`config` 是**键级补丁**：缺席键保留原值，给出全部六键即整体替换（§4.2） |
 | POST | `/api/lanes/cleanup-members` | **清理悬空成员**：移除"渠道已不存在"的车道散成员与成员组内成员（历史数据修复入口）；组被清空则整组删除，成员清空的车道/组引用链整条删除。响应含 `cleaned_lanes` / `deleted_lanes` / `cleaned_groups` / `deleted_groups`；`?dry_run=true` 只返回受影响车道名与成员组名（`lanes` / `groups`） |
 | DELETE | `/api/lanes/{name}` | 删除 |
 | PUT | `/api/lanes/{name}/members` | 仅替换成员列表（有序全量，语义与 `PUT /lanes/{name}` 的 `members` 完全一致，含 `enabled` 三态与整体替换） |
@@ -628,7 +629,7 @@ curl -s $PBR/api/routes/model-1 -H "Authorization: Bearer $ADMIN_KEY"
     "member_max_attempts": 2,
     "member_retry_interval_seconds": 3,
     "member_non_stream_response_timeout_seconds": 120,
-    "member_stream_first_event_timeout_seconds": 30,
+    "member_stream_first_event_timeout_seconds": 120,
     "member_cooldown_seconds": 60,
     "member_affinity_seconds": 0
   },
@@ -885,7 +886,7 @@ curl -s -X PUT $PBR/api/lanes/lane-alpha \
       "member_max_attempts": 2,
       "member_retry_interval_seconds": 3,
       "member_non_stream_response_timeout_seconds": 120,
-      "member_stream_first_event_timeout_seconds": 30,
+      "member_stream_first_event_timeout_seconds": 120,
       "member_cooldown_seconds": 60,
       "member_affinity_seconds": 0
     },
@@ -896,7 +897,7 @@ curl -s -X PUT $PBR/api/lanes/lane-alpha \
   }'
 ```
 
-响应 = 回读后的完整 Lane 对象（§4.2）。`config` 省略时用默认值。
+响应 = 回读后的完整 Lane 对象（§4.2）。新建车道时 `config` 省略的键回落默认值；更新既有车道时 `config` 内缺席的键保持原值（键级补丁，§4.2）。
 
 - 本示例的成员**省略** `enabled` → 两条成员都按"启用"落库（三态规则，§4.2）。要临时停用某成员就显式给 `"enabled": false`；把某成员从数组里去掉是**删除**它，不是停用（整体替换，§5.2）。
 
@@ -1070,7 +1071,7 @@ curl -s -X PUT $PBR/api/system/options \
       "member_max_attempts": 2,
       "member_retry_interval_seconds": 3,
       "member_non_stream_response_timeout_seconds": 120,
-      "member_stream_first_event_timeout_seconds": 30,
+      "member_stream_first_event_timeout_seconds": 120,
       "member_cooldown_seconds": 60,
       "member_affinity_seconds": 0
     }

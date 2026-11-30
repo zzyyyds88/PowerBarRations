@@ -203,7 +203,7 @@ func TestLaneConfigDefaultsAndOverrides(t *testing.T) {
 		MemberMaxAttempts:                     2,
 		MemberRetryIntervalSeconds:            3,
 		MemberNonStreamResponseTimeoutSeconds: 120,
-		MemberStreamFirstEventTimeoutSeconds:  30,
+		MemberStreamFirstEventTimeoutSeconds:  120,
 		MemberCooldownSeconds:                 60,
 		// 亲和默认 0：不做粘滞（design-v1 §7.3）。
 		MemberAffinitySeconds: 0,
