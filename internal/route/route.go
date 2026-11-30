@@ -263,6 +263,26 @@ var requestScopedRejectMarkers = []string{
 	"unsupported_parameter",
 	"unsupported_value",
 	"automatic replay is not allowed",
+	// 上下文/输入超长：上游 often 用自然语言而非标准 error code 报告，
+	// 2026-11-30 一枝春返回 "prompt is too long: 1142886 tokens > 1048576
+	// maximum"、"Input exceeds the context limit"、"Range of input length
+	// should be [1, 1048576]" 等形态。它们都是"这份请求太大"，换成员也
+	// 不会被消化，更不能累计配置可疑的连续拒绝（routing-spec §4.1.3）。
+	"prompt is too long",
+	"prompt too long",
+	"input is too long",
+	"input too long",
+	"exceeds the context limit",
+	"range of input length",
+	"maximum context length",
+	"context length exceeded",
+	"超过模型上限",
+	"超过了模型上限",
+	"超出上下文",
+	"上下文超限",
+	// thinking 模式要求把 reasoning_content 原样回传：请求格式不满足上游，
+	// 换成员解决不了，也不是渠道配置可疑（2026-11-26 生产报文形态）。
+	"reasoning_content",
 }
 
 // IsRequestScopedUpstreamReject 判断一次 upstream_reject 是否只针对本次请求。

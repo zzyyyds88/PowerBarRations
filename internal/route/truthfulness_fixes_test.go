@@ -197,6 +197,23 @@ func TestClassifyFailedDependencyAndRequestScopedReject(t *testing.T) {
 		"无法识别的 400 仍按配置可疑处理")
 }
 
+// 2026-11-30 生产实证：一枝春对超长输入返回自然语言拒绝，旧标记只认
+// context_length_exceeded 这类 code，导致被误计入 reject_streak 触发 120s 冷却。
+// 这些真实报文形态必须被识别成请求级拒绝。
+func TestRequestScopedRejectRecognizesNaturalLanguageContextOverflow(t *testing.T) {
+	cases := []string{
+		"upstream stream rejected: prompt is too long: 1142886 tokens > 1048576 maximum: 本次输入加上历史对话超过了模型上限。请精简内容、删掉大附件，或新建任务。",
+		"status_code=400, Input exceeds the context limit (1048568 tokens). Please shorten the input.",
+		"status_code=400, Range of input length should be [1, 1048576]",
+		"status_code=400, The `reasoning_content` in the thinking mode must be passed back to the API.",
+	}
+	for _, msg := range cases {
+		err := types.NewError(errors.New(msg), types.ErrorCodeUpstreamReject,
+			types.ErrOptionWithStatusCode(http.StatusBadRequest))
+		assert.True(t, IsRequestScopedUpstreamReject(err), "应识别为请求级拒绝: %s", msg)
+	}
+}
+
 // 在飞成功不能绕过探测槽关闭 open；只有携带 ProbeLease 的探测成功才恢复。
 func TestInFlightSuccessDoesNotCloseOpenCircuit(t *testing.T) {
 	withFakeClock(t)
