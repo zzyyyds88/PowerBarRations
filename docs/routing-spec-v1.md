@@ -389,7 +389,10 @@ type LaneRuntime struct {
 - **请求级 400 不累计 `reject_streak`**：上游错误 code/type 属于 `data_inspection_failed`、
   `content_filter`、`invalid_parameter`、`invalid_request_error`、`context_length_exceeded`、
   `unsupported_*` 等明确针对本次请求的拒绝时，只换成员、不冷却、不计数，并清零既有连续计数；
-  无法识别的 code 按配置可疑计数（保守）。
+  无法识别的 code 按配置可疑计数（保守）。**上游用自然语言而非标准 code 报告同一类请求级
+  拒绝时同样不计数**：实现按错误报文（大小写不敏感）识别 `prompt is too long` /
+  `exceeds the context limit` / `range of input length` / `reasoning_content` / `超过模型上限`
+  等标记（2026-11-30 一枝春超长输入误判实证）。
 - `reject_streak_threshold` / `reject_cooldown_seconds` 经 `system/options` 可配，写入口校验上界；
   成功、其他失败分类、429 减速都会清零连续计数。
 
