@@ -82,7 +82,7 @@ type LaneMember struct {
   - **取反只发生在对外输出处一次**：管理面 JSON 一律正向 `enabled`（api-spec §4.2 命名规则），`RouteMember` 从不被直接 JSON 序列化（handler 全手工拼 `gin.H`），所以 `enabled = !Disabled` 只在 handler 输出时算一次。
 - **停用 ≠ 删除**：被关闭的成员**仍留在成员链里**，顺序、别名、成员级六键覆盖一律不动——需求是"可逆的临时停用"。停用**不写冷却、不改变熔断器的三态与计数**（§5、§6），重新打开即立即恢复参与选路。开关只约束**选路**这一件事：管理面的逐成员探活仍覆盖被关闭成员（它不经选路、不写运行态，api-spec §6.4），控制台与导出同样照实呈现。
 - **车道成员上游名解析**：`Channel.ModelMapping[成员所选模型] ?? 成员所选模型`（§1.1 单处规则；无成员级覆盖、查表键与路由键无关）。
-- **六键数值默认值（单处规范）**：`member_max_attempts=2`、`member_retry_interval_seconds=3`、`member_non_stream_response_timeout_seconds=120`、`member_stream_first_event_timeout_seconds=30`、`member_cooldown_seconds=60`、`member_affinity_seconds=0`（取 upstream `DefaultGroupRelayConfig`；`affinity` 默认 0 相对上游 300 的理由见 design-v1 §7.3）。全局默认可经 `GET/PUT /api/system/options` 的 `lane_defaults` 调整，只影响新建车道与未显式配置六键的车道。写入口校验数值上界：`member_max_attempts ≤ 10`（429 在 Retry-After 封顶内会原地重试同一成员，不设上界会把单请求放大成数十分钟串行重试）；其余时长/间隔只拒绝负数且上限 604800 秒（7 天，防 `int` 秒乘 `time.Second` 溢出）。
+- **六键数值默认值（单处规范）**：`member_max_attempts=2`、`member_retry_interval_seconds=3`、`member_non_stream_response_timeout_seconds=120`、`member_stream_first_event_timeout_seconds=120`、`member_cooldown_seconds=60`、`member_affinity_seconds=0`（取 upstream `DefaultGroupRelayConfig`，其中首事件超时由 30s 提高到 120s：30s 短于推理型上游真实 TTFT，生产实测首帧 p90 超过 50s；`affinity` 默认 0 相对上游 300 的理由见 design-v1 §7.3）。全局默认可经 `GET/PUT /api/system/options` 的 `lane_defaults` 调整，只影响新建车道与未显式配置六键的车道。写入口是**键级补丁**：`config` 中缺席的键保持原值，未知键、负值、超上限一律拒绝（api-spec §4.2/§5.2）。写入口校验数值上界：`member_max_attempts ≤ 10`（429 在 Retry-After 封顶内会原地重试同一成员，不设上界会把单请求放大成数十分钟串行重试）；其余时长/间隔只拒绝负数且上限 604800 秒（7 天，防 `int` 秒乘 `time.Second` 溢出）。
 - **解析结果是权威值，只能应用一次**：选路阶段算出的上游真名经 `ContextKeyPBRUpstreamModel` 注入转发管道；管道内的模型重定向逻辑（基座 `ModelMappedHelper`）**不得再按渠道映射覆盖它**，否则会出现"映射被应用两次"的优先级倒挂。非 PBR 链路（渠道测试直连指定渠道）不受此约束。
 - 成员的 `priority` 数字大者优先，成员数组顺序即写库顺序。成员唯一键为 `(渠道, 所选模型)`，同一渠道的不同模型可在一条车道内多次出现（同一模型不可重复，见 §1.1）。
 - 车道在 `failover` 下按成员顺序降序遍历；`manual` 只走点名成员。**没有 weighted / round_robin，也没有成员 `weight`。** 被人工停用（`Disabled`）的成员在**两种模式下都不被选中**（§2.1、§2.2）。
@@ -256,11 +256,11 @@ type LaneRuntime struct {
 
 **为什么默认不限制**（2026-11-23 实测，6000 条线上日志回放）：
 
-- 全站在飞数峰值仅 9，`1412` 的 p95 并发为 4 —— 默认闸门对现有流量**没有收益**；
-- 反而有明确代价：并发压到 2 时 `1412` 有 44%、`一枝春` 有 61% 的请求排队，
+- 全站在飞数峰值仅 9，单成员 p95 并发为 4 —— 默认闸门对现有流量**没有收益**；
+- 反而有明确代价：并发压到 2 时两个高并发成员分别有 44%、61% 的请求排队，
   平均等待 127s / 511s（请求本身 p50 就有 18s，串行化会放大延迟）；
-- 真正需要限流的是 RPM 轴：`1412` 峰值 16 RPM > 上游 12 RPM 上限，这是它 429 的全部来源；
-- `egg-alpha-004` 的 20% 失败在并发 1 时依然存在（同秒内既有成功又有失败），
+- 真正需要限流的是 RPM 轴：单个成员峰值 16 RPM > 上游 12 RPM 上限，这是它 429 的全部来源；
+- 某推理模型的 20% 失败在并发 1 时依然存在（同秒内既有成功又有失败），
   **是上游随机故障，限流无法改善**，正确处置是加兜底成员。
 
 **就绪判定**：成员"就绪" = 有空槽（`inflight < 当前上限` 或未设上限）
@@ -350,7 +350,7 @@ type LaneRuntime struct {
 | 类别 | 判据 | 是否原地重试 | 是否触发冷却/熔断 | 是否换下一成员 |
 |---|---|---|---|---|
 | `soft_rate_limit` | HTTP 429 / 明确的限流体（**未命中欠费/额度关键词**） | 是（预算内） | **否**（2026-11-23 立，见下）——只减速，不冷却、不计熔断分 | 是 |
-| `timeout` | **我方成员级 deadline 到期**（2026-11-21 立，拆出自 `soft_transient`）：流式首个有效事件超时、非流式响应超时、响应头等待超时——**请求已送达上游**，但窗口内未产生首个有效事件/响应 | **否**——已送达但无响应的上游，同成员重试大概率重复失败（参考 magpie `replayable` 的实践：只有"请求根本没送达"才值得原地重发）。生产 2026-11-21 实证：高峰期一次请求在同一成员上白等 30s×2，整条链串行 1412×2 → 一枝春×2 → tokenav×2 → 基元律动才成功，总耗时 200s。**该成员在本请求内的预算一次性耗尽，本请求不再重选它**（短冷却到期也不行） | 是；与 `soft_transient` **完全同档**（§4.5 分级递减、`circuit_allowed_fails` 默认 4、熔断权重同软档） | 是，立即 |
+| `timeout` | **我方成员级 deadline 到期**（2026-11-21 立，拆出自 `soft_transient`）：流式首个有效事件超时、非流式响应超时、响应头等待超时——**请求已送达上游**，但窗口内未产生首个有效事件/响应 | **否**——已送达但无响应的上游，同成员重试大概率重复失败（参考 magpie `replayable` 的实践：只有"请求根本没送达"才值得原地重发）。生产 2026-11-21 实证：高峰期一次请求在同一成员上白等 30s×2，整条链四个成员各串行两轮才成功，总耗时 200s。**该成员在本请求内的预算一次性耗尽，本请求不再重选它**（短冷却到期也不行） | 是；与 `soft_transient` **完全同档**（§4.5 分级递减、`circuit_allowed_fails` 默认 4、熔断权重同软档） | 是，立即 |
 | `soft_transient` | 408、5xx、**"未送达"类传输瞬断**（dial 失败、connection reset、EOF——请求根本没到上游，原地重试换一条连接即可） | 是（预算内） | 是；成员冷却**分级**：连续第 n 次 → n=1 `base/8`、n=2 `base/4`、n=3 `base/2`、n≥4 `base`（下限 5s，成功清零）。见 §4.5 | 是 |
 | `hard_auth` | 401 / 403（非欠费类）、key 失效 | 否，立即 | 是，冷却取较长档（§6） | 是 |
 | `hard_quota` | 命中欠费/额度关键词（如 `arrearage` 等，条目属部署数据）；**内置判定（2026-11-21 立）**：报文含 `free-limit` / `free usage limit` / `usage limit` / `quota exceeded` / `insufficient quota` 之一即归本类（上游免费档/配额耗尽，秒级不会自愈，不得反复撞墙） | 否，立即 | 是，冷却取较长档（§6） | 是 |
@@ -392,7 +392,7 @@ type LaneRuntime struct {
   无法识别的 code 按配置可疑计数（保守）。**上游用自然语言而非标准 code 报告同一类请求级
   拒绝时同样不计数**：实现按错误报文（大小写不敏感）识别 `prompt is too long` /
   `exceeds the context limit` / `range of input length` / `reasoning_content` / `超过模型上限`
-  等标记（2026-11-30 一枝春超长输入误判实证）。
+  等标记（2026-11-30 超长输入误判实证）。
 - `reject_streak_threshold` / `reject_cooldown_seconds` 经 `system/options` 可配，写入口校验上界；
   成功、其他失败分类、429 减速都会清零连续计数。
 
@@ -436,9 +436,9 @@ type LaneRuntime struct {
 ### 4.5 分级冷却与恐慌模式（2026-10-23 立）
 
 这两条一起解决同一类事故：**一次上游抖动被放大成整条车道不可用**。
-实案：`hermes-fund` 车道两成员，Opencode1 偶发 500 → 按原契约锁满 `member_cooldown_seconds`
-（60~72 秒，含抖动上偏）→ 全部流量压到华为云 → 触发其 1M tokens/min 限流 → 华为云也锁 →
-全成员不可选 → PBR 瞬时 `503 No available channel` → 上游 Hermes 判定模型降级。
+实案：一条双成员车道里，一个成员偶发 500 → 按原契约锁满 `member_cooldown_seconds`
+（60~72 秒，含抖动上偏）→ 全部流量压到兜底成员 → 触发其 1M tokens/min 限流 → 兜底成员也锁 →
+全成员不可选 → PBR 瞬时 `503 No available channel` → 客户端判定模型降级。
 
 **① 分级冷却**（`internal/route/runtime.go::recordFailure`）
 `soft_transient`（5xx / EOF）与 `timeout`（§4.1 拆出的成员级超时）的成员冷却按**连续**失败次数 n 递减，两档语义完全一致；上游空响应不在此列——建流后零有效帧按 `bad_response` 处理（§4.1）：

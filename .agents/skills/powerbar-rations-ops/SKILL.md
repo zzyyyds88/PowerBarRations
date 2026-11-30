@@ -243,7 +243,7 @@ available_member_count}`；explicit 车道额外给 `healthy_member_count` / `he
     "member_max_attempts": 2,
     "member_retry_interval_seconds": 3,
     "member_non_stream_response_timeout_seconds": 120,
-    "member_stream_first_event_timeout_seconds": 30,
+    "member_stream_first_event_timeout_seconds": 120,
     "member_cooldown_seconds": 60,
     "member_affinity_seconds": 0
   },
@@ -354,7 +354,7 @@ curl -s "${A[@]}" -X PUT "$BASE/api/lanes/model-1" -d '{
   "enabled":true,"mode":"failover",
   "config":{"member_max_attempts":2,"member_retry_interval_seconds":3,
             "member_non_stream_response_timeout_seconds":120,
-            "member_stream_first_event_timeout_seconds":30,
+            "member_stream_first_event_timeout_seconds":120,
             "member_cooldown_seconds":60,"member_affinity_seconds":0},
   "members":[{"channel":"ch-a","priority":10}]}'
 

@@ -776,9 +776,9 @@ func buildTestRequest(model string, endpointType string, channel *model.Channel,
 		testRequest.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
 	}
 
-	// 模型测试必须给推理模型留出推理 + 输出空间：DeepSeek V4.1 flash 这类带
-	// reasoning_content 的模型在 16 个 token 内连推理都放不下，上游直接回 502
-	// （2026-11-21 tokenav 渠道实证：16→502，64 起 200）。o 系/thinking/默认三个
+	// 模型测试必须给推理模型留出推理 + 输出空间：带 reasoning_content 的
+	// 推理型模型在 16 个 token 内连推理都放不下，上游直接回 502
+	// （2026-11-21 生产渠道实证：16→502，64 起 200）。o 系/thinking/默认三个
 	// 分支同属该缺陷，统一提到 512；gemini 维持既有 3000；claude thinking 走
 	// anthropic 适配器自身的测试路径，保持跳过语义不变。
 	if dto.IsOpenAIReasoningOModel(model) {

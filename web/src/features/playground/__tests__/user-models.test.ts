@@ -44,9 +44,9 @@ describe('playground model filtering', () => {
 
   test('keeps normal chat model and lane names', () => {
     for (const name of [
-      'deepseek-v4.1-flash',
-      'glm-5.3-flash',
-      'hermes-fund',
+      'model-alpha',
+      'model-beta',
+      'lane-alpha',
       'gpt-4o',
       'claude-3-5-sonnet',
     ]) {
@@ -59,7 +59,7 @@ describe('playground model filtering', () => {
       data: {
         items: [
           { model: 'bge-m3', routable: true },
-          { model: 'deepseek-v4.1-flash', routable: true },
+          { model: 'model-alpha', routable: true },
           { model: 'not-routable', routable: false },
           { model: 'whisper-1', routable: true },
         ],
@@ -67,7 +67,7 @@ describe('playground model filtering', () => {
     } as never)
 
     await expect(getUserModels()).resolves.toEqual([
-      { label: 'deepseek-v4.1-flash', value: 'deepseek-v4.1-flash' },
+      { label: 'model-alpha', value: 'model-alpha' },
     ])
   })
 })

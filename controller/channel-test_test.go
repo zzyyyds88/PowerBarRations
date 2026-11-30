@@ -70,15 +70,15 @@ func TestEvaluateChannelTestSeparatesSlowAndLocalFailuresFromDisable(t *testing.
 }
 
 // 模型测试的 max_tokens 必须给推理模型留出推理 + 输出空间：
-// DeepSeek V4.1 flash 这类带 reasoning_content 的模型在 16 个 token 内无法完成
+// 推理型模型这类带 reasoning_content 的模型在 16 个 token 内无法完成
 // 推理，上游直接回 502，把健康渠道测成失败
-// （2026-11-21 生产 tokenav 渠道实证：16→502，64 起 200）。
+// （2026-11-21 生产渠道实证：16→502，64 起 200）。
 func TestBuildTestRequestLeavesRoomForReasoning(t *testing.T) {
 	cases := []struct {
 		model string
 		note  string
 	}{
-		{"deepseek-v4.1-flash-1017", "deepseek 推理模型（生产实证踩坑的模型名）"},
+		{"reasoning-model-1017", "推理模型（生产实证踩坑的模型形态）"},
 		{"gpt-4o-mini", "普通模型同样走 512 默认分支"},
 		{"deepseek-r1-thinking", "thinking 字面分支"},
 	}
@@ -111,7 +111,7 @@ func TestBuildTestRequestLeavesRoomForReasoning(t *testing.T) {
 // 该形态的 OpenAI/Anthropic 同样不得用 16——推理模型在 16 个 token 内连推理
 // 都放不下，上游直接 502（同 TestBuildTestRequestLeavesRoomForReasoning 的实证）。
 func TestBuildTestRequestEndpointTypeLeavesRoomForReasoning(t *testing.T) {
-	req := buildTestRequest("deepseek-v4.1-flash-1017", string(constant.EndpointTypeOpenAI), nil, false)
+	req := buildTestRequest("reasoning-model-1017", string(constant.EndpointTypeOpenAI), nil, false)
 	got, ok := req.(*dto.GeneralOpenAIRequest)
 	require.True(t, ok)
 	require.NotNil(t, got.MaxTokens)

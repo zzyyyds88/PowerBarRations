@@ -264,7 +264,7 @@ var requestScopedRejectMarkers = []string{
 	"unsupported_value",
 	"automatic replay is not allowed",
 	// 上下文/输入超长：上游 often 用自然语言而非标准 error code 报告，
-	// 2026-11-30 一枝春返回 "prompt is too long: 1142886 tokens > 1048576
+	// 2026-11-30 生产返回 "prompt is too long: 1142886 tokens > 1048576
 	// maximum"、"Input exceeds the context limit"、"Range of input length
 	// should be [1, 1048576]" 等形态。它们都是"这份请求太大"，换成员也
 	// 不会被消化，更不能累计配置可疑的连续拒绝（routing-spec §4.1.3）。

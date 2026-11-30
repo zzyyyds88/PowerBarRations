@@ -169,7 +169,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeChatStreamErrorFrame(w, modelName)
 		return
 	case "opening_then_free_limit_error":
-		// 线上实案复刻（hermes-fund → 1412/OpenCode 免费额度耗尽）：先发一个
+		// 线上实案复刻（上游免费额度耗尽）：先发一个
 		// 纯角色的开场帧（无载荷），再在流内报免费额度错误后收流。提交点收敛到
 		// 内容帧后，开场帧被网关暂存、错误帧构成提交前拒绝 ⇒ 换成员 + 长冷却。
 		writeOpeningThenFreeLimitError(w)

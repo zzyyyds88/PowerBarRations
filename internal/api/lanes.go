@@ -437,18 +437,16 @@ func buildLane(name string, payload *lanePayload, lookups ...*laneBuildLookup) (
 	}
 
 	if len(payload.Config) > 0 && string(payload.Config) != "null" {
-		// TODO(契约修复): api-spec/AGENTS 承诺 lane PUT 的 config「缺席键保留原值」，
-		// 当前实现是整包替换——2026-11-27 生产实修发现：只传首事件超时会把它未传的
-		// member_retry_interval_seconds 静默改成 0。修复方案：以 existing.Config 为
-		// 基底合并 payload 中显式出现的键，再走 ParseLaneRelayConfigE 校验；
-		// 同时补「部分更新保留缺席键 / 全量替换 / 非法合并值报错」回归测试。
-		parsed, configErr := model.ParseLaneRelayConfigE(string(payload.Config))
+		// config 是**键级补丁**（api-spec §4.2/§5.2：缺席键保持原值），不是整包
+		// 替换。以既有 Config 为基底合并显式出现的键，再整体校验——只传首事件
+		// 超时不会把未传的 member_retry_interval_seconds 静默改成 0（2026-11-27
+		// 生产实修踩过的坑）。
+		merged, configErr := model.MergeLaneRelayConfigE(lane.Config, string(payload.Config))
 		if configErr != nil {
 			return nil, &laneBuildError{status: http.StatusBadRequest, code: apierr.CodeValidationFailed,
 				message: configErr.Message, hint: configErr.Path}
 		}
-		raw, _ := json.Marshal(parsed)
-		lane.Config = string(raw)
+		lane.Config = merged
 	}
 	// 车道名若同时被某个成员用作别名，解析会歧义，提前拒绝（api-spec §3 的 409 场景）。
 	laneNames, err := model.LaneNamesTx(db)

@@ -16,9 +16,9 @@ import (
 )
 
 // 探活 payload 的 max_tokens 必须给推理模型留出推理 + 输出空间：
-// max_tokens=1 会让 DeepSeek/o 系等推理渠道在 1 个 token 内无法完成推理，
+// max_tokens=1 会让推理型渠道在 1 个 token 内无法完成推理，
 // 上游直接回 502，把健康渠道探成 soft_transient 误报
-// （2026-11-21 生产 tokenav 渠道实证：max_tokens=1 → 502，128 → 200）。
+// （2026-11-21 生产渠道实证：max_tokens=1 → 502，128 → 200）。
 func TestProbePayloadLeavesRoomForReasoning(t *testing.T) {
 	db := setupAPITestDB(t)
 	fake := fakeupstream.New(fakeupstream.Config{})

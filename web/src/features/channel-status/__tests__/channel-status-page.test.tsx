@@ -82,7 +82,7 @@ const STATUS_ITEMS = [
 
 const MODELS = [
   {
-    model: 'deepseek-v4.1-flash',
+    model: 'model-alpha',
     requests: 120,
     successes: 118,
     failures: 2,
@@ -95,7 +95,7 @@ const MODELS = [
     tokens_out: 56000,
   },
   {
-    model: 'glm-5.3-flash',
+    model: 'model-beta',
     requests: 0,
     successes: 0,
     failures: 0,
@@ -117,7 +117,7 @@ const DETAIL = {
     base_url: 'https://vendor.example/v1',
     key_set: true,
     key_prefix: 'sk-a',
-    models: ['deepseek-v4.1-flash', 'glm-5.3-flash'],
+    models: ['model-alpha', 'model-beta'],
     model_mapping: {},
   },
   reference: { lanes: [] },
@@ -211,18 +211,18 @@ describe('渠道状态页', () => {
     expect(screen.getAllByText('98.33%').length).toBeGreaterThanOrEqual(2)
 
     // 默认不展开模型明细；展开后才显示模型、p50 与 tok/s。
-    expect(screen.queryByText('deepseek-v4.1-flash')).not.toBeInTheDocument()
+    expect(screen.queryByText('model-alpha')).not.toBeInTheDocument()
 
     await userEvent
       .setup()
       .click(screen.getByRole('button', { name: /channel-a/i }))
 
-    expect(await screen.findByText('deepseek-v4.1-flash')).toBeInTheDocument()
+    expect(await screen.findByText('model-alpha')).toBeInTheDocument()
     expect(screen.getAllByText(/620ms/).length).toBeGreaterThan(0)
     expect(screen.getByText('41.2 tok/s')).toBeInTheDocument()
 
     // 无样本模型不显示 0%。
-    expect(screen.getByText('glm-5.3-flash')).toBeInTheDocument()
+    expect(screen.getByText('model-beta')).toBeInTheDocument()
     expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(3)
   })
 

@@ -197,7 +197,7 @@ func TestClassifyFailedDependencyAndRequestScopedReject(t *testing.T) {
 		"无法识别的 400 仍按配置可疑处理")
 }
 
-// 2026-11-30 生产实证：一枝春对超长输入返回自然语言拒绝，旧标记只认
+// 2026-11-30 生产实证：上游对超长输入返回自然语言拒绝，旧标记只认
 // context_length_exceeded 这类 code，导致被误计入 reject_streak 触发 120s 冷却。
 // 这些真实报文形态必须被识别成请求级拒绝。
 func TestRequestScopedRejectRecognizesNaturalLanguageContextOverflow(t *testing.T) {

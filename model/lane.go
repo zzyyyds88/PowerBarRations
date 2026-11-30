@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,7 +72,7 @@ type LaneRelayOverrides struct {
 // OptionLaneDefaults 是 system/options 里"默认六键"的键名（JSON 形态的 LaneRelayConfig）。
 const OptionLaneDefaults = "PBRLaneDefaults"
 
-// BuiltinLaneRelayConfig 内置默认六键（2/3/120/30/60/0）。
+// BuiltinLaneRelayConfig 内置默认六键（2/3/120/120/60/0）。
 //
 // 与 DefaultLaneRelayConfig 的区别：前者是**编译期兜底**，后者是**当前生效值**
 // （可能被 `PUT /api/system/options.lane_defaults` 改过）。需要"不可变基线"的地方
@@ -81,11 +82,10 @@ func BuiltinLaneRelayConfig() LaneRelayConfig {
 		MemberMaxAttempts:                     2,
 		MemberRetryIntervalSeconds:            3,
 		MemberNonStreamResponseTimeoutSeconds: 120,
-		// TODO(默认值调整): 生产 lane_defaults 已把流式首事件超时改为 120s
-		// （2026-11-27，30s 对推理型上游过紧，实修见 deploy/production.env 备注）。
-		// 下次升级把这里的 30 一并改成 120，并同步 routing-spec §85 的默认值表述
-		// 与受影响断言；当前编译期兜底先保持 30，避免与已发布文档漂移。
-		MemberStreamFirstEventTimeoutSeconds: 30,
+		// 流式首事件超时默认 120s（2026-11-27 起）：30s 对推理型上游过紧，
+		// 生产实测首帧 p90 超过 50s。它是"等待首个有效事件"的上界，不是总时长；
+		// 流式提交后不设成员级总超时（routing-spec §4.5、§8）。
+		MemberStreamFirstEventTimeoutSeconds: 120,
 		MemberCooldownSeconds:                60,
 		// 亲和默认 0：不做粘滞，避免掩盖 priority 语义（design-v1 §7.3）。
 		MemberAffinitySeconds: 0,
@@ -102,8 +102,9 @@ func SetLaneDefaultsProvider(provider func() LaneRelayConfig) {
 }
 
 // DefaultLaneRelayConfig 返回当前生效的默认六键：默认取上游路由层
-// DefaultGroupRelayConfig，但亲和改为 0（2/3/120/30/60/0；design-v1 §7.3 明确
-// 不做粘滞，避免掩盖 priority 语义），可经 system/options 覆盖。
+// DefaultGroupRelayConfig，但首事件超时改为 120s、亲和改为 0
+// （2/3/120/120/60/0；routing-spec §1.2、design-v1 §7.3 明确不做粘滞），
+// 可经 system/options 覆盖。
 //
 // 它是"新建/一键固化车道写入的初值"与"车道未显式配置时的回落值"。
 func DefaultLaneRelayConfig() LaneRelayConfig {
@@ -206,8 +207,18 @@ func validateLaneRelayConfigValues(raw string) *LaneConfigError {
 		return &LaneConfigError{Code: "invalid_lane_config", Message: "车道六键配置不是合法 JSON", Path: "config"}
 	}
 	for key, value := range values {
+		// JSON null 反序列化到 int 不报错（保持零值），会把"显式 null"静默
+		// 当成 0/默认；六键不接受 null。
+		if isLaneRelayConfigKey(key) && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return &LaneConfigError{Code: "invalid_lane_config", Message: "车道六键必须是整数", Path: key}
+		}
 		var number int
 		if err := json.Unmarshal(value, &number); err != nil {
+			// 已知六键必须显式是整数：字符串/布尔/null 都不能当成"没配"或零值，
+			// 否则一次写错类型就会把键级补丁变成静默重置。
+			if isLaneRelayConfigKey(key) {
+				return &LaneConfigError{Code: "invalid_lane_config", Message: "车道六键必须是整数", Path: key}
+			}
 			continue
 		}
 		if number < 0 {
@@ -225,6 +236,60 @@ func validateLaneRelayConfigValues(raw string) *LaneConfigError {
 		}
 	}
 	return nil
+}
+
+// MergeLaneRelayConfigE 把 patch 里**显式出现的键**叠加到 base 上，返回合并后的
+// 六键 JSON 与校验结果。base 为空（新车道）时即以 patch 为全部内容，未出现的键
+// 在读取时回落到默认值。
+//
+// 语义（api-spec §4.2 / §5.2）：`config` 是键级补丁，不是整包替换。缺席键保持
+// 原值——只传 `member_stream_first_event_timeout_seconds` 不会把
+// `member_retry_interval_seconds` 静默改成 0（2026-11-27 生产实修踩过的坑）。
+// patch 中显式给出的非法值（负数、超上限）仍按 ParseLaneRelayConfigE 拒绝；
+// 未知键一律拒绝，避免拼写错误静默变成"没配这个字段（走默认）"。
+func MergeLaneRelayConfigE(base, patch string) (string, *LaneConfigError) {
+	merged := map[string]json.RawMessage{}
+	if strings.TrimSpace(base) != "" {
+		if err := json.Unmarshal([]byte(base), &merged); err != nil {
+			// 存量坏的 base 不能静默丢弃（否则一次局部更新就把坏配置洗白），
+			// 也不能猜它的意图，交给调用方报错。
+			return "", &LaneConfigError{Code: "invalid_lane_config", Message: "车道六键配置不是合法 JSON", Path: "config"}
+		}
+	}
+	var patchFields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(patch), &patchFields); err != nil {
+		return "", &LaneConfigError{Code: "invalid_lane_config", Message: "车道六键配置不是合法 JSON", Path: "config"}
+	}
+	for key, value := range patchFields {
+		if !isLaneRelayConfigKey(key) {
+			return "", &LaneConfigError{Code: "invalid_lane_config",
+				Message: "未知的车道六键字段 '" + key + "'", Path: key}
+		}
+		merged[key] = value
+	}
+	raw, err := json.Marshal(merged)
+	if err != nil {
+		return "", &LaneConfigError{Code: "invalid_lane_config", Message: "车道六键配置无法序列化", Path: "config"}
+	}
+	if _, err := ParseLaneRelayConfigE(string(raw)); err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// laneRelayConfigKeys 是六键的键名集合；写入口只接受这些键，未知键直接拒绝，
+// 避免拼写错误静默变成"没配这个字段（走默认）"。
+var laneRelayConfigKeys = map[string]bool{
+	"member_max_attempts":                        true,
+	"member_retry_interval_seconds":              true,
+	"member_non_stream_response_timeout_seconds": true,
+	"member_stream_first_event_timeout_seconds":  true,
+	"member_cooldown_seconds":                    true,
+	"member_affinity_seconds":                    true,
+}
+
+func isLaneRelayConfigKey(key string) bool {
+	return laneRelayConfigKeys[key]
 }
 
 // ParseLaneRelayConfig 解析车道 Config 字段（空串 → 默认值）。
