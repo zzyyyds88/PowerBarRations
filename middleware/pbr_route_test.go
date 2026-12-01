@@ -56,6 +56,7 @@ func usePBRRouteTestDB(t *testing.T) {
 		&model.Channel{}, &model.Lane{}, &model.LaneMember{},
 		&model.MemberGroup{}, &model.MemberGroupItem{},
 		&model.User{}, &model.ClientKey{}, &model.PBRRequestLog{}, &model.PBRRequestContext{},
+		&model.PBRStatsOutbox{},
 	))
 	model.DB = db
 	model.LOG_DB = db
@@ -87,6 +88,31 @@ func countPBRQueries(t *testing.T) *int {
 	}))
 	t.Cleanup(func() { model.DB.Callback().Query().Remove(callbackName) })
 	return &count
+}
+
+func TestPBRServeFirstSelectionFailureKeepsClient(t *testing.T) {
+	usePBRRouteTestDB(t)
+	channel := &model.Channel{Id: 1, Name: "channel-a", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+		BaseURL: common.GetPointer("https://example.invalid/v1"), Key: "test-key", Models: "model-a"}
+	require.NoError(t, model.DB.Create(channel).Error)
+	lane := &model.Lane{Id: 1, Name: "lane-disabled", Mode: model.LaneModeFailover, Enabled: true,
+		Members: []model.LaneMember{{ChannelId: channel.Id, Model: "model-a", Disabled: true}}}
+	require.NoError(t, model.DB.Create(lane).Error)
+	t.Cleanup(func() { route.Default.Remove(lane.Name) })
+
+	c, recorder := pbrRouteTestContext(t, lane.Name)
+	c.Request.Header.Set("User-Agent", "curl/8.5.0")
+	require.True(t, PBRServe(c))
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code,
+		"首轮无可用成员必须 503")
+
+	var row model.PBRRequestLog
+	require.NoError(t, model.DB.Order("id desc").First(&row).Error)
+	assert.Equal(t, "curl", row.Client, "首轮 503 也必须保留客户端归因")
+	assert.Equal(t, lane.Name, row.RequestModel)
+	assert.Equal(t, http.StatusServiceUnavailable, row.HTTPStatus)
+	assert.Equal(t, "unavailable", row.ContextStatus,
+		"body 未脱敏，选路阶段不解析上下文")
 }
 
 func TestPBRServeResolvesRouteOnceAndReleasesTicket(t *testing.T) {

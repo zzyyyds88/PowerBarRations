@@ -182,7 +182,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				})
 			}
 			carrier.Attempts = attempts
-			carrier.TotalAttempts = len(attempts)
+			carrier.TotalAttempts = model.CountUpstreamAttempts(attempts)
 		}
 		if carrier.TotalMs == 0 {
 			carrier.TotalMs = time.Since(pbrLogStarted).Milliseconds()
@@ -377,7 +377,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.LastError = newAPIError
 		if carrier := model.GetPBRLogCarrier(c); carrier != nil {
 			carrier.Attempts = pbrState.LogAttempts()
-			carrier.TotalAttempts = len(carrier.Attempts)
+			carrier.TotalAttempts = model.CountUpstreamAttempts(carrier.Attempts)
 		}
 
 		if helper.StreamCommitted(c) {

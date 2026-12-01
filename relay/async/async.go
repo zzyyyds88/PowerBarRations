@@ -212,7 +212,7 @@ func (l *asyncLog) finish(c *gin.Context) {
 		carrier.ErrorSummary = truncate(l.errSummary, 2048)
 	}
 	carrier.Attempts = l.attempts
-	carrier.TotalAttempts = len(l.attempts)
+	carrier.TotalAttempts = model.CountUpstreamAttempts(l.attempts)
 	// estimated_cost 不赋值：WritePBRLog 在没有 usage 时按 0 落库，
 	// PriceBand 落兜底 -1（异步对象不参与计价）。
 	model.WritePBRLog(c)

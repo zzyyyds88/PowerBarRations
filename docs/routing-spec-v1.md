@@ -764,6 +764,11 @@ type LaneRuntime struct {
 
 `status ∈ success | failed | cooldown | circuit_break | skipped | disabled | throttled`；`skipped` 用于被选择算法跳过的成员（便于解释"为什么没用 P1"）；`throttled` 只用于**准入等待失败/未使用**的成员（§3.2），排队成功后实际执行的尝试记 `success`/`failed` 并带 `wait_ms`。
 
+- **`total_attempts` 只数真正发往上游的 `success` / `failed`**，不含 `disabled` / `skipped` /
+  `cooldown` / `circuit_break` / `throttled` 留痕（2026-12-01 立）。否则"1 次成功 + 1 个停用成员"
+  会显示成 2 次尝试，并让输出速度样本（要求 `total_attempts≤1`）几乎全部失效；完整链仍保留在
+  `attempts` 数组里供排障。
+
 - **`upstream_reject` 的留痕**：被拒绝成员照常落一条 `failed`，`error_kind=upstream_reject`、`msg` 为上游报文（流内错误帧则从帧内提取），后续选路跳过它**不**再补 `skipped` 记录（该成员的"为什么没继续用"已由这条失败解释，§ markAttempted 去重口径）。
 
 - `disabled` = 该成员被**人工停用**（§1.2；含"所在成员组被关"——组全局开关、车道引用开关或组内成员停用，三种来源同枚举，§1.4）而跳过，与 `cooldown` / `circuit_break` / `skipped` **并列且必须可区分**：排障时要能一眼分清"是运维关的"还是"上游出故障了"，**禁止**用 `skipped` 或 `cooldown` 顶替。"具体是哪一层关的"不在 attempts 里展开，由管理面的组状态与健康快照回答。

@@ -50,6 +50,25 @@ type PBRAttempt struct {
 }
 
 // PBRLogCarrier 请求作用域的日志载体；由 PBR 路由在各阶段填充。
+// CountUpstreamAttempts 统计真正发往上游的尝试数（status = success/failed），
+// 不含 disabled / skipped / cooldown / circuit_break / throttled 的留痕。
+//
+// `total_attempts` 是"尝试次数"的用户可见口径：把跳过记录也算进去会让
+// "1 次成功 + 1 个停用成员"显示成 2 次尝试，并让输出速度样本
+// （要求 total_attempts<=1）几乎全部失效（2026-12-01 实证：主模型 70%+
+// 请求被跳过留痕抬高计数）。完整链仍保留在 attempts 数组里。
+func CountUpstreamAttempts(attempts []PBRAttempt) int {
+	count := 0
+	for i := range attempts {
+		switch attempts[i].Status {
+		case "success", "failed":
+			count++
+		}
+	}
+	return count
+}
+
+// PBRLogCarrier 请求日志载体（一次请求一份，由中间件建立，转发收尾写入）。
 type PBRLogCarrier struct {
 	Written bool
 

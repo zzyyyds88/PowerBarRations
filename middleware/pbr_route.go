@@ -13,6 +13,7 @@ import (
 	"github.com/zzyyyds88/PowerBarRations/constant"
 	"github.com/zzyyyds88/PowerBarRations/internal/apierr"
 	"github.com/zzyyyds88/PowerBarRations/internal/route"
+	"github.com/zzyyyds88/PowerBarRations/internal/usage"
 	"github.com/zzyyyds88/PowerBarRations/logger"
 	"github.com/zzyyyds88/PowerBarRations/model"
 	"github.com/zzyyyds88/PowerBarRations/relaykit/types"
@@ -63,6 +64,19 @@ func PBRServe(c *gin.Context) bool {
 	carrier.RequestModel = modelName
 	carrier.InboundFormat = inboundFormatOf(c.Request.URL.Path)
 	carrier.RouteSource = resolved.Source
+	// 首轮选路失败（503）不会进入 controller.Relay，attachUsageMetadata 尚未运行。
+	// 这里先按 header 补齐客户端/子代理/会话归属，避免失败日志丢归因；Context 只能
+	// 标 unsupported——body 还没经过隐私脱敏，不能在选路阶段解析内容。
+	if carrier.RouteSource != "test" && c.Request != nil {
+		meta := usage.InspectSized(types.RelayFormat(carrier.InboundFormat), c.Request.Header, nil, 0)
+		carrier.Client = meta.Client
+		carrier.SessionID = meta.SessionID
+		carrier.SessionKey = meta.SessionKey
+		carrier.Subagent = meta.Subagent
+		carrier.ParentSubagent = meta.ParentSubagent
+		carrier.ParentSessionID = meta.ParentSessionID
+		carrier.Context = meta.Context
+	}
 	if resolved.ConfigError != nil {
 		carrier.Success = false
 		carrier.HTTPStatus = http.StatusServiceUnavailable
@@ -114,7 +128,7 @@ func PBRServe(c *gin.Context) bool {
 		state.NoteLaneUnavailable()
 		if attempts := state.LogAttempts(); len(attempts) > 0 {
 			carrier.Attempts = attempts
-			carrier.TotalAttempts = len(attempts)
+			carrier.TotalAttempts = model.CountUpstreamAttempts(attempts)
 		}
 		carrier.Success = false
 		carrier.HTTPStatus = http.StatusServiceUnavailable
@@ -191,7 +205,7 @@ func writeLocalThrottle(c *gin.Context, state *route.State, throttleErr *types.N
 	if state != nil {
 		if attempts := state.LogAttempts(); len(attempts) > 0 {
 			carrier.Attempts = attempts
-			carrier.TotalAttempts = len(attempts)
+			carrier.TotalAttempts = model.CountUpstreamAttempts(attempts)
 		}
 	}
 	model.WritePBRLog(c)
@@ -219,7 +233,7 @@ func writePBRCanceled(c *gin.Context, state *route.State, canceledErr *types.New
 	if state != nil {
 		if attempts := state.LogAttempts(); len(attempts) > 0 {
 			carrier.Attempts = attempts
-			carrier.TotalAttempts = len(attempts)
+			carrier.TotalAttempts = model.CountUpstreamAttempts(attempts)
 		}
 	}
 	model.WritePBRLog(c)
