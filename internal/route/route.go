@@ -1864,7 +1864,7 @@ func NoAvailableMessage(modelName string) string {
 }
 
 // CodeRequestTimeout 请求级选路预算到期的稳定错误码（api-spec §6.11）。
-const CodeRequestTimeout = "request_timeout"
+const CodeRequestTimeout = types.ErrorCodeRequestTimeout
 
 // GatewayBudgetError 请求级选路预算到期（routing-spec §8）：HTTP 504，
 // 不登记 lane_unavailable，客户端可重试。

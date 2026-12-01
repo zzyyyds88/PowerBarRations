@@ -484,6 +484,10 @@ func PBRNextChannel(c *gin.Context, state *route.State, modelName string, lastEr
 		cfg := state.Route.EffectiveConfig(member)
 		common.SetContextKey(c, constant.ContextKeyPBRNonStreamTimeout, cfg.MemberNonStreamResponseTimeoutSeconds)
 		common.SetContextKey(c, constant.ContextKeyPBRStreamFirstEventTimeout, cfg.MemberStreamFirstEventTimeoutSeconds)
+		if deadline := state.BudgetDeadline(); !deadline.IsZero() {
+			// 单次上游等待不得越过请求级预算（ADR 0016 D5）。
+			common.SetContextKey(c, constant.ContextKeyPBRRequestDeadlineMs, int(deadline.UnixMilli()))
+		}
 		SetServedByHeader(c, channel, member)
 		return channel, nil, true
 	}

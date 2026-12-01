@@ -47,6 +47,7 @@ const (
 	ErrorCodeJsonMarshalFailed  ErrorCode = "json_marshal_failed"
 	ErrorCodeDoRequestFailed    ErrorCode = "do_request_failed"
 	ErrorCodeClientCanceled     ErrorCode = "client_canceled"
+	ErrorCodeRequestTimeout     ErrorCode = "request_timeout"
 	ErrorCodeGetChannelFailed   ErrorCode = "get_channel_failed"
 	ErrorCodeGenRelayInfoFailed ErrorCode = "gen_relay_info_failed"
 
