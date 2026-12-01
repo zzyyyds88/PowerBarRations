@@ -375,9 +375,9 @@ type LaneRuntime struct {
 - **错误链不可被展示逻辑销毁**：`HideErrMsg` / `SetMessage` / `WithOpenAIError` 只能设置
   展示文案，`errors.Is(err, context.DeadlineExceeded|Canceled)` 必须保持可用。否则"我方 deadline
   到期"会被降级成 `soft_transient`（原地重试）或 `bad_response`，客户端取消会被记成成员故障。
-- **`status_code_mapping` 只改对外状态码**：分类读 `status_code`（原始上游码），响应写
-  `mapped_status_code`。映射目标限定 **400–599**，禁止 2xx 与 503（503 是模型面
-  "无可用渠道"的专属契约，ADR 0002）。渠道写入口必须做同等校验。
+- **对外状态码由网关统一投影**（[ADR 0016](adr/0016-outbound-error-contract-and-truth-layer.md)）：分类只看原始
+  上游错误；渠道级 `status_code_mapping` 已删除，配置不得改变对外状态码。上游故障为 502/504，
+  成员耗尽为带 `code` 的 503，客户端取消不写响应。
 - **`skipRetry` 优先于错误码与状态码**：我方构造的"请求本身不合法"错误（即使带
   `BadResponse`/`DoRequestFailed` 错误码）必须先归 `client_error`，不得重试或冷却。
   `ErrorCodeNoAvailableChannel` 例外：它表示"成员耗尽"，归 `soft_transient`。
