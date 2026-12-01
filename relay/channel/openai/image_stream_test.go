@@ -17,6 +17,7 @@ import (
 	relaycommon "github.com/zzyyyds88/PowerBarRations/relay/common"
 	relayconstant "github.com/zzyyyds88/PowerBarRations/relay/constant"
 	"github.com/zzyyyds88/PowerBarRations/relaykit/dto"
+	"github.com/zzyyyds88/PowerBarRations/relaykit/types"
 )
 
 func newImageTestContext(t *testing.T, body, contentType string, isStream bool) (*gin.Context, *httptest.ResponseRecorder, *http.Response, *relaycommon.RelayInfo) {
@@ -65,7 +66,13 @@ func TestImageCountUsesCompletedCountAndProtectsAbortedStreams(t *testing.T) {
 			info.ImageRequestCount = tc.requested
 			if tc.stream {
 				_, err := OpenaiImageStreamHandler(c, info, resp)
-				require.Nil(t, err)
+				if tc.abort {
+					// 客户端取消是显式终态：必须返回 canceled 错误，不能记成功
+					// 却仍保留请求的图片计数（ADR 0016 D3）。
+					require.ErrorIs(t, err, context.Canceled)
+				} else {
+					require.Nil(t, err)
+				}
 			} else {
 				_, err := OpenaiImageHandler(c, info, resp)
 				require.Nil(t, err)
@@ -308,7 +315,8 @@ func TestOpenaiImageStreamHandlerClientDisconnectKeepsRequestedCount(t *testing.
 
 	usage, err := OpenaiImageStreamHandler(c, info, resp)
 
-	require.Nil(t, err)
+	// 客户端取消必须作为显式失败交回：不能记 success（ADR 0016 D3）。
+	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, usage)
 	require.NotNil(t, info.StreamStatus)
 	// A client abort surfaces as client_gone (main-loop ctx watch) or
@@ -344,7 +352,8 @@ func TestOpenaiImageStreamHandlerClientDisconnectRaisesCount(t *testing.T) {
 
 	usage, err := OpenaiImageStreamHandler(c, info, resp)
 
-	require.Nil(t, err)
+	// 客户端取消必须作为显式失败交回：不能记 success（ADR 0016 D3）。
+	require.ErrorIs(t, err, context.Canceled)
 	require.NotNil(t, usage)
 	require.NotNil(t, info.StreamStatus)
 	require.Contains(t,
@@ -472,7 +481,8 @@ func TestOpenaiImageHandlersReturnJSONError(t *testing.T) {
 
 // TestOpenaiImageStreamHandlerRecordsUpstreamErrorEvent verifies that an error
 // event inside the SSE stream is recorded as a soft error while the payload is
-// still forwarded to the client.
+// still forwarded to the client, and that the attempt still returns an error
+// (committed failure must not be reported as success).
 func TestOpenaiImageStreamHandlerRecordsUpstreamErrorEvent(t *testing.T) {
 	oldMode := gin.Mode()
 	gin.SetMode(gin.TestMode)
@@ -494,7 +504,8 @@ func TestOpenaiImageStreamHandlerRecordsUpstreamErrorEvent(t *testing.T) {
 	c, recorder, resp, info := newImageTestContext(t, body, "text/event-stream", true)
 
 	usage, err := OpenaiImageStreamHandler(c, info, resp)
-	require.Nil(t, err)
+	require.NotNil(t, err, "提交后的上游错误帧必须返回错误，不能记成功")
+	require.Equal(t, types.ErrorCodeBadResponseBody, err.GetErrorCode())
 	require.NotNil(t, usage)
 	require.NotNil(t, info.StreamStatus)
 	require.Equal(t, relaycommon.StreamEndReasonEOF, info.StreamStatus.EndReason)

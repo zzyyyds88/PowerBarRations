@@ -96,6 +96,10 @@ func tencentStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *htt
 	scanner.Split(bufio.ScanLines)
 
 	helper.SetEventStreamHeaders(c)
+	// 手写循环不在 StreamScannerHandler 内，终态必须自己登记，收尾才能按
+	// 真实原因分类（ADR 0016 D3）。
+	info.StreamStatus = relaycommon.NewStreamStatus()
+	var streamErr *types.NewAPIError
 
 	for scanner.Scan() {
 		data := scanner.Text()
@@ -108,7 +112,21 @@ func tencentStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *htt
 		err := common.Unmarshal([]byte(data), &tencentResponse)
 		if err != nil {
 			common.SysLog("error unmarshalling stream response: " + err.Error())
-			continue
+			streamErr = types.NewError(err, types.ErrorCodeBadResponseBody)
+			break
+		}
+		if tencentResponse.Error.Code != 0 || tencentResponse.Error.Message != "" {
+			msg := tencentResponse.Error.Message
+			if msg == "" {
+				msg = fmt.Sprintf("tencent error code %d", tencentResponse.Error.Code)
+			}
+			if !helper.StreamCommitted(c) {
+				streamErr = helper.NewUpstreamStreamRejectError(msg)
+			} else {
+				helper.MarkStreamReject(c, msg)
+				streamErr = types.NewError(fmt.Errorf("tencent stream error: %s", msg), types.ErrorCodeBadResponseBody)
+			}
+			break
 		}
 
 		response := streamResponseTencent2OpenAI(&tencentResponse)
@@ -122,8 +140,26 @@ func tencentStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *htt
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
+	if streamErr != nil {
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonHandlerStop, streamErr)
+	} else if err := scanner.Err(); err != nil {
 		common.SysLog("error reading stream: " + err.Error())
+		if c.Request.Context().Err() != nil {
+			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
+		} else {
+			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, err)
+		}
+	} else {
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+	}
+
+	if streamErr != nil {
+		service.CloseResponseBodyGracefully(resp)
+		return nil, streamErr
+	}
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		service.CloseResponseBodyGracefully(resp)
+		return nil, outcomeErr
 	}
 
 	helper.Done(c)

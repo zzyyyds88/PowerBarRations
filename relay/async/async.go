@@ -21,6 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/internal/apierr"
+	"github.com/zzyyyds88/PowerBarRations/internal/privacy/redact"
 	"github.com/zzyyyds88/PowerBarRations/internal/route"
 	"github.com/zzyyyds88/PowerBarRations/model"
 
@@ -233,5 +234,6 @@ func memberLabel(m *model.RouteMember) string {
 }
 
 func truncate(value string, max int) string {
-	return common.TruncateUTF8(value, max)
+	// 异步日志同样落库：先做密钥级掩码与 secret scrubbing，再截断。
+	return common.TruncateUTF8(redact.Scrub(common.MaskSensitiveInfo(value)), max)
 }

@@ -101,8 +101,11 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 	scanner := helper.NewStreamScanner(resp.Body)
 	scanner.Split(bufio.ScanLines)
 	helper.SetEventStreamHeaders(c)
+	// 手写循环必须自己登记终态，收尾才能按真实原因分类（ADR 0016 D3）。
+	info.StreamStatus = relaycommon.NewStreamStatus()
 	id := helper.GetResponseID(c)
 	var responseText string
+	var streamErr *types.NewAPIError
 
 	var currentEvent string
 	var currentData string
@@ -114,7 +117,10 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 		if line == "" {
 			if currentEvent != "" && currentData != "" {
 				// handle last event
-				handleCozeEvent(c, currentEvent, currentData, &responseText, usage, id, info)
+				if err := handleCozeEvent(c, currentEvent, currentData, &responseText, usage, id, info); err != nil {
+					streamErr = err
+					break
+				}
 				currentEvent = ""
 				currentData = ""
 			}
@@ -133,12 +139,29 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 	}
 
 	// Last event
-	if currentEvent != "" && currentData != "" {
-		handleCozeEvent(c, currentEvent, currentData, &responseText, usage, id, info)
+	if streamErr == nil && currentEvent != "" && currentData != "" {
+		streamErr = handleCozeEvent(c, currentEvent, currentData, &responseText, usage, id, info)
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
+	switch {
+	case streamErr != nil:
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonHandlerStop, streamErr)
+	case scanner.Err() != nil:
+		err := scanner.Err()
+		if c.Request.Context().Err() != nil {
+			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
+		} else {
+			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, err)
+		}
+	default:
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+	}
+
+	if streamErr != nil {
+		return nil, streamErr
+	}
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		return nil, outcomeErr
 	}
 	helper.Done(c)
 
@@ -149,7 +172,7 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 	return usage, nil
 }
 
-func handleCozeEvent(c *gin.Context, event string, data string, responseText *string, usage *dto.Usage, id string, info *relaycommon.RelayInfo) {
+func handleCozeEvent(c *gin.Context, event string, data string, responseText *string, usage *dto.Usage, id string, info *relaycommon.RelayInfo) *types.NewAPIError {
 	switch event {
 	case "conversation.chat.completed":
 		// 将 data 解析为 CozeChatResponseData
@@ -157,7 +180,7 @@ func handleCozeEvent(c *gin.Context, event string, data string, responseText *st
 		err := json.Unmarshal([]byte(data), &chatData)
 		if err != nil {
 			common.SysLog("error_unmarshalling_stream_response: " + err.Error())
-			return
+			return nil
 		}
 
 		usage.PromptTokens = chatData.Usage.InputCount
@@ -174,14 +197,14 @@ func handleCozeEvent(c *gin.Context, event string, data string, responseText *st
 		err := json.Unmarshal([]byte(data), &messageData)
 		if err != nil {
 			common.SysLog("error_unmarshalling_stream_response: " + err.Error())
-			return
+			return nil
 		}
 
 		var content string
 		err = json.Unmarshal(messageData.Content, &content)
 		if err != nil {
 			common.SysLog("error_unmarshalling_stream_response: " + err.Error())
-			return
+			return nil
 		}
 
 		*responseText += content
@@ -206,11 +229,22 @@ func handleCozeEvent(c *gin.Context, event string, data string, responseText *st
 		err := json.Unmarshal([]byte(data), &errorData)
 		if err != nil {
 			common.SysLog("error_unmarshalling_stream_response: " + err.Error())
-			return
+			return types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
 
-		common.SysLog(fmt.Sprintf("stream event error: %v %v", errorData.Code, errorData.Message))
+		msg := errorData.Message
+		if msg == "" {
+			msg = fmt.Sprintf("coze error code %v", errorData.Code)
+		}
+		// 流内 error 事件：提交前按成员级拒绝换成员；提交后必须返回错误如实
+		// 记 failed_after_commit（ADR 0016 D3、routing-spec §4.4）。
+		if !helper.StreamCommitted(c) {
+			return helper.NewUpstreamStreamRejectError(msg)
+		}
+		helper.MarkStreamReject(c, msg)
+		return types.NewError(fmt.Errorf("coze stream error: %s", msg), types.ErrorCodeBadResponseBody)
 	}
+	return nil
 }
 
 func checkIfChatComplete(a *Adaptor, c *gin.Context, info *relaycommon.RelayInfo) (error, bool) {

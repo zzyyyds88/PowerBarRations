@@ -278,6 +278,7 @@ func awsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor) (
 	}
 
 	events := stream.Events()
+	sawChunk := false
 streamLoop:
 	for {
 		select {
@@ -293,6 +294,7 @@ streamLoop:
 
 			switch v := event.(type) {
 			case *bedrockruntimeTypes.ResponseStreamMemberChunk:
+				sawChunk = true
 				info.SetFirstResponseTime()
 				respErr := claude.HandleStreamResponseData(c, info, claudeInfo, string(v.Value.Bytes))
 				if respErr != nil {
@@ -309,6 +311,25 @@ streamLoop:
 	}
 
 	_ = stream.Close()
+	// 流结束原因必须显式判定：客户端取消/我方超时/上游流错误/零帧空流
+	// 都不能以 nil 返回被记成功（ADR 0016 D3、routing-spec §4.1）。
+	if requestContext.Err() != nil {
+		return types.NewErrorWithStatusCode(context.Canceled, types.ErrorCodeClientCanceled, 499, types.ErrOptionWithSkipRetry()), claudeInfo.Usage
+	}
+	if ctx.Err() != nil {
+		return types.NewError(
+			context.DeadlineExceeded,
+			types.ErrorCodeChannelResponseTimeExceeded,
+			types.ErrOptionWithStatusCode(http.StatusGatewayTimeout),
+			types.ErrOptionWithHideErrMsg("upstream stream timed out"),
+		), claudeInfo.Usage
+	}
+	if streamErr := stream.Err(); streamErr != nil {
+		return types.NewError(errors.Wrap(streamErr, "bedrock response stream"), types.ErrorCodeBadResponseBody), claudeInfo.Usage
+	}
+	if !sawChunk {
+		return helper.EmptyStreamError(), claudeInfo.Usage
+	}
 	claude.HandleStreamFinalResponse(c, info, claudeInfo)
 	return nil, claudeInfo.Usage
 }

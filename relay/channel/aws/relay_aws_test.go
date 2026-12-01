@@ -435,7 +435,10 @@ func TestAwsStreamHandlerStopsAtClientCancellation(t *testing.T) {
 	}
 
 	require.ErrorIs(t, upstreamContext.Err(), context.Canceled)
-	require.Nil(t, result.err)
+	// 客户端取消是显式终态：必须返回 canceled 错误，不能以 nil 表达成功
+	// （ADR 0016 D3）。
+	require.ErrorIs(t, result.err, context.Canceled)
+	assert.True(t, relaytypes.IsSkipRetryError(result.err))
 	require.NotNil(t, result.usage)
 	assert.Equal(t, bodyLengthBeforeCancel, responseWriter.Body.Len())
 	assert.NotContains(t, responseWriter.Body.String(), "[DONE]")
@@ -447,4 +450,25 @@ func TestAwsStreamHandlerStopsAtClientCancellation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("upstream producer did not observe the closed stream")
 	}
+}
+
+// 上游建流后零事件：必须返回非 nil 错误，不能记成功（ADR 0016 D3）。
+func TestAwsStreamHandlerEmptyStreamReturnsError(t *testing.T) {
+	originalRelayTimeout := common.RelayTimeout
+	common.RelayTimeout = 0
+	t.Cleanup(func() {
+		common.RelayTimeout = originalRelayTimeout
+	})
+
+	client := newAwsTestClient(awsHTTPClientFunc(func(request *http.Request) (*http.Response, error) {
+		return newAwsStreamResponse(request, io.NopCloser(bytes.NewReader(nil))), nil
+	}))
+	adaptor := &Adaptor{AwsClient: client, AwsReq: newAwsStreamInput()}
+	c := newAwsTestContext(httptest.NewRecorder(), context.Background())
+
+	handlerErr, usage := awsStreamHandler(c, newAwsTestRelayInfo(), adaptor)
+
+	require.NotNil(t, handlerErr)
+	assert.Equal(t, relaytypes.ErrorCodeEmptyResponse, handlerErr.GetErrorCode())
+	assert.NotNil(t, usage)
 }

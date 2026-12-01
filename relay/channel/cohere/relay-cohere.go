@@ -85,6 +85,8 @@ func cohereStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	createdTime := common.GetTimestamp()
 	usage := &dto.Usage{}
 	responseText := ""
+	// 手写循环必须自己登记终态，收尾才能按真实原因分类（ADR 0016 D3）。
+	info.StreamStatus = relaycommon.NewStreamStatus()
 	scanner := helper.NewStreamScanner(resp.Body)
 	scanner.Split(func(data []byte, atEOF bool) (advance int, token []byte, err error) {
 		if atEOF && len(data) == 0 {
@@ -107,6 +109,13 @@ func cohereStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 		if err := scanner.Err(); err != nil {
 			common.SysLog("error reading stream: " + err.Error())
+			if c.Request.Context().Err() != nil {
+				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
+			} else {
+				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, err)
+			}
+		} else {
+			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
 		}
 		stopChan <- true
 	}()
@@ -165,11 +174,18 @@ func cohereStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 			helper.MarkStreamCommitted(c)
 			return true
 		case <-stopChan:
-			c.Render(-1, common.CustomEvent{Data: "data: [DONE]"})
-			helper.MarkStreamCommitted(c)
+			// 只有正常结束且已交付内容帧才补 [DONE]；空流/读流失败不能先写
+			// [DONE] 把失败伪装成已提交成功（ADR 0016 D3）。
+			if info.StreamStatus.IsNormalEnd() && helper.StreamCommitted(c) {
+				c.Render(-1, common.CustomEvent{Data: "data: [DONE]"})
+				helper.MarkStreamCommitted(c)
+			}
 			return false
 		}
 	})
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		return nil, outcomeErr
+	}
 	if usage.PromptTokens == 0 {
 		usage = service.ResponseText2Usage(c, responseText, info.UpstreamModelName, info.GetEstimatePromptTokens())
 	}

@@ -2,6 +2,7 @@ package openai
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"math"
@@ -18,13 +19,10 @@ import (
 	"github.com/zzyyyds88/PowerBarRations/service"
 )
 
-func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) *dto.Usage {
-	// the status code has been judged before, if there is a body reading failure,
-	// it should be regarded as a non-recoverable error, so it should not return err for external retry.
-	// Analogous to nginx's load balancing, it will only retry if it can't be requested or
-	// if the upstream returns a specific status code, once the upstream has already written the header,
-	// the subsequent failure of the response body should be regarded as a non-recoverable error,
-	// and can be terminated directly.
+func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (*dto.Usage, *types.NewAPIError) {
+	// 上游已写出响应头后，后续失败仍必须如实返回错误：已提交失败不换成员、
+	// 不二次写，但要记 failed_after_commit，不能以 nil 表达成功
+	// （ADR 0016 D3、routing-spec §4.3）。
 	defer service.CloseResponseBodyGracefully(resp)
 	usage := &dto.Usage{}
 	usage.PromptTokens = info.GetEstimatePromptTokens()
@@ -38,6 +36,7 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 	c.Writer.WriteHeader(resp.StatusCode)
 
 	if info.IsStream {
+		var streamErr *types.NewAPIError
 		helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 			if service.SundaySearch(data, "usage") {
 				var simpleResponse dto.SimpleResponse
@@ -51,9 +50,17 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 				}
 			}
 			if err := helper.StringData(c, data); err != nil {
-				sr.Error(err)
+				streamErr = types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusBadGateway)
+				sr.Stop(streamErr)
 			}
 		})
+		if streamErr != nil {
+			return nil, streamErr
+		}
+		// 上游超时/断连/读流失败与零内容帧空流必须返回非 nil（ADR 0016 D3）。
+		if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+			return nil, outcomeErr
+		}
 	} else {
 		common.SetContextKey(c, constant.ContextKeyLocalCountTokens, true)
 		// 读取响应体到缓冲区
@@ -61,7 +68,7 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 		if err != nil {
 			logger.LogError(c, fmt.Sprintf("failed to read TTS response body: %v", err))
 			c.Writer.WriteHeaderNow()
-			return usage
+			return usage, types.NewOpenAIError(err, types.ErrorCodeReadResponseBodyFailed, http.StatusInternalServerError)
 		}
 
 		// 写入响应到客户端
@@ -69,6 +76,10 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 		_, err = c.Writer.Write(bodyBytes)
 		if err != nil {
 			logger.LogError(c, fmt.Sprintf("failed to write TTS response: %v", err))
+			if c.Request.Context().Err() != nil {
+				return usage, types.NewErrorWithStatusCode(context.Canceled, types.ErrorCodeClientCanceled, 499, types.ErrOptionWithSkipRetry())
+			}
+			return usage, types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusBadGateway)
 		}
 
 		// 计算音频时长并更新 usage
@@ -112,7 +123,7 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
 	}
 
-	return usage
+	return usage, nil
 }
 
 func OpenaiSTTHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo, responseFormat string) (*types.NewAPIError, *dto.Usage) {

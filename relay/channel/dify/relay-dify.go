@@ -227,12 +227,14 @@ func difyStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 	var responseText string
 	usage := &dto.Usage{}
 	var nodeToken int
+	var streamErr *types.NewAPIError
 	helper.SetEventStreamHeaders(c)
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		var difyResponse DifyChunkChatCompletionResponse
 		if err := json.Unmarshal([]byte(data), &difyResponse); err != nil {
 			common.SysLog("error unmarshalling stream response: " + err.Error())
-			sr.Error(err)
+			streamErr = types.NewError(err, types.ErrorCodeBadResponseBody)
+			sr.Stop(streamErr)
 			return
 		}
 		if difyResponse.Event == "message_end" {
@@ -240,7 +242,23 @@ func difyStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 			sr.Done()
 			return
 		} else if difyResponse.Event == "error" {
-			sr.Stop(fmt.Errorf("dify error event"))
+			// Dify 把上游拒绝写进 `event=error` 帧：提交前按成员级拒绝交车道
+			// 换成员；提交后内容已交付，仍必须返回错误如实记 failed_after_commit
+			// （ADR 0016 D3、routing-spec §4.4）。
+			msg := "dify error event"
+			var errPayload struct {
+				Message string `json:"message"`
+			}
+			if json.Unmarshal([]byte(data), &errPayload) == nil && strings.TrimSpace(errPayload.Message) != "" {
+				msg = errPayload.Message
+			}
+			if helper.StreamCommitted(c) {
+				helper.MarkStreamReject(c, msg)
+				streamErr = types.NewError(fmt.Errorf("dify stream error: %s", msg), types.ErrorCodeBadResponseBody)
+			} else {
+				streamErr = helper.NewUpstreamStreamRejectError(msg)
+			}
+			sr.Stop(streamErr)
 			return
 		}
 		openaiResponse := *streamResponseDify2OpenAI(difyResponse)
@@ -255,6 +273,14 @@ func difyStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 			sr.Error(err)
 		}
 	})
+	if streamErr != nil {
+		return nil, streamErr
+	}
+	// 非正常结束（超时/客户端断开/读流失败）与零内容帧空流都必须返回非 nil，
+	// 否则 controller 会把上游失败记成成功（ADR 0016 D3）。
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		return nil, outcomeErr
+	}
 	helper.Done(c)
 	if usage.TotalTokens == 0 {
 		usage = service.ResponseText2Usage(c, responseText, info.UpstreamModelName, info.GetEstimatePromptTokens())
