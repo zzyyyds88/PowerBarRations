@@ -297,6 +297,14 @@ func admissionDeadlineFor(c *gin.Context, state *route.State) time.Time {
 			deadline = candidate
 		}
 	}
+	// 排队不得超出请求级选路预算（ADR 0016 D5）。
+	if state != nil {
+		if budgetDeadline := state.BudgetDeadline(); !budgetDeadline.IsZero() {
+			if deadline.IsZero() || budgetDeadline.Before(deadline) {
+				deadline = budgetDeadline
+			}
+		}
+	}
 	return deadline
 }
 
@@ -403,6 +411,10 @@ func PBRNextChannel(c *gin.Context, state *route.State, modelName string, lastEr
 			if !state.WaitRetry(ctx, delay) {
 				if err := ctx.Err(); err != nil {
 					return nil, pbrCanceledError(err), false
+				}
+				// 预算不足以覆盖重试间隔：按 504 收尾（ADR 0016 D5）。
+				if abortErr := state.AbortError(); abortErr != nil {
+					return nil, abortErr, false
 				}
 				return nil, nil, false
 			}

@@ -237,8 +237,15 @@ func (r *ChannelRateLimit) Validate() error {
 	if r.QueueWaitSeconds < 0 {
 		return errors.New("rate_limits: queue_wait_seconds must be >= 0")
 	}
+	if r.QueueWaitSeconds > MaxQueueWaitSeconds {
+		return fmt.Errorf("rate_limits: queue_wait_seconds must be <= %d", MaxQueueWaitSeconds)
+	}
 	return nil
 }
+
+// MaxQueueWaitSeconds 是准入排队的硬上界。运行期还会按请求级选路预算截断
+// （ADR 0016 D5），这里只防止配置层面的无界等待与时长溢出。
+const MaxQueueWaitSeconds = 600
 
 const (
 	HTTPProtocolAuto         = "auto"
