@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next'
 import { ErrorState } from '@/components/error-state'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatCostYuan } from '@/features/keys/lib/cost'
+import { getServerErrorDescription } from '@/lib/server-error-message'
 
 import { formatCount } from '../../lib/format'
 import { overviewStatsQueryKey } from '../../lib/overview-query'
@@ -241,6 +242,9 @@ export function ModelAnalyticsCard(props: { range: PBRResolvedTimeRange }) {
       <ErrorState
         className='min-h-[200px]'
         title={t('Failed to load')}
+        description={getServerErrorDescription(
+          modelQuery.error ?? channelQuery.error
+        )}
         onRetry={handleRetry}
       />
     )

@@ -27,13 +27,14 @@ For commercial licensing, please contact support@quantumnous.com
 3. 展开行：复用渠道抽屉的「模型状态」表，回答"哪个上游模型拖后腿"；
 4. 移动端：同一信息结构切卡片，指标三列排布，不横向滚动。
 
-状态来自 `GET /api/channels/status` 的运行态（enabled / degraded /
-available_count），成功率与延迟来自按渠道并发的 `GET /api/channels/{name}/status`。
-没有请求的模型显示 `-`，不拿 0% / 0ms 冒充故障。
+状态只来自 `GET /api/channels/status` 的运行态（enabled / degraded /
+available_count）与汇总字段；逐渠道延迟需要 `GET /api/channels/{name}/status`，
+只在展开行时按需加载（避免对未展开渠道做 N+1 全量请求），30s 自动刷新、页面
+隐藏时暂停。没有请求的模型显示 `—`，不拿 0% / 0ms 冒充故障。
 */
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, RefreshCw } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
@@ -42,6 +43,7 @@ import { ConsolePage } from '@/components/layout'
 import { StatusBadge, type StatusVariant } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -71,13 +73,14 @@ import {
 import { formatCostYuan } from '@/features/keys/lib/cost'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import {
+  EMPTY_VALUE,
   formatCompactNumber,
   formatNumber,
   formatTokenAmount,
 } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { resolveModelProvider } from '@/lib/model-provider'
-import { getServerErrorMessage } from '@/lib/server-error-message'
+import { getServerErrorDescription } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import { ChannelAvatar } from './components/channel-avatar'
@@ -109,23 +112,18 @@ const CHANNEL_HEALTH_ORDER: Record<ChannelHealth, number> = {
   unrouted: 4,
 }
 
+const AUTO_REFRESH_MS = 30 * 1000
+
 const SKELETON_KEYS = Array.from(
   { length: 6 },
   (_, index) => `channel-status-skeleton-${index}`
 )
 
-interface ChannelStatusRow {
-  item: ChannelStatusSummaryItem
-  detail: ChannelStatusDetail | undefined
-  detailPending: boolean
-  detailError: boolean
-  retryDetail: () => void
-}
-
 /**
- * 渠道级健康状态：配置态（enabled）优先，其次看运行态（成员可用数），
- * 最后用窗口成功率兜底。历史成功率只在有足够样本时参与判断，避免
- * 一两条失败就把新渠道标黄。
+ * 渠道级健康状态：只认配置态（enabled）与后端运行态（member_count /
+ * available_count / degraded）。窗口成功率是独立的展示指标，不参与健康判定——
+ * 前端阈值会在低样本或后端口径变化时把渠道误标成 degraded，状态必须由
+ * `GET /api/channels/status` 给出单一真源。
  */
 function resolveChannelHealth(item: ChannelStatusSummaryItem): ChannelHealth {
   if (!item.enabled) return 'paused'
@@ -134,7 +132,6 @@ function resolveChannelHealth(item: ChannelStatusSummaryItem): ChannelHealth {
   if (item.degraded || item.available_count < item.member_count) {
     return 'degraded'
   }
-  if (item.requests >= 20 && item.success_rate < 0.95) return 'degraded'
   return 'serving'
 }
 
@@ -146,12 +143,12 @@ function successTone(requests: number, rate: number): string {
   return 'text-[var(--tone-destructive-text)]'
 }
 
-/** 两个分位都没有样本时只显示一个破折号，避免 `- / -` 的机械感。 */
+/** 两个分位都没有样本时只显示一个破折号，避免 `— / —` 的机械感。 */
 function formatLatencyRange(detail: ChannelStatusDetail | undefined): string {
-  if (!detail) return '-'
+  if (!detail) return EMPTY_VALUE
   const p50 = formatDurationMs(detail.summary.p50_total_ms)
   const p95 = formatDurationMs(detail.summary.p95_total_ms)
-  if (p50 === '-' && p95 === '-') return '-'
+  if (p50 === EMPTY_VALUE && p95 === EMPTY_VALUE) return EMPTY_VALUE
   return `${p50} / ${p95}`
 }
 
@@ -318,24 +315,32 @@ function ChannelModelList(props: { models: ChannelStatusModelStat[] }) {
   )
 }
 
-function ChannelModelsPanel(props: { row: ChannelStatusRow; mobile: boolean }) {
+function ChannelModelsPanel(props: {
+  detail: ChannelStatusDetail | undefined
+  detailPending: boolean
+  detailError: boolean
+  detailErrorMessage?: string
+  onRetry: () => void
+  mobile: boolean
+}) {
   const { t } = useTranslation()
 
-  if (props.row.detailPending) {
+  if (props.detailPending) {
     return <Skeleton className='h-24 w-full' />
   }
 
-  if (props.row.detailError) {
+  if (props.detailError) {
     return (
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <span className='text-xs text-[var(--tone-destructive-text)]'>
-          {t('Failed to load channel status, please retry.')}
+          {props.detailErrorMessage ||
+            t('Failed to load channel status, please retry.')}
         </span>
         <Button
           type='button'
           size='sm'
           variant='outline'
-          onClick={props.row.retryDetail}
+          onClick={props.onRetry}
         >
           {t('Retry')}
         </Button>
@@ -343,32 +348,190 @@ function ChannelModelsPanel(props: { row: ChannelStatusRow; mobile: boolean }) {
     )
   }
 
-  if (!props.row.detail) return null
+  if (!props.detail) return null
 
   return (
     <div className='flex flex-col gap-2'>
       <div className='flex items-center justify-between gap-2'>
         <span className='text-xs font-medium'>{t('Model status')}</span>
         <span className='text-muted-foreground text-xs'>
-          {props.row.detail.models.length}{' '}
-          {t(props.row.detail.models.length === 1 ? 'Model' : 'Models')}
+          {props.detail.models.length}{' '}
+          {t(props.detail.models.length === 1 ? 'Model' : 'Models')}
         </span>
       </div>
       {props.mobile ? (
-        <ChannelModelList models={props.row.detail.models} />
+        <ChannelModelList models={props.detail.models} />
       ) : (
-        <ChannelStatusModelsTable models={props.row.detail.models} />
+        <ChannelStatusModelsTable models={props.detail.models} />
       )}
     </div>
   )
 }
 
-function ChannelTable(props: {
-  rows: ChannelStatusRow[]
-  expanded: Record<string, boolean>
+/**
+ * 展开行按需加载单渠道详情。
+ *
+ * 只有展开时才 `enabled`，避免页面一进来就对所有渠道并发 N+1（渠道数大时
+ * 后端要逐渠道扫明细日志）。加载完成后同一份 detail 同时供行内延迟列与
+ * 展开面板使用。
+ */
+function useChannelDetail(
+  channel: string,
+  timeWindow: ChannelStatusWindow,
+  enabled: boolean,
+  autoRefresh: boolean
+) {
+  return useQuery({
+    queryKey: channelsQueryKeys.status(channel, timeWindow),
+    queryFn: () => getChannelStatus(channel, timeWindow),
+    enabled,
+    staleTime: 30 * 1000,
+    refetchInterval: enabled && autoRefresh ? AUTO_REFRESH_MS : false,
+    refetchIntervalInBackground: false,
+    meta: { errorToast: false },
+  })
+}
+
+/** 桌面端一行：主行 + 展开行共用同一个按需详情查询。 */
+function ChannelDesktopRow(props: {
+  item: ChannelStatusSummaryItem
+  index: number
+  isOpen: boolean
+  timeWindow: ChannelStatusWindow
+  autoRefresh: boolean
   onToggle: (channel: string) => void
 }) {
   const { t, i18n } = useTranslation()
+  const { item } = props
+  const { data, isPending, isError, error, refetch } = useChannelDetail(
+    item.channel,
+    props.timeWindow,
+    props.isOpen,
+    props.autoRefresh
+  )
+  const health = resolveChannelHealth(item)
+  const presentation = CHANNEL_HEALTH[health]
+  const regionId = `channel-models-${props.index}`
+  const protocolKey = resolveProtocolLabelKey(null, item.type)
+  const protocol = protocolKey ? t(protocolKey) : item.type
+
+  return (
+    <>
+      <TableRow className={cn(props.isOpen && 'bg-muted/20')}>
+        <TableCell>
+          <button
+            type='button'
+            className='flex w-full min-w-0 items-center gap-2 text-left'
+            aria-expanded={props.isOpen}
+            aria-controls={props.isOpen ? regionId : undefined}
+            onClick={() => props.onToggle(item.channel)}
+          >
+            <ChannelAvatar name={item.channel} />
+            <span className='min-w-0'>
+              <span className='block truncate text-sm font-medium'>
+                {item.channel}
+              </span>
+              <span className='text-muted-foreground block truncate text-xs'>
+                {protocol} · {item.lane_count} {t('Routes')}
+              </span>
+            </span>
+          </button>
+        </TableCell>
+        <TableCell>
+          <StatusBadge
+            label={t(presentation.labelKey)}
+            variant={presentation.variant}
+            size='sm'
+            copyable={false}
+          />
+        </TableCell>
+        <TableCell className='text-right'>
+          <span
+            className={cn(
+              'tabular-nums',
+              item.member_count > 0 &&
+                item.available_count <= 0 &&
+                'text-[var(--tone-destructive-text)]',
+              item.available_count > 0 &&
+                item.available_count < item.member_count &&
+                'text-[var(--tone-warning-text)]'
+            )}
+          >
+            {item.member_count > 0
+              ? `${item.available_count}/${item.member_count}`
+              : '—'}
+          </span>
+        </TableCell>
+        <TableCell className='text-right tabular-nums'>
+          {formatNumber(item.requests, i18n.language)}
+        </TableCell>
+        <TableCell className='text-right'>
+          <span
+            className={cn(
+              'tabular-nums',
+              successTone(item.requests, item.success_rate)
+            )}
+          >
+            {item.requests > 0 ? formatSuccessRate(item.success_rate) : '—'}
+          </span>
+        </TableCell>
+        <TableCell className='text-right whitespace-nowrap tabular-nums'>
+          {formatLatencyRange(data)}
+        </TableCell>
+        <TableCell className='text-right whitespace-nowrap tabular-nums'>
+          {formatCostYuan(item.estimated_cost)}
+        </TableCell>
+        <TableCell className='text-right'>
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon-sm'
+            aria-label={`${t(props.isOpen ? 'Collapse' : 'Expand')} ${item.channel}`}
+            aria-expanded={props.isOpen}
+            aria-controls={props.isOpen ? regionId : undefined}
+            onClick={() => props.onToggle(item.channel)}
+          >
+            <ChevronDown
+              className={cn(
+                'size-4 transition-transform',
+                props.isOpen && 'rotate-180'
+              )}
+            />
+          </Button>
+        </TableCell>
+      </TableRow>
+      {props.isOpen && (
+        <TableRow className='bg-muted/10 hover:bg-muted/10'>
+          <TableCell
+            id={regionId}
+            colSpan={8}
+            className='border-border/60 border-t p-0'
+          >
+            <div className='px-4 py-3'>
+              <ChannelModelsPanel
+                detail={data}
+                detailPending={isPending}
+                detailError={isError}
+                detailErrorMessage={getServerErrorDescription(error)}
+                onRetry={() => void refetch()}
+                mobile={false}
+              />
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
+    </>
+  )
+}
+
+function ChannelTable(props: {
+  items: ChannelStatusSummaryItem[]
+  expanded: Record<string, boolean>
+  onToggle: (channel: string) => void
+  timeWindow: ChannelStatusWindow
+  autoRefresh: boolean
+}) {
+  const { t } = useTranslation()
 
   return (
     <div className='border-border bg-card shadow-control overflow-hidden rounded-lg border'>
@@ -399,118 +562,17 @@ function ChannelTable(props: {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {props.rows.map((row, index) => {
-            const { item } = row
-            const health = resolveChannelHealth(item)
-            const presentation = CHANNEL_HEALTH[health]
-            const isOpen = props.expanded[item.channel] ?? false
-            const regionId = `channel-models-${index}`
-            const protocolKey = resolveProtocolLabelKey(null, item.type)
-            const protocol = protocolKey ? t(protocolKey) : item.type
-
-            return (
-              <Fragment key={item.channel}>
-                <TableRow className={cn(isOpen && 'bg-muted/20')}>
-                  <TableCell>
-                    <button
-                      type='button'
-                      className='flex w-full min-w-0 items-center gap-2 text-left'
-                      aria-expanded={isOpen}
-                      aria-controls={isOpen ? regionId : undefined}
-                      onClick={() => props.onToggle(item.channel)}
-                    >
-                      <ChannelAvatar name={item.channel} />
-                      <span className='min-w-0'>
-                        <span className='block truncate text-sm font-medium'>
-                          {item.channel}
-                        </span>
-                        <span className='text-muted-foreground block truncate text-xs'>
-                          {protocol} · {item.lane_count} {t('Routes')}
-                        </span>
-                      </span>
-                    </button>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge
-                      label={t(presentation.labelKey)}
-                      variant={presentation.variant}
-                      size='sm'
-                      copyable={false}
-                    />
-                  </TableCell>
-                  <TableCell className='text-right'>
-                    <span
-                      className={cn(
-                        'tabular-nums',
-                        item.member_count > 0 &&
-                          item.available_count <= 0 &&
-                          'text-[var(--tone-destructive-text)]',
-                        item.available_count > 0 &&
-                          item.available_count < item.member_count &&
-                          'text-[var(--tone-warning-text)]'
-                      )}
-                    >
-                      {item.member_count > 0
-                        ? `${item.available_count}/${item.member_count}`
-                        : '-'}
-                    </span>
-                  </TableCell>
-                  <TableCell className='text-right tabular-nums'>
-                    {formatNumber(item.requests, i18n.language)}
-                  </TableCell>
-                  <TableCell className='text-right'>
-                    <span
-                      className={cn(
-                        'tabular-nums',
-                        successTone(item.requests, item.success_rate)
-                      )}
-                    >
-                      {item.requests > 0
-                        ? formatSuccessRate(item.success_rate)
-                        : '-'}
-                    </span>
-                  </TableCell>
-                  <TableCell className='text-right whitespace-nowrap tabular-nums'>
-                    {formatLatencyRange(row.detail)}
-                  </TableCell>
-                  <TableCell className='text-right whitespace-nowrap tabular-nums'>
-                    {formatCostYuan(item.estimated_cost)}
-                  </TableCell>
-                  <TableCell className='text-right'>
-                    <Button
-                      type='button'
-                      variant='ghost'
-                      size='icon-sm'
-                      aria-label={`${t(isOpen ? 'Collapse' : 'Expand')} ${item.channel}`}
-                      aria-expanded={isOpen}
-                      aria-controls={isOpen ? regionId : undefined}
-                      onClick={() => props.onToggle(item.channel)}
-                    >
-                      <ChevronDown
-                        className={cn(
-                          'size-4 transition-transform',
-                          isOpen && 'rotate-180'
-                        )}
-                      />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-                {isOpen && (
-                  <TableRow className='bg-muted/10 hover:bg-muted/10'>
-                    <TableCell
-                      id={regionId}
-                      colSpan={8}
-                      className='border-border/60 border-t p-0'
-                    >
-                      <div className='px-4 py-3'>
-                        <ChannelModelsPanel row={row} mobile={false} />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </Fragment>
-            )
-          })}
+          {props.items.map((item, index) => (
+            <ChannelDesktopRow
+              key={item.channel}
+              item={item}
+              index={index}
+              isOpen={props.expanded[item.channel] ?? false}
+              timeWindow={props.timeWindow}
+              autoRefresh={props.autoRefresh}
+              onToggle={props.onToggle}
+            />
+          ))}
         </TableBody>
       </Table>
     </div>
@@ -540,109 +602,134 @@ function MobileMetric(props: {
   )
 }
 
-function ChannelMobileList(props: {
-  rows: ChannelStatusRow[]
-  expanded: Record<string, boolean>
+/** 移动端一行：同样只在展开时请求详情。 */
+function ChannelMobileRow(props: {
+  item: ChannelStatusSummaryItem
+  index: number
+  isOpen: boolean
+  timeWindow: ChannelStatusWindow
+  autoRefresh: boolean
   onToggle: (channel: string) => void
 }) {
   const { t, i18n } = useTranslation()
+  const { item } = props
+  const { data, isPending, isError, error, refetch } = useChannelDetail(
+    item.channel,
+    props.timeWindow,
+    props.isOpen,
+    props.autoRefresh
+  )
+  const health = resolveChannelHealth(item)
+  const presentation = CHANNEL_HEALTH[health]
+  const regionId = `mobile-channel-models-${props.index}`
+  const protocolKey = resolveProtocolLabelKey(null, item.type)
+  const protocol = protocolKey ? t(protocolKey) : item.type
 
   return (
+    <article className='border-border bg-card shadow-control overflow-hidden rounded-lg border'>
+      <button
+        type='button'
+        className='flex w-full min-w-0 items-center gap-2 px-3 py-2.5 text-left'
+        aria-expanded={props.isOpen}
+        aria-controls={props.isOpen ? regionId : undefined}
+        onClick={() => props.onToggle(item.channel)}
+      >
+        <ChannelAvatar name={item.channel} />
+        <span className='min-w-0 flex-1'>
+          <span className='flex min-w-0 items-center gap-1.5'>
+            <span className='min-w-0 flex-1 truncate text-sm font-medium'>
+              {item.channel}
+            </span>
+            <StatusBadge
+              label={t(presentation.labelKey)}
+              variant={presentation.variant}
+              size='sm'
+              copyable={false}
+              className='shrink-0'
+            />
+          </span>
+          <span className='text-muted-foreground mt-0.5 block truncate text-xs'>
+            {protocol} · {item.lane_count} {t('Routes')}
+          </span>
+        </span>
+        <ChevronDown
+          className={cn(
+            'text-muted-foreground size-4 shrink-0 transition-transform',
+            props.isOpen && 'rotate-180'
+          )}
+        />
+      </button>
+
+      <div className='border-border/60 grid grid-cols-3 gap-2 border-t px-3 py-2'>
+        <MobileMetric
+          label={t('Requests')}
+          value={formatNumber(item.requests, i18n.language)}
+        />
+        <MobileMetric
+          label={t('Success rate')}
+          value={item.requests > 0 ? formatSuccessRate(item.success_rate) : '—'}
+          tone={successTone(item.requests, item.success_rate)}
+        />
+        <MobileMetric
+          label={t('Targets')}
+          value={
+            item.member_count > 0
+              ? `${item.available_count}/${item.member_count}`
+              : '—'
+          }
+          tone={cn(
+            item.member_count > 0 &&
+              item.available_count <= 0 &&
+              'text-[var(--tone-destructive-text)]'
+          )}
+        />
+        <MobileMetric
+          label={t('Latency')}
+          value={formatLatencyRange(data)}
+          className='col-span-2'
+        />
+        <MobileMetric
+          label={t('Cost')}
+          value={formatCostYuan(item.estimated_cost)}
+        />
+      </div>
+
+      {props.isOpen && (
+        <div id={regionId} className='border-border/60 border-t px-3 py-2.5'>
+          <ChannelModelsPanel
+            detail={data}
+            detailPending={isPending}
+            detailError={isError}
+            detailErrorMessage={getServerErrorDescription(error)}
+            onRetry={() => void refetch()}
+            mobile
+          />
+        </div>
+      )}
+    </article>
+  )
+}
+
+function ChannelMobileList(props: {
+  items: ChannelStatusSummaryItem[]
+  expanded: Record<string, boolean>
+  onToggle: (channel: string) => void
+  timeWindow: ChannelStatusWindow
+  autoRefresh: boolean
+}) {
+  return (
     <div className='flex flex-col gap-2'>
-      {props.rows.map((row, index) => {
-        const { item } = row
-        const health = resolveChannelHealth(item)
-        const presentation = CHANNEL_HEALTH[health]
-        const isOpen = props.expanded[item.channel] ?? false
-        const regionId = `mobile-channel-models-${index}`
-        const protocolKey = resolveProtocolLabelKey(null, item.type)
-        const protocol = protocolKey ? t(protocolKey) : item.type
-
-        return (
-          <article
-            key={item.channel}
-            className='border-border bg-card shadow-control overflow-hidden rounded-lg border'
-          >
-            <button
-              type='button'
-              className='flex w-full min-w-0 items-center gap-2 px-3 py-2.5 text-left'
-              aria-expanded={isOpen}
-              aria-controls={isOpen ? regionId : undefined}
-              onClick={() => props.onToggle(item.channel)}
-            >
-              <ChannelAvatar name={item.channel} />
-              <span className='min-w-0 flex-1'>
-                <span className='flex min-w-0 items-center gap-1.5'>
-                  <span className='min-w-0 flex-1 truncate text-sm font-medium'>
-                    {item.channel}
-                  </span>
-                  <StatusBadge
-                    label={t(presentation.labelKey)}
-                    variant={presentation.variant}
-                    size='sm'
-                    copyable={false}
-                    className='shrink-0'
-                  />
-                </span>
-                <span className='text-muted-foreground mt-0.5 block truncate text-xs'>
-                  {protocol} · {item.lane_count} {t('Routes')}
-                </span>
-              </span>
-              <ChevronDown
-                className={cn(
-                  'text-muted-foreground size-4 shrink-0 transition-transform',
-                  isOpen && 'rotate-180'
-                )}
-              />
-            </button>
-
-            <div className='border-border/60 grid grid-cols-3 gap-2 border-t px-3 py-2'>
-              <MobileMetric
-                label={t('Requests')}
-                value={formatNumber(item.requests, i18n.language)}
-              />
-              <MobileMetric
-                label={t('Success rate')}
-                value={
-                  item.requests > 0 ? formatSuccessRate(item.success_rate) : '-'
-                }
-                tone={successTone(item.requests, item.success_rate)}
-              />
-              <MobileMetric
-                label={t('Targets')}
-                value={
-                  item.member_count > 0
-                    ? `${item.available_count}/${item.member_count}`
-                    : '-'
-                }
-                tone={cn(
-                  item.member_count > 0 &&
-                    item.available_count <= 0 &&
-                    'text-[var(--tone-destructive-text)]'
-                )}
-              />
-              <MobileMetric
-                label={t('Latency')}
-                value={formatLatencyRange(row.detail)}
-                className='col-span-2'
-              />
-              <MobileMetric
-                label={t('Cost')}
-                value={formatCostYuan(item.estimated_cost)}
-              />
-            </div>
-
-            {isOpen && (
-              <div
-                id={regionId}
-                className='border-border/60 border-t px-3 py-2.5'
-              >
-                <ChannelModelsPanel row={row} mobile />
-              </div>
-            )}
-          </article>
-        )
-      })}
+      {props.items.map((item, index) => (
+        <ChannelMobileRow
+          key={item.channel}
+          item={item}
+          index={index}
+          isOpen={props.expanded[item.channel] ?? false}
+          timeWindow={props.timeWindow}
+          autoRefresh={props.autoRefresh}
+          onToggle={props.onToggle}
+        />
+      ))}
     </div>
   )
 }
@@ -654,6 +741,7 @@ export function ChannelStatus(
   } = {}
 ) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const isDesktop = useMediaQuery('(min-width: 768px)')
   const [localWindow, setLocalWindow] = useState<ChannelStatusWindow>('24h')
   const timeWindow = props.window ?? localWindow
@@ -662,44 +750,23 @@ export function ChannelStatus(
     props.onWindowChange?.(window)
   }
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [autoRefresh, setAutoRefresh] = useState(true)
 
   const summaryQuery = useQuery({
     queryKey: [...channelsQueryKeys.all, 'status-list', timeWindow],
     queryFn: () => listChannelStatus(timeWindow),
+    refetchInterval: autoRefresh ? AUTO_REFRESH_MS : false,
+    refetchIntervalInBackground: false,
     meta: { errorToast: false },
   })
 
   const items = summaryQuery.data?.items ?? []
-  const detailQueries = useQueries({
-    queries: items.map((item) => ({
-      queryKey: channelsQueryKeys.status(item.channel, timeWindow),
-      queryFn: () => getChannelStatus(item.channel, timeWindow),
-      staleTime: 30 * 1000,
-      meta: { errorToast: false },
-    })),
-  })
-
-  const rows: ChannelStatusRow[] = items.map((item, index) => {
-    const query = detailQueries[index]
-    return {
-      item,
-      detail: query?.data,
-      detailPending: query?.isPending ?? false,
-      detailError: query?.isError ?? false,
-      retryDetail: () => {
-        void query?.refetch()
-      },
-    }
-  })
-  rows.sort((a, b) => {
+  const sortedItems = [...items].sort((a, b) => {
     const healthDelta =
-      CHANNEL_HEALTH_ORDER[resolveChannelHealth(a.item)] -
-      CHANNEL_HEALTH_ORDER[resolveChannelHealth(b.item)]
+      CHANNEL_HEALTH_ORDER[resolveChannelHealth(a)] -
+      CHANNEL_HEALTH_ORDER[resolveChannelHealth(b)]
     if (healthDelta !== 0) return healthDelta
-    return (
-      b.item.requests - a.item.requests ||
-      a.item.channel.localeCompare(b.item.channel)
-    )
+    return b.requests - a.requests || a.channel.localeCompare(b.channel)
   })
 
   const totalRequests = items.reduce((sum, item) => sum + item.requests, 0)
@@ -707,8 +774,7 @@ export function ChannelStatus(
   const overallRate =
     totalRequests > 0 ? (totalRequests - totalFailures) / totalRequests : null
 
-  const isFetching =
-    summaryQuery.isFetching || detailQueries.some((query) => query.isFetching)
+  const isFetching = summaryQuery.isFetching
 
   const toggle = (channel: string) => {
     setExpanded((current) => ({
@@ -719,11 +785,21 @@ export function ChannelStatus(
 
   const refresh = () => {
     void summaryQuery.refetch()
-    for (const query of detailQueries) void query.refetch()
+    // 已展开渠道的详情查询也随手动刷新一起重取（未展开的不再被请求）。
+    void queryClient.invalidateQueries({ queryKey: channelsQueryKeys.all })
   }
 
   const headerActions = (
     <div className='flex items-center gap-2'>
+      <label className='text-muted-foreground flex items-center gap-1.5 text-xs'>
+        <Switch
+          size='sm'
+          checked={autoRefresh}
+          onCheckedChange={(checked) => setAutoRefresh(!!checked)}
+          aria-label={t('Auto')}
+        />
+        {t('Auto')}
+      </label>
       <Button
         type='button'
         size='sm'
@@ -759,10 +835,10 @@ export function ChannelStatus(
       {summaryQuery.isError && (
         <ErrorState
           title={t('Channel status is unavailable')}
-          description={
-            getServerErrorMessage(summaryQuery.error) ||
+          description={getServerErrorDescription(
+            summaryQuery.error,
             t('Failed to load channel status, please retry.')
-          }
+          )}
           onRetry={() => void summaryQuery.refetch()}
           className='min-h-[240px]'
         />
@@ -789,12 +865,20 @@ export function ChannelStatus(
           </div>
 
           {isDesktop ? (
-            <ChannelTable rows={rows} expanded={expanded} onToggle={toggle} />
-          ) : (
-            <ChannelMobileList
-              rows={rows}
+            <ChannelTable
+              items={sortedItems}
               expanded={expanded}
               onToggle={toggle}
+              timeWindow={timeWindow}
+              autoRefresh={autoRefresh}
+            />
+          ) : (
+            <ChannelMobileList
+              items={sortedItems}
+              expanded={expanded}
+              onToggle={toggle}
+              timeWindow={timeWindow}
+              autoRefresh={autoRefresh}
             />
           )}
         </div>

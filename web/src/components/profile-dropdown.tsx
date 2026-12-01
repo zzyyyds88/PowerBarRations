@@ -34,7 +34,6 @@ import {
 import useDialogState from '@/hooks/use-dialog'
 import { useUserDisplay } from '@/hooks/use-user-display'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
-import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 const avatarFallbackClassName = 'font-semibold text-white'
@@ -44,8 +43,7 @@ export function ProfileDropdown() {
   const navigate = useNavigate()
   const [open, setOpen] = useDialogState()
   const user = useAuthStore((state) => state.auth.user)
-  const { displayName, roleLabel } = useUserDisplay(user)
-  const isSuperAdmin = user?.role === ROLE.SUPER_ADMIN
+  const { displayName } = useUserDisplay(user)
   const avatarName = user?.username || displayName
   const avatarFallback = getUserAvatarFallback(avatarName)
   const avatarFallbackStyle = useMemo(
@@ -82,25 +80,22 @@ export function ProfileDropdown() {
               <p className='text-foreground truncate text-sm font-medium'>
                 {displayName}
               </p>
-              <span className='text-muted-foreground text-xs'>{roleLabel}</span>
             </div>
           </div>
 
           <DropdownMenuSeparator />
 
-          {isSuperAdmin && (
-            <DropdownMenuItem
-              onClick={() =>
-                navigate({
-                  to: '/system-settings/site/$section',
-                  params: { section: 'system-info' },
-                })
-              }
-            >
-              <Settings className='size-4' />
-              {t('System Settings')}
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem
+            onClick={() =>
+              navigate({
+                to: '/system-settings/site/$section',
+                params: { section: 'system-info' },
+              })
+            }
+          >
+            <Settings className='size-4' />
+            {t('System Settings')}
+          </DropdownMenuItem>
 
           <DropdownMenuSeparator />
 

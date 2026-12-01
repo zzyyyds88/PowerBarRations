@@ -18,18 +18,16 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 
-import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 /**
- * Connections workspace layout: one admin gate for channels / health / catalog.
- * Existing per-page guards were inconsistent; the single-operator product
- * treats the three tabs as one admin surface.
+ * Connections workspace layout: one gate for channels / health / catalog.
+ * PBR 是单用户网关，持有会话即可进入管理面；不再按多用户角色分级。
  */
 export const Route = createFileRoute('/_authenticated/connections')({
   beforeLoad: () => {
     const { auth } = useAuthStore.getState()
-    if (!auth.user || auth.user.role < ROLE.ADMIN) {
+    if (!auth.user) {
       throw redirect({ to: '/403' })
     }
   },

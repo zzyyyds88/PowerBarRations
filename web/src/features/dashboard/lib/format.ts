@@ -18,25 +18,30 @@ For commercial licensing, please contact support@quantumnous.com
 */
 // 首页概览的展示格式化（ui-spec §6.2A）。
 //
-// 空样本统一显示 `-`（不是 0），避免"没数据"被误读成"数据是 0"。
+// 空样本统一显示 `—`（不是 0，也不是 `-`），避免"没数据"被误读成"数据是 0"。
+// 延迟/吞吐/百分比/金额一律委托 `@/lib/format` 的共享实现，feature 内不再
+// 各自 `toFixed`，保证全站同口径。
 
-const EMPTY = '-'
+import {
+  EMPTY_VALUE,
+  formatLatencyMs as formatSharedLatencyMs,
+  formatRatioPercent,
+  formatThroughputTps as formatSharedThroughputTps,
+} from '@/lib/format'
 
-/** Token 总数缩写：`15.1B` / `556.4M` / `12.3K`。 */
-/** Token 数量级：委托共享实现（中文 亿/万、其它 B/M/K，见 `@/lib/format`）。 */
+const EMPTY = EMPTY_VALUE
+
+/** Token 数量级：委托共享实现（K/M/B 缩写，见 `@/lib/format`）。 */
 export { formatTokenAmount } from '@/lib/format'
 
-/** 平均延迟：`840ms` / `1.20s`；无样本为 `-`。 */
+/** 平均延迟：`840ms` / `1.20s`；无样本为 `—`。 */
 export function formatLatencyMs(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return EMPTY
-  if (value >= 1_000) return `${(value / 1_000).toFixed(2)}s`
-  return `${Math.round(value)}ms`
+  return formatSharedLatencyMs(value)
 }
 
-/** 输出速度（output_tps）：`41.2 tok/s`；无样本为 `-`。 */
+/** 输出速度（output_tps）：`41.2 tok/s`；无样本为 `—`。 */
 export function formatThroughputTps(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return EMPTY
-  return `${value.toFixed(1)} tok/s`
+  return formatSharedThroughputTps(value)
 }
 
 /**
@@ -67,13 +72,12 @@ export function modelThroughputNote(item: {
   return null
 }
 
-/** 成功率（0~1 小数）：`98.33%`；无样本为 `-`。 */
+/** 成功率（0~1 小数）：`98.33%`；无样本为 `—`。 */
 export function formatSuccessRate(value: number): string {
-  if (!Number.isFinite(value)) return EMPTY
-  return `${(value * 100).toFixed(2)}%`
+  return formatRatioPercent(value, 2)
 }
 
-/** 调用次数等整数：千分位；非法值为 `-`。 */
+/** 调用次数等整数：千分位；非法值为 `—`。 */
 export function formatCount(value: number): string {
   if (!Number.isFinite(value)) return EMPTY
   // 大数缩写（2026-10-25 用户裁决）：>= 1 万用 K/M/B 短符号，不展开完整数字；

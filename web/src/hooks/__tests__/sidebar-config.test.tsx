@@ -40,7 +40,7 @@ afterEach(() => {
   useAuthStore.getState().auth.reset()
 })
 
-function sidebarFor(admin?: object, user?: object, canConfigure = true) {
+function sidebarFor(admin?: object) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -51,8 +51,6 @@ function sidebarFor(admin?: object, user?: object, canConfigure = true) {
     id: 1,
     username: 'alice',
     role: 1,
-    permissions: { sidebar_settings: canConfigure },
-    sidebar_modules: user ? JSON.stringify(user) : '',
   })
   function Wrapper(props: { children: ReactNode }) {
     return (
@@ -81,20 +79,15 @@ function urls(groups: { items: SidebarTestItem[] }[]) {
 
 describe('console sidebar visibility', () => {
   it('keeps API Keys visible under legacy personal configurations', () => {
-    const { result } = sidebarFor(
-      { personal: { enabled: true, personal: true, topup: true } },
-      { personal: { enabled: true, personal: true } }
-    )
+    const { result } = sidebarFor({
+      personal: { enabled: true, personal: true, topup: true },
+    })
     expect(urls(result.current)).toContain('/keys')
     expect(result.current.some((group) => group.id === 'personal')).toBe(false)
   })
 
   it('users without sidebar configuration permission retain the full console', () => {
-    const { result } = sidebarFor(
-      undefined,
-      { console: { enabled: false } },
-      false
-    )
+    const { result } = sidebarFor(undefined)
     const visible = urls(result.current)
     expect(visible).toContain('/overview')
     expect(visible).toContain('/keys')

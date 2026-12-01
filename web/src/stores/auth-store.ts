@@ -18,29 +18,17 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { create } from 'zustand'
 
-import type { AdminCapabilities } from '@/lib/admin-permissions'
-
-export type UserPermissions = {
-  sidebar_settings?: boolean
-  sidebar_modules?: Record<string, unknown>
-  admin_permissions?: AdminCapabilities
-}
-
+/**
+ * PBR 只有一个登录口令与一个管理身份：会话形状不再携带多用户模型里的
+ * 配额、权限矩阵、用户级侧边栏配置与个人资料字段。
+ *
+ * `role` 保留但只有一个取值：单用户网关里所有已认证会话都是同一身份，
+ * 前端用它做「全部/仅自己」等视图门控，后端仍是唯一的权限边界。
+ */
 export interface AuthUser {
   id: number
   username: string
-  display_name?: string
-  email?: string
   role: number
-  status?: number
-  group?: string
-  quota?: number
-  used_quota?: number
-  request_count?: number
-  language?: string
-  setting?: Record<string, unknown> | string
-  sidebar_modules?: string
-  permissions?: UserPermissions
 }
 
 export interface LoginSession {

@@ -63,29 +63,9 @@ describe('authentication redirect validation', () => {
 describe('saved authentication language', () => {
   const user: AuthUser = { id: 1, username: 'user', role: 1 }
 
-  test('prefers the explicit user language', () => {
-    expect(
-      getSavedLanguage({
-        ...user,
-        language: 'ja',
-        setting: { language: 'fr' },
-      })
-    ).toBe('ja')
-  })
-
-  test('reads object and JSON string settings', () => {
-    expect(getSavedLanguage({ ...user, setting: { language: 'fr' } })).toBe(
-      'fr'
-    )
-    expect(getSavedLanguage({ ...user, setting: '{"language":"ru"}' })).toBe(
-      'ru'
-    )
-  })
-
-  test('ignores malformed and non-string setting languages', () => {
-    expect(getSavedLanguage({ ...user, setting: '{' })).toBe(undefined)
-    expect(getSavedLanguage({ ...user, setting: { language: 123 } })).toBe(
-      undefined
-    )
+  // 多用户资料字段已删除：语言偏好只由 i18next 的 localStorage 缓存承载，
+  // 登录后不再从用户资料读取。
+  test('no longer reads language from the user profile', () => {
+    expect(getSavedLanguage(user)).toBe(undefined)
   })
 })

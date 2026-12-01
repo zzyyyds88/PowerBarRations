@@ -53,9 +53,9 @@ import {
 import type { ChannelStatusDetail } from '../../status-api'
 import type { Channel } from '../../types'
 
-/** 单元格占位符：无值时统一 '-' 语义（与列表页的占位一致）。 */
+/** 单元格占位符：无值时统一 `—`（与全站空值口径一致）。 */
 function EmptyCell() {
-  return <span className='text-muted-foreground text-xs'>-</span>
+  return <span className='text-muted-foreground text-xs'>—</span>
 }
 
 /**

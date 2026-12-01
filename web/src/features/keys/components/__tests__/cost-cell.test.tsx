@@ -79,7 +79,7 @@ it('falls back to ¥0 when the API omits the cost field', () => {
 
 it('shows a dash instead of ¥0 when the backend marks cost unavailable', () => {
   renderCost({ ...key, cost: 0, cost_available: false })
-  expect(screen.getByText('-')).toBeVisible()
+  expect(screen.getByText('—')).toBeVisible()
   expect(screen.queryByText('¥0')).not.toBeInTheDocument()
 })
 
@@ -89,7 +89,7 @@ it('labels the mobile card cost with the translated Consumed key', () => {
       <ApiKeyCostCell apiKey={{ ...key, cost: 12 }} variant='card' />
     </I18nextProvider>
   )
-  const row = screen.getByText('Consumed (¥)').parentElement as HTMLElement
+  const row = screen.getByText('Consumed').parentElement as HTMLElement
   expect(within(row).getByText('¥12.00')).toBeVisible()
 })
 

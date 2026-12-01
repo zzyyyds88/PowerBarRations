@@ -116,10 +116,44 @@ function toApiKey(item: PbrClientKey): ApiKey {
   }
 }
 
+// `GET /api/keys` 是 cursor 列表（api-spec §2.5 / §5.4）：`limit` 上限 200，
+// 默认 50，响应带 `next_cursor`。只取第一页会在 >50 个密钥时静默丢数据，
+// 所以这里按 200/页循环取全量；页数与游标都有上界，避免异常响应造成死循环。
+const KEYS_PAGE_LIMIT = 200
+const KEYS_MAX_PAGES = 100
+
 async function listPbrKeys(): Promise<PbrClientKey[]> {
-  const res = await api.get('/api/keys')
-  const body = res.data as { items?: PbrClientKey[] }
-  return body.items ?? []
+  const all: PbrClientKey[] = []
+  const seenCursors = new Set<string>()
+  let cursor: string | undefined
+  for (let page = 0; page < KEYS_MAX_PAGES; page++) {
+    const res = await api.get('/api/keys', {
+      params: {
+        limit: KEYS_PAGE_LIMIT,
+        ...(cursor ? { cursor } : {}),
+      },
+    })
+    const body = res.data as {
+      items?: PbrClientKey[]
+      next_cursor?: string | null
+    }
+    all.push(...(body.items ?? []))
+    const next = body.next_cursor ?? null
+    if (!next || seenCursors.has(next)) break
+    seenCursors.add(next)
+    cursor = next
+  }
+  return all
+}
+
+/**
+ * 全量客户端密钥（已翻完所有 cursor 页）。
+ *
+ * 控制台表格、playground 的密钥下拉与聊天页的当前密钥都从这里取同一份数据，
+ * 避免「第一页 50 条」在不同入口出现不同的可见集合。
+ */
+export async function listAllApiKeys(): Promise<ApiKey[]> {
+  return (await listPbrKeys()).map(toApiKey)
 }
 
 async function nameForId(id: number): Promise<string | null> {
@@ -150,11 +184,32 @@ function toPbrPayload(data: ApiKeyFormData) {
   }
 }
 
+/**
+ * 全量密钥（忽略分页参数）：playground 的密钥下拉与聊天页的「当前密钥」
+ * 都通过它取同一份完整列表，不会因为只翻第一页而漏掉后面的密钥。
+ *
+ * 保留可选参数只为兼容既有调用形状；分页请用 {@link getApiKeysPage}。
+ */
 export async function getApiKeys(
+  _params: GetApiKeysParams = {}
+): Promise<GetApiKeysResponse> {
+  const items = await listAllApiKeys()
+  return {
+    success: true,
+    data: {
+      items,
+      total: items.length,
+      page: 1,
+      page_size: items.length,
+    },
+  }
+}
+
+export async function getApiKeysPage(
   params: GetApiKeysParams = {}
 ): Promise<GetApiKeysResponse> {
   const { p = 1, size = 10 } = params
-  const items = (await listPbrKeys()).map(toApiKey)
+  const items = await listAllApiKeys()
   const start = Math.max(0, (p - 1) * size)
   return {
     success: true,
@@ -173,7 +228,7 @@ export async function searchApiKeys(
   const { keyword = '', token = '', p = 1, size = 10 } = params
   const lowerKeyword = keyword.toLowerCase()
   const lowerToken = token.toLowerCase()
-  const items = (await listPbrKeys()).map(toApiKey).filter((item) => {
+  const items = (await listAllApiKeys()).filter((item) => {
     const matchesKeyword =
       !lowerKeyword || item.name.toLowerCase().includes(lowerKeyword)
     const matchesToken =

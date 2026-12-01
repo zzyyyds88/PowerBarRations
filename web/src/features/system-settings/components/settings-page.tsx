@@ -25,7 +25,6 @@ import { ConsolePage } from '@/components/layout'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getServerErrorMessage } from '@/lib/server-error-message'
 
-import { getContentSectionNavItems } from '../content/section-registry.tsx'
 import { useSystemOptions, getOptionValue } from '../hooks/use-system-options'
 import { getModelsSectionNavItems } from '../models/section-registry.tsx'
 import { getOperationsSectionNavItems } from '../operations/section-registry.tsx'
@@ -71,9 +70,6 @@ function SettingsSectionTabs() {
     }
     if (pathname.startsWith('/system-settings/models')) {
       return getModelsSectionNavItems(t)
-    }
-    if (pathname.startsWith('/system-settings/content')) {
-      return getContentSectionNavItems(t)
     }
     if (pathname.startsWith('/system-settings/operations')) {
       return getOperationsSectionNavItems(t)

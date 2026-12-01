@@ -29,6 +29,7 @@ components/drawers/channel-status-*.tsx）。
 import type { StatusVariant } from '@/components/status-badge'
 import { formatUptimePct } from '@/features/performance-metrics/lib/format'
 import dayjs from '@/lib/dayjs'
+import { EMPTY_VALUE } from '@/lib/format'
 
 import { CHANNEL_PROTOCOL_PRESENTATION } from '../constants'
 import type { Channel } from '../types'
@@ -75,7 +76,7 @@ export function formatDailyLabel(date: string): string {
 
 /** 成功率（0~1 小数）→ 百分比字符串；非有限值返回破折号。 */
 export function formatSuccessRate(rate: number | null | undefined): string {
-  if (typeof rate !== 'number' || !Number.isFinite(rate)) return '—'
+  if (typeof rate !== 'number' || !Number.isFinite(rate)) return EMPTY_VALUE
   return formatUptimePct(rate * 100)
 }
 
@@ -88,7 +89,7 @@ export function formatDurationMs(
     !Number.isFinite(durationMs) ||
     durationMs <= 0
   ) {
-    return '-'
+    return EMPTY_VALUE
   }
   if (durationMs >= 1000) return `${(durationMs / 1000).toFixed(2)}s`
   return `${Math.round(durationMs)}ms`
@@ -105,22 +106,24 @@ export function hasUpstreamReject(
 }
 
 /**
- * 输出速度（tokens/s，已排除首字等待）：无样本（0/非法）显示 `-`。
+ * 输出速度（tokens/s，已排除首字等待）：无样本（0/非法）显示 `—`。
  * 不显示 0 是有意的——"没有样本"与"吐字速度为 0"是两回事（api-spec §6.12）。
  */
 export function formatOutputTps(tps: number | null | undefined): string {
-  if (typeof tps !== 'number' || !Number.isFinite(tps) || tps <= 0) return '-'
+  if (typeof tps !== 'number' || !Number.isFinite(tps) || tps <= 0) {
+    return EMPTY_VALUE
+  }
   return tps.toFixed(1)
 }
 
 /**
- * 模型行的成功率：窗口内没有请求（无样本）时显示 `-`，而不是拿 0% 冒充"全失败"。
+ * 模型行的成功率：窗口内没有请求（无样本）时显示 `—`，而不是拿 0% 冒充"全失败"。
  */
 export function formatModelSuccessRate(stat: {
   requests: number
   success_rate: number
 }): string {
-  if (!Number.isFinite(stat.requests) || stat.requests <= 0) return '-'
+  if (!Number.isFinite(stat.requests) || stat.requests <= 0) return EMPTY_VALUE
   return formatSuccessRate(stat.success_rate)
 }
 

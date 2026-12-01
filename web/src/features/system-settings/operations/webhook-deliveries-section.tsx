@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,6 +32,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { api } from '@/lib/api'
+import { getServerErrorMessage } from '@/lib/server-error-message'
 
 import { SettingsSection } from '../components/settings-section'
 
@@ -71,10 +73,87 @@ export function WebhookDeliveriesSection() {
       return res.data
     },
     refetchInterval: 30_000,
+    // 失败态在区块内联展示（ErrorState + 重试），不叠加全局 toast。
+    meta: { errorToast: false },
   })
 
   const items = deliveries.data?.items ?? []
   const dropped = deliveries.data?.dropped_events ?? 0
+
+  const renderBody = () => {
+    if (deliveries.isError) {
+      return (
+        <ErrorState
+          title={t('Failed to load')}
+          description={
+            getServerErrorMessage(deliveries.error) || t('Failed to load')
+          }
+          onRetry={() => void deliveries.refetch()}
+          className='min-h-[180px]'
+        />
+      )
+    }
+
+    if (items.length === 0) {
+      return (
+        <p className='text-muted-foreground text-sm'>
+          {t('No deliveries yet.')}
+        </p>
+      )
+    }
+
+    return (
+      <div className='overflow-x-auto'>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('Time')}</TableHead>
+              <TableHead>{t('Event')}</TableHead>
+              <TableHead>{t('Lane / Member')}</TableHead>
+              <TableHead>{t('Status')}</TableHead>
+              <TableHead>{t('HTTP')}</TableHead>
+              <TableHead>{t('Attempts')}</TableHead>
+              <TableHead>{t('Error')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((entry) => (
+              <TableRow key={entry.id}>
+                <TableCell className='text-xs whitespace-nowrap'>
+                  {formatTime(entry.ts)}
+                </TableCell>
+                <TableCell className='font-mono text-xs'>
+                  {entry.event_type}
+                </TableCell>
+                <TableCell className='font-mono text-xs'>
+                  {[entry.lane, entry.member].filter(Boolean).join(' / ') ||
+                    '—'}
+                </TableCell>
+                <TableCell>
+                  <Badge
+                    variant={
+                      entry.status === 'success' ? 'secondary' : 'destructive'
+                    }
+                  >
+                    {entry.status}
+                  </Badge>
+                </TableCell>
+                <TableCell className='text-xs'>
+                  {entry.http_status || '—'}
+                </TableCell>
+                <TableCell className='text-xs'>{entry.attempt}</TableCell>
+                <TableCell className='max-w-[28rem] truncate text-xs'>
+                  <span title={entry.error || undefined}>
+                    {entry.error || '—'}
+                  </span>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    )
+  }
 
   return (
     <SettingsSection title={t('Alert Deliveries')}>
@@ -99,61 +178,7 @@ export function WebhookDeliveriesSection() {
         </Button>
       </div>
 
-      {items.length === 0 ? (
-        <p className='text-muted-foreground text-sm'>
-          {t('No deliveries yet.')}
-        </p>
-      ) : (
-        <div className='overflow-x-auto'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('Time')}</TableHead>
-                <TableHead>{t('Event')}</TableHead>
-                <TableHead>{t('Lane / Member')}</TableHead>
-                <TableHead>{t('Status')}</TableHead>
-                <TableHead>{t('HTTP')}</TableHead>
-                <TableHead>{t('Attempts')}</TableHead>
-                <TableHead>{t('Error')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((entry) => (
-                <TableRow key={entry.id}>
-                  <TableCell className='text-xs whitespace-nowrap'>
-                    {formatTime(entry.ts)}
-                  </TableCell>
-                  <TableCell className='font-mono text-xs'>
-                    {entry.event_type}
-                  </TableCell>
-                  <TableCell className='font-mono text-xs'>
-                    {[entry.lane, entry.member].filter(Boolean).join(' / ') ||
-                      '-'}
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={
-                        entry.status === 'success' ? 'secondary' : 'destructive'
-                      }
-                    >
-                      {entry.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className='text-xs'>
-                    {entry.http_status || '-'}
-                  </TableCell>
-                  <TableCell className='text-xs'>{entry.attempt}</TableCell>
-                  <TableCell className='max-w-[28rem] truncate text-xs'>
-                    <span title={entry.error || undefined}>
-                      {entry.error || '-'}
-                    </span>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+      {renderBody()}
     </SettingsSection>
   )
 }

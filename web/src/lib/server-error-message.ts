@@ -220,6 +220,21 @@ export function getServerErrorDetails(
   }
 }
 
+/**
+ * 错误态展示文案：可读 message + 稳定 machine code（有则追加）。
+ *
+ * 概览/审计/渠道详情等内联错误面板用它，避免只给"加载失败"而丢掉
+ * api-spec §3 的 `error.code`（排障时该 code 是唯一稳定线索）。
+ */
+export function getServerErrorDescription(
+  value: unknown,
+  fallback?: string
+): string {
+  const details = getServerErrorDetails(value, fallback)
+  if (!details.code) return details.message
+  return `${details.message} · ${details.code}`
+}
+
 /** Preserve the payload/cause so every layer can recognize the same failure. */
 export function createServerError(value: unknown, fallback?: string): Error {
   return new Error(getServerErrorMessage(value, fallback ?? ''), {

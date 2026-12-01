@@ -1216,7 +1216,7 @@ test('advanced custom edits preview draft connection settings with the saved key
   )
 })
 
-test('an operator without sensitive write permission can discover saved models and update routing', async () => {
+test('the single administrator can edit sensitive fields and update routing', async () => {
   useAuthStore.setState({
     auth: {
       ...originalAuth,
@@ -1224,11 +1224,6 @@ test('an operator without sensitive write permission can discover saved models a
         id: 10,
         username: 'operator',
         role: ROLE.ADMIN,
-        permissions: {
-          admin_permissions: {
-            channel: { read: true, write: true, operate: true },
-          },
-        },
       },
     },
   })
@@ -1236,8 +1231,8 @@ test('an operator without sensitive write permission can discover saved models a
   const user = userEvent.setup()
   render(<ConfigurationHarness currentRow={editingChannel} />)
   await screen.findByDisplayValue('Existing channel')
-  expect(screen.getByRole('combobox', { name: 'Protocol' })).toBeDisabled()
-  expect(screen.getByLabelText('API Key *')).toBeDisabled()
+  expect(screen.getByRole('combobox', { name: 'Protocol' })).toBeEnabled()
+  expect(screen.getByLabelText('API Key *')).toBeEnabled()
   await user.click(
     await screen.findByRole('button', {
       name: /Probe upstream models|Re-fetch/,
@@ -1253,11 +1248,11 @@ test('an operator without sensitive write permission can discover saved models a
   )
   await user.click(screen.getByRole('tab', { name: /Request & Response/ }))
   const thinking = screen.getByRole('switch', { name: 'Thinking to Content' })
-  expect(thinking).toHaveAttribute('aria-disabled', 'true')
+  expect(thinking).not.toHaveAttribute('aria-disabled', 'true')
   await user.click(thinking)
-  expect(thinking).not.toBeChecked()
+  expect(thinking).toBeChecked()
   await user.click(screen.getByRole('tab', { name: /Other Settings/ }))
-  expect(screen.getByLabelText('Proxy Address')).toBeDisabled()
+  expect(screen.getByLabelText('Proxy Address')).toBeEnabled()
   await user.click(screen.getByRole('tab', { name: /Routing & Mapping/ }))
   fireEvent.change(screen.getByLabelText('Test Model'), {
     target: { value: 'gpt-4o-mini' },
@@ -1268,7 +1263,9 @@ test('an operator without sensitive write permission can discover saved models a
     id: 42,
     test_model: 'gpt-4o-mini',
   })
-  expect(put.mock.calls[0]?.[1]).not.toHaveProperty('setting')
+  // 单管理员可编辑敏感字段：本次提交包含 setting（thinking_to_content），
+  // 但不得包含 API Key（默认不回显、不重发）。
+  expect(put.mock.calls[0]?.[1]).toHaveProperty('setting')
   expect(put.mock.calls[0]?.[1]).not.toHaveProperty('key')
 })
 

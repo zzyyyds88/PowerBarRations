@@ -31,6 +31,14 @@ import {
 // ============================================================================
 
 /**
+ * 统一的空值占位符（em dash）："没有样本 / 不可用" 不等于 0。
+ *
+ * 所有面向用户的金额、百分比、延迟、吞吐格式化都返回它，避免各 feature
+ * 各自用 `-` / `0` / 留空造成同屏口径不一致。
+ */
+export const EMPTY_VALUE = '—'
+
+/**
  * i18next 的界面语言码是 `zhCN` / `zhTW`，不是合法 BCP-47；直接传给 Intl
  * 会抛 `RangeError: Invalid language tag`。所有格式化入口统一先折成标准 tag。
  */
@@ -46,7 +54,7 @@ export function formatNumber(
   value: number | null | undefined,
   locales?: Intl.LocalesArgument
 ): string {
-  if (value == null || Number.isNaN(value as number)) return '-'
+  if (value == null || Number.isNaN(value as number)) return EMPTY_VALUE
   return Intl.NumberFormat(toSafeLocales(locales), {
     maximumFractionDigits: 2,
   }).format(value as number)
@@ -56,7 +64,7 @@ export function formatCompactNumber(
   value: number | null | undefined,
   locales?: Intl.LocalesArgument
 ): string {
-  if (value == null || Number.isNaN(value as number)) return '-'
+  if (value == null || Number.isNaN(value as number)) return EMPTY_VALUE
   return Intl.NumberFormat(toSafeLocales(locales), {
     notation: 'compact',
     maximumFractionDigits: 1,
@@ -64,11 +72,70 @@ export function formatCompactNumber(
 }
 
 export function formatPercent(value: number | null | undefined): string {
-  if (value == null || Number.isNaN(value as number)) return '-'
+  if (value == null || Number.isNaN(value as number)) return EMPTY_VALUE
   return Intl.NumberFormat(undefined, {
     style: 'percent',
     maximumFractionDigits: 2,
   }).format((value as number) / 100)
+}
+
+/**
+ * 0~1 小数 → 百分比（`0.9833` → `98.33%`）；无样本/非法值为 {@link EMPTY_VALUE}。
+ * 与 `formatPercent`（入参已是 0~100）区分开。
+ */
+export function formatRatioPercent(
+  value: number | null | undefined,
+  fractionDigits = 2
+): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return EMPTY_VALUE
+  }
+  return `${(value * 100).toFixed(fractionDigits)}%`
+}
+
+/**
+ * 元金额展示（后端 `estimated_cost` / 令牌 `cost` 都以元计）：
+ * `¥0` / `¥0.0042`（小额保 4 位）/ `¥12345.68`。非法值按 0 处理。
+ */
+export function formatCostYuan(value: number | null | undefined): string {
+  const amount = typeof value === 'number' && Number.isFinite(value) ? value : 0
+  if (amount === 0) return '¥0'
+  if (Math.abs(amount) < 0.01) return `¥${amount.toFixed(4)}`
+  return `¥${amount.toFixed(2)}`
+}
+
+/**
+ * 毫秒延迟：`840ms` / `1.20s`；0/非法值为 {@link EMPTY_VALUE}。
+ * 0 表示"样本不足"，不是"0 毫秒"。
+ */
+export function formatLatencyMs(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return EMPTY_VALUE
+  }
+  if (value >= 1_000) return `${(value / 1_000).toFixed(2)}s`
+  return `${Math.round(value)}ms`
+}
+
+/** 输出速度：`41.2 tok/s`；无样本/非法值为 {@link EMPTY_VALUE}。 */
+export function formatThroughputTps(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return EMPTY_VALUE
+  }
+  return `${value.toFixed(1)} tok/s`
+}
+
+/**
+ * 实时 token 速率：`1.2k tok/s` / `41.2 tok/s` / `<0.01 tok/s`；
+ * 无样本（<=0/非法）为 {@link EMPTY_VALUE}。
+ */
+export function formatTokenRate(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return EMPTY_VALUE
+  }
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}k tok/s`
+  if (value >= 10) return `${value.toFixed(1)} tok/s`
+  if (value < 0.01) return '<0.01 tok/s'
+  return `${value.toFixed(2)} tok/s`
 }
 
 export function formatCurrencyUSD(value: number | null | undefined): string {

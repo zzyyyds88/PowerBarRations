@@ -16,69 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMemo } from 'react'
+import type { ChatPreset } from '../lib/chat-links'
 
-import type { SystemStatus } from '@/features/auth/types'
-import { useStatus } from '@/hooks/use-status'
-
-import {
-  type ChatPreset,
-  parseChatConfig,
-  type RawChatConfig,
-} from '../lib/chat-links'
-
-function getStoredStatusChats(): RawChatConfig {
-  if (typeof window === 'undefined') return undefined
-  try {
-    const raw = window.localStorage.getItem('status')
-    if (!raw) return undefined
-    const parsed = JSON.parse(raw)
-    return parsed?.chats ?? parsed?.Chats
-  } catch {
-    return undefined
-  }
-}
-
-function extractServerAddress(status: SystemStatus | null) {
-  const fromStatus =
-    (status?.server_address as string | undefined) ??
-    (status?.serverAddress as string | undefined) ??
-    status?.data?.server_address ??
-    (status?.data as Record<string, unknown> | undefined)?.serverAddress
-
-  if (fromStatus && typeof fromStatus === 'string') {
-    return fromStatus
-  }
-
-  if (typeof window !== 'undefined') {
-    return window.location.origin
-  }
-
-  return ''
-}
-
-function extractChats(status: SystemStatus | null): RawChatConfig {
-  const raw =
-    status?.Chats ?? status?.chats ?? status?.data?.Chats ?? status?.data?.chats
-
-  return (raw as RawChatConfig) ?? getStoredStatusChats()
-}
-
+/**
+ * Chat presets 已从 PBR 控制台删除（ui-spec v2 的 IA 没有 chat，且旧实现会把
+ * 明文客户端密钥拼进外部 URL）。
+ *
+ * 这里保留一个恒为空的读取点，是因为 `features/keys/**` 的行内动作仍引用它；
+ * 该目录归属另一条工作流，本任务不得修改。没有预设时 Keys 的 Chat 子菜单不会
+ * 渲染，也不会再进行任何密钥拼接。等 Keys 侧移除引用后，本文件与 `chat-links`
+ * 应一并删除。
+ */
 export function useChatPresets(): {
   chatPresets: ChatPreset[]
   serverAddress: string
 } {
-  const { status } = useStatus()
-
-  const serverAddress = useMemo(() => extractServerAddress(status), [status])
-
-  const chatPresets = useMemo(() => {
-    const raw = extractChats(status)
-    return parseChatConfig(raw)
-  }, [status])
-
-  return {
-    chatPresets,
-    serverAddress,
-  }
+  return { chatPresets: [], serverAddress: '' }
 }

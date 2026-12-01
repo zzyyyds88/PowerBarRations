@@ -34,7 +34,6 @@ import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { cn } from '@/lib/utils'
 
 import {
-  DEFAULT_LOGS_DATA,
   LOG_TYPE_ALL_VALUE,
   LOG_TYPE_ENUM,
   type LogsViewMode,
@@ -253,7 +252,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
         columnFilters,
       })
 
-      return result || DEFAULT_LOGS_DATA
+      return result
     },
     placeholderData: (previousData, previousQuery) => {
       if (

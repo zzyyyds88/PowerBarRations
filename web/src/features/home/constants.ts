@@ -53,15 +53,13 @@ export const AI_MODELS = [
 ] as const
 
 // Hero section - Gateway Features
+// 只列 PBR 当前真实具备的能力；计费/额度、负载均衡、令牌管理属已否定方向，
+// 不得出现在对外文案里（AGENTS「产品边界」）。
 export const GATEWAY_FEATURES = [
-  'Cost Tracking',
   'Model Access',
   'Guardrails',
   'Observability',
-  'Budgets',
-  'Load Balancing',
   'Rate Limiting',
-  'Token Mgmt',
   'Prompt Caching',
   'Pass-Through',
 ] as const

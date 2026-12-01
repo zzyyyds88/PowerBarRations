@@ -28,12 +28,6 @@ type BaseNavItem = {
   icon?: React.ElementType
   activeUrls?: (LinkProps['to'] | (string & {}))[]
   configUrls?: (LinkProps['to'] | (string & {}))[]
-  /**
-   * Minimum role required to see this item in the sidebar. When set, the item
-   * is hidden for users whose role is below this threshold (see
-   * `useSidebarView`). Route-level guards still enforce access independently.
-   */
-  requiredRole?: number
 }
 
 /**
@@ -55,18 +49,9 @@ export type NavCollapsible = BaseNavItem & {
 }
 
 /**
- * Dynamic chat presets type - dynamically loaded chat preset list from API
- */
-export type NavChatPresets = BaseNavItem & {
-  type: 'chat-presets'
-  url?: never
-  items?: never
-}
-
-/**
  * Navigation item union type
  */
-export type NavItem = NavCollapsible | NavLink | NavChatPresets
+export type NavItem = NavCollapsible | NavLink
 
 /**
  * Navigation group type - a group of navigation items in sidebar

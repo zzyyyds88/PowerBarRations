@@ -30,7 +30,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { formatTokenAmount } from '@/lib/format'
+import {
+  EMPTY_VALUE,
+  formatCostYuan,
+  formatRatioPercent,
+  formatTokenAmount,
+} from '@/lib/format'
+import { getServerErrorDescription } from '@/lib/server-error-message'
 
 import type { PBRResolvedTimeRange } from '../../lib/time-range'
 import { getPBRStats, PBR_CHANNEL_MODEL_SEPARATOR } from '../../pbr-stats-api'
@@ -72,16 +78,11 @@ type PBRStatsGroupBy =
 
 const EMPTY_BUCKETS: PBRStatsBucket[] = []
 
-function formatCost(value: number): string {
-  if (!Number.isFinite(value) || value === 0) return '¥0'
-  if (Math.abs(value) < 0.01) return `¥${value.toFixed(4)}`
-  return `¥${value.toFixed(2)}`
-}
-
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(
-    Number.isFinite(value) ? value : 0
-  )
+function formatIntegerCount(value: number): string {
+  if (!Number.isFinite(value)) return EMPTY_VALUE
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 0,
+  }).format(value)
 }
 
 type SortMetric = 'requests' | 'cost' | 'tokens'
@@ -173,9 +174,11 @@ export function StatsTableCard(props: { range: PBRResolvedTimeRange }) {
     body = (
       <ErrorState
         title={t('Failed to load statistics')}
-        description={
-          query.error instanceof Error ? query.error.message : undefined
-        }
+        description={getServerErrorDescription(
+          query.error,
+          t('Failed to load statistics')
+        )}
+        onRetry={() => void query.refetch()}
       />
     )
   } else if (rows.length === 0) {
@@ -229,16 +232,16 @@ export function StatsTableCard(props: { range: PBRResolvedTimeRange }) {
                     {isPair ? (second ?? '') : row.key}
                   </td>
                   <td className='px-3 py-1.5 text-right font-mono tabular-nums'>
-                    {formatNumber(row.requests)}
+                    {formatIntegerCount(row.requests)}
                   </td>
                   <td className='px-3 py-1.5 text-right font-mono tabular-nums'>
-                    {(row.successRate * 100).toFixed(1)}%
+                    {formatRatioPercent(row.successRate, 1)}
                   </td>
                   <td className='px-3 py-1.5 text-right font-mono tabular-nums'>
                     {formatTokenAmount(row.totalTokens)}
                   </td>
                   <td className='px-3 py-1.5 text-right font-mono tabular-nums'>
-                    {formatCost(row.cost)}
+                    {formatCostYuan(row.cost)}
                   </td>
                 </tr>
               )

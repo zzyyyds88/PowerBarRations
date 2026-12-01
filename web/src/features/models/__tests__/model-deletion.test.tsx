@@ -197,15 +197,16 @@ it('lets a super administrator remove pricing independently of channel removal',
   expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ['channels'] })
 })
 
-it('keeps pricing removal unavailable to an ordinary administrator', () => {
+it('offers pricing removal to the single administrator', () => {
+  // PBR 是单用户网关：不存在"普通管理员/超级管理员"分层，所有已认证会话同一身份。
   useAuthStore.getState().auth.setUser({ id: 2, username: 'admin', role: 10 })
   mount()
   expect(
     screen.getByRole('checkbox', { name: 'Also remove pricing' })
-  ).toHaveAttribute('aria-disabled', 'true')
+  ).not.toHaveAttribute('aria-disabled', 'true')
   expect(
-    screen.getByText('Model pricing is managed by a super administrator.')
-  ).toBeVisible()
+    screen.queryByText('Model pricing is managed by a super administrator.')
+  ).not.toBeInTheDocument()
 })
 
 it.each([1, 2, 3])(

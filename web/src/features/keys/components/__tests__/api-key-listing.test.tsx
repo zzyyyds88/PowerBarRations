@@ -137,11 +137,9 @@ afterEach(() => {
   clients.splice(0).forEach((client) => client.clear())
 })
 
-it('shows the consumed amount under a single Cost (¥) header', () => {
+it('shows the consumed amount under a single Cost header', () => {
   renderCost({ ...key, cost: 120.5 })
-  expect(
-    screen.getByRole('columnheader', { name: 'Cost (¥)' })
-  ).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Cost' })).toBeInTheDocument()
   const cell = screen.getByText('¥120.50')
   expect(cell).toHaveClass('tabular-nums')
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()

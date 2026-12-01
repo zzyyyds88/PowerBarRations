@@ -41,7 +41,7 @@ import {
 } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { handleServerError } from '@/lib/handle-server-error'
-import { getServerErrorMessage } from '@/lib/server-error-message'
+import { getServerErrorDescription } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import { channelsQueryKeys } from '../../lib'
@@ -188,10 +188,10 @@ export function ChannelStatusPanel(props: {
       {statusQuery.isError && (
         <ErrorState
           title={t('Channel status is unavailable')}
-          description={
-            getServerErrorMessage(statusQuery.error) ||
+          description={getServerErrorDescription(
+            statusQuery.error,
             t('Failed to load channel status, please retry.')
-          }
+          )}
           onRetry={() => void statusQuery.refetch()}
           className='min-h-[240px]'
         />

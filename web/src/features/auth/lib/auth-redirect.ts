@@ -20,27 +20,13 @@ import type { AuthUser } from '@/stores/auth-store'
 
 const allowedRedirectProtocols = new Set(['http:', 'https:'])
 
-export function getSavedLanguage(user: AuthUser): string | undefined {
-  if (typeof user.language === 'string') {
-    return user.language
-  }
-
-  if (user.setting && typeof user.setting === 'object') {
-    return typeof user.setting.language === 'string'
-      ? user.setting.language
-      : undefined
-  }
-
-  if (typeof user.setting !== 'string') {
-    return undefined
-  }
-
-  try {
-    const setting = JSON.parse(user.setting) as { language?: unknown }
-    return typeof setting.language === 'string' ? setting.language : undefined
-  } catch {
-    return undefined
-  }
+/**
+ * PBR 单用户：语言偏好由 i18next 的 localStorage 缓存承载（见 i18n/config.ts），
+ * 不再从用户资料里读取 `language` / `setting` —— 多用户资料字段已删除。
+ * 保留函数签名供登录后统一入口调用，恒返回 undefined。
+ */
+export function getSavedLanguage(_user: AuthUser): string | undefined {
+  return undefined
 }
 
 export function sanitizeAuthRedirect(

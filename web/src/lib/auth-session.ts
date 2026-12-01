@@ -100,8 +100,7 @@ function isAuthUser(value: unknown): value is AuthUser {
   return (
     Number.isInteger(value.id) &&
     Number(value.id) > 0 &&
-    typeof value.username === 'string' &&
-    typeof value.role === 'number'
+    typeof value.username === 'string'
   )
 }
 

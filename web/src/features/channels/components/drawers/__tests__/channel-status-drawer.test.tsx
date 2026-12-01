@@ -281,7 +281,7 @@ describe('ChannelStatusDrawer 六块内容', () => {
     // 不显示 0 误导。
     const noSampleRow = screen.getByText('model-2').closest('tr')
     if (!noSampleRow) throw new Error('model-2 row not found')
-    expect(within(noSampleRow).getAllByText('-')).toHaveLength(4)
+    expect(within(noSampleRow).getAllByText('—')).toHaveLength(4)
 
     // 3. 窗口概览：指标与逐日柱状图（只用 daily 的日粒度）。
     expect(screen.getByText('Window overview')).toBeInTheDocument()

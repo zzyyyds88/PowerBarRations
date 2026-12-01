@@ -19,12 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { getRoleLabel } from '@/lib/roles'
 import type { AuthUser } from '@/stores/auth-store'
 
 /**
- * Custom hook to format user display information
- * Centralizes user display logic used across ProfileDropdown and MobileDrawer
+ * Custom hook to format the single operator's display information.
+ * PBR 只有一个管理身份：显示名取用户名，没有角色/邮箱等多用户字段。
  */
 export function useUserDisplay(user: AuthUser | null | undefined) {
   const { t } = useTranslation()
@@ -32,24 +31,11 @@ export function useUserDisplay(user: AuthUser | null | undefined) {
     if (!user) {
       return {
         displayName: t('User'),
-        secondaryText: '',
         initials: 'U',
-        roleLabel: '',
       }
     }
 
-    // Display name: priority order
-    const displayName = user.display_name || user.username || t('User')
-
-    // Secondary text: first available identifier
-    const secondaryText = (() => {
-      if (user.email) return user.email
-      if (user.username) return user.username
-      if (user.display_name) return user.display_name
-      return ''
-    })()
-
-    // Generate initials from display name
+    const displayName = user.username || t('User')
     const initials = displayName
       .split(' ')
       .map((n: string) => n[0])
@@ -57,14 +43,9 @@ export function useUserDisplay(user: AuthUser | null | undefined) {
       .toUpperCase()
       .slice(0, 2)
 
-    // Get role label
-    const roleLabel = getRoleLabel(user.role)
-
     return {
       displayName,
-      secondaryText,
       initials,
-      roleLabel,
     }
   }, [user, t])
 }
