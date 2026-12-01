@@ -358,6 +358,7 @@ type LaneRuntime struct {
 | `soft_transient` | 408、5xx、**"未送达"类传输瞬断**（dial 失败、connection reset、EOF——请求根本没到上游，原地重试换一条连接即可） | 是（预算内） | 是；成员冷却**分级**：连续第 n 次 → n=1 `base/8`、n=2 `base/4`、n=3 `base/2`、n≥4 `base`（下限 5s，成功清零）。见 §4.5 | 是 |
 | `hard_auth` | 401 / 403（非欠费类）、key 失效 | 否，立即 | 是，冷却取较长档（§6） | 是 |
 | `hard_quota` | 命中欠费/额度关键词（如 `arrearage` 等，条目属部署数据）；**内置判定（2026-11-21 立）**：报文含 `free-limit` / `free usage limit` / `usage limit` / `quota exceeded` / `insufficient quota` 之一即归本类（上游免费档/配额耗尽，秒级不会自愈，不得反复撞墙） | 否，立即 | 是，冷却取较长档（§6） | 是 |
+| `config_invalid` | **成员映射与上游套餐/模型清单不匹配（2026-12-01 立）**：HTTP 400/403/404，且报文命中明确标记——`isn't included in` / `is not included in` / `model not found` / `no such model` / `model_not_found` / `does not have access to model` / `unsupported model` / `not supported by` / `模型不存在` / `不支持该模型` / `未开通该模型`（大小写不敏感）。判定顺序：`client_error`（skipRetry）→ 欠费/额度关键词 → 本类标记 → 状态码（因此 403 带模型不存在标记时归本类，而不是 `hard_auth`） | 否（配置不匹配是确定性的，同一成员再打仍失败） | **是，冷却** `reject_cooldown_seconds`（默认 300s），冷却原因记 `config_invalid`；**不计熔断分、不计入 `reject_streak`** | **是** |
 | `upstream_reject` | **上游对"该成员"的拒绝**：400/422（未命中欠费关键词、非我方校验错误）、**424**（上游明确拒绝重放，如 `Automatic replay is not allowed`）、**451**（因法律原因不可用），或**流内 error 帧**（§4.4，提交前）；200 + 上游错误对象（OpenAI/Claude/Gemini 任一格式）同样归本类 | 否（同一份请求体再打一次仍是拒绝） | **否**——成员无过错；请求级 400（内容审查/参数不支持/上下文超限等）也不累计 `reject_streak`（§4.1.3） | **是** |
 | `client_error` | **仅限我方可判定的"请求本身不合法"**：我方校验类错误（skipRetry）、请求体解析失败、**413**（请求过大，重打必然失败） | 否 | **否** | **否**，原样返回客户端 |
 | `bad_response` | 200 但响应体不合法/无法解析；**含流式上游建流后零有效帧**（读超时、立即 EOF、只有 `[DONE]`） | 是（预算内） | 是 | 是 |
@@ -399,6 +400,23 @@ type LaneRuntime struct {
   等标记（2026-11-30 超长输入误判实证）。
 - `reject_streak_threshold` / `reject_cooldown_seconds` 经 `system/options` 可配，写入口校验上界；
   成功、其他失败分类、429 减速都会清零连续计数。
+
+#### 4.1.4 成员配置不匹配（2026-12-01 立）
+
+`config_invalid` 回答的是"**这条腿的渠道/套餐里根本没有这个模型**"，而不是"这份请求被拒绝"：
+
+- **触发**：HTTP 400/403/404 且报文命中 §4.1 的配置标记（`isn't included in`、`model not found`、
+  `不支持该模型` 等）。标记判定优先于 403 的 `hard_auth`——它不是 key 失效，换 key 也没用。
+- **运行态**：写 `reject_cooldown_seconds`（默认 300s）的冷却，冷却原因 = `config_invalid`；
+  **不计熔断分、不计入 `reject_streak`**（连续拒绝统计只服务"配置可疑的请求拒绝"，配置不匹配是
+  更强的确定性结论，直接冷却）。
+- **选路**：换下一成员；同一成员在本请求内不重试；**panic 不覆写**该冷却（§4.5），
+  避免"冷却刚写下、panic 立刻又打一次"。
+- **收尾**：`config_invalid` 不是请求结论，**永不作为 §4.2 的透传错误**；全部成员都不可用时按 503 收尾。
+- **自动禁用**：不得触发渠道自动禁用（`ShouldDisableChannel` 白名单只含 `hard_auth`/`hard_quota`）；
+  这是车道成员映射问题，不是渠道凭据问题。
+- **运维可见性**：健康快照的 `last_error_kind` 可出现 `config_invalid`，`cooldown_reason` 同值；
+  车道日志里能直接检索到是哪条腿的哪个模型不匹配，不再把它混进"请求非法"的 400。
 
 #### 4.1.1 限流 = 减速，不是故障（2026-11-23 立）
 
@@ -473,8 +491,16 @@ type LaneRuntime struct {
   都属确定不可用，压进去只会白付一次必然失败的往返；
 - 只在「冷却未到期」这一种不可选上生效，`availProbeReady`（冷却到期但探测槽被占）**不放行**，
   以保住半开成员的单探测槽语义（§5.2）；`manual` 车道不走本分支（它本来就不参与冷却，§2.1）。
-- **本请求已尝试过的成员、`ConfigError`/`OverrideError` 成员同样跳过**：panic 只做一次
-  “可能失败的新往返”，不得把同一成员在同一请求内二次记账。
+- **本请求已发起过上游尝试的成员、`ConfigError`/`OverrideError` 成员同样跳过**：panic 只做一次
+  "可能失败的新往返"，不得把同一成员在同一请求内二次记账（`attempts[idx] > 0`）。
+  仅被**跳过**（`cooldown`/`skipped`，没有真正发出上游请求）的成员不算"已尝试"：
+  panic 选中它后形成 `cooldown → failed/success` 是预期留痕，不是二次记账。
+- **panic 只能覆写瞬态原因的冷却**：`soft_transient` / `timeout` / `bad_response` 造成的冷却可以压着上；
+  冷却原因（`cooldown_reason`）是 `upstream_reject` / `config_invalid` / `hard_auth` / `hard_quota`
+  的成员**不得**被 panic 选中——那不是"打个喷嚏"，而是"请求被拒/配置错误/凭据或余额失效"，
+  强行重试只会白付一次必然失败的往返，并把成员级 400 污染成请求结论。
+  2026-12-01 实证：兜底成员的 `config_invalid` 冷却刚写下，panic 在同一请求内立刻又选中它，
+  最终把"网关无路可走"变成客户端不可重试的 400。
 
 - **关键词优先于状态码**：欠费类上游以 400 到达且不在默认重试码集内，关键词是唯一捕获路径（design-v1 §7.6）。
 - `client_error` 不得触发冷却，也不得换成员——否则一个错误请求会把健康成员打冷。
@@ -506,7 +532,29 @@ type LaneRuntime struct {
 
 - **这是对线上的明确偏离**：线上在无可选成员时是"等待并轮询重试"，会造成请求悬挂至客户端超时。PBR 采用快抛，因为下游 harness 的 fallback 分类依赖这个 503 体，且悬挂会让上游故障表现为本地卡死。
 - 快抛前必须已把本次所有尝试写入日志（含 `cooldown` / `circuit_break` 状态），便于事后定位。
-- **唯一例外（`upstream_reject` 收尾）**：若本次请求的**最后一次尝试**分类为 `upstream_reject`（§4.1），说明不是"网关无路可走"，而是"每条试过的腿都拒绝了这份请求"——此时把**该次上游错误原样返回客户端**（保留上游状态码与报文，如 400 + 内容审查报文），**不合成 503**，**也不登记 `lane_unavailable`**（车道没有停摆，只是这份请求被每条腿拒绝）。理由：① 语义如实（是请求被上游拒绝，不是车道故障）；② 下游对 400 按"不可重试"处理，避免为必然失败的请求反复重打整个成员链；③ 内容审查/参数不支持这类拒绝，503 会让排障误判成"上游全挂"。
+- **唯一例外（`upstream_reject` 收尾，2026-12-01 收紧）**：只有同时满足下面三条，才把**最后一次上游错误原样返回客户端**（保留上游状态码与报文，如 400 + 内容审查报文），**不合成 503**，**也不登记 `lane_unavailable`**：
+  1. 本次请求至少真正发起过一次上游尝试；
+  2. **所有真正发起过的尝试**都分类为 `upstream_reject`（出现 `timeout` / `soft_transient` /
+     `bad_response` / `soft_rate_limit` / `hard_auth` / `hard_quota` / `config_invalid` 中任何一类都
+     不满足）；
+  3. 请求中没有成员因**运行态回避**（冷却 / 熔断 / 限流减速 / 探活租约 / 准入）被跳过——
+     被跳过的成员没有被试过，不能声称"每条腿都拒绝了这份请求"。
+
+  只被**配置态**跳过的成员（人工停用、渠道停用、`ConfigError`/`OverrideError`）不影响本例外：
+  它们本来就不可用，不构成"还有腿没试"。
+
+  2026-12-01 实证：深链车道的真实成员全部超时/冷却/跳过后，最后一条兜底成员返回
+  "Model hy4-flash-free isn't included in OpenCode Go" 的 400，旧规则把它当成本请求的结论，
+  客户端按 `400 invalid_request, retryable=false` 直接放弃；实际网关应先返回 503 让客户端重试。
+  只要不满足上述条件，一律按 503 收尾，并在 `error_summary`/`attempts` 里保留最后一类真实失败。
+- **新增例外（请求级预算，§8）**：选路阶段总预算（内置 240s）到期时返回 **504**：
+
+  ```json
+  { "error": { "message": "Request budget exceeded for model lane-alpha", "type": "gateway_timeout", "code": "request_timeout" } }
+  ```
+
+  它不是"车道不可用"，**不登记 `lane_unavailable`**；日志记 `error_kind=request_timeout`
+  （只出现在请求日志，不写成员运行态）。用户已提交的流（首个内容帧之后）不受该预算约束。
 - **新增例外（本地准入，§3.2 / ADR 0012）**：全部候选的并发槽位都满、且排队超界或队列满时，返回
   **429** + `Retry-After`，**不合成 503**：
 
@@ -630,7 +678,10 @@ type LaneRuntime struct {
 
 ## 6. 冷却与亲和（线上语义，照搬）
 
-- 成员尝试预算耗尽 → `Cooldowns[memberID] = now + member_cooldown_seconds`。**时长按分类取值**（单处公式，实现为 `cooldownSecondsFor`）：`hard_auth` / `hard_quota` = **2 × `member_cooldown_seconds`**（硬故障倍率，凭据失效不会秒级自愈）；`soft_transient` / `timeout` 分级递减（§4.5）；**`upstream_reject` 与 `soft_rate_limit` 不写冷却**（§4.1：前者成员无过错，后者是"发太快"而非故障，只写 `PacedUntil` 减速）。
+- 成员尝试预算耗尽 → `Cooldowns[memberID] = now + member_cooldown_seconds`。**时长按分类取值**（单处公式，实现为 `cooldownSecondsFor`）：`hard_auth` / `hard_quota` = **2 × `member_cooldown_seconds`**（硬故障倍率，凭据失效不会秒级自愈）；`soft_transient` / `timeout` 分级递减（§4.5）；**`upstream_reject` 与 `soft_rate_limit` 不写冷却**（§4.1：前者成员无过错，后者是"发太快"而非故障，只写 `PacedUntil` 减速）；**`config_invalid` 写 `reject_cooldown_seconds`（§4.1.4）**。
+- **冷却原因**：写入冷却时同时记录原因（`cooldown_reason` = 触发分类），供 panic 判定（§4.5）、
+  健康快照（§7）与排障使用。原因只允许上述分类值；冷却延长时原因跟随最后一次写入。
+  人工探活/成功清理冷却时一并清除原因。
 - **Retry-After 的施加顺序（2026-11-24 立）**：先对**本地 base** 做分类/分级计算，再与
   `Retry-After` 取**较大值**，最后才做 1 小时封顶与抖动。禁止先取 `Retry-After` 再做
   `base/8、base/4、base/2` 的分级除法——那会把上游要求的 90s 缩成 11s，提前回去再撞。
@@ -650,7 +701,7 @@ type LaneRuntime struct {
 
 ## 7. 运行态对外的暴露
 
-- `GET /api/lanes/{name}/health` → 快照：每成员 `circuit` / `cooldown_until` / **`paced_until`（限流减速截止，§4.1.1；与冷却分开）** / `circuit_open_until` / `consecutive_failures` / `rolling_success_rate` / **`rolling_samples`（滚动窗口样本数；用于区分"冷启动无样本"与"最近全失败"）** / `last_error_kind` / **`last_error_at`（最近一次失败的时间；`last_error_kind` 是历史留痕，不是"当前有故障"）** / **`reject_streak`（连续配置可疑的 `upstream_reject` 次数；请求级 400 不计数，任何非 `upstream_reject` 结果清零，达到 §4.1.3 阈值后写短期冷却并清零）** / **`fails_by_kind`（按错误类型的连续失败计数；用于解释 `circuit_allowed_fails`，`soft_rate_limit` 不在内）** / **`override_error`（成员覆盖配置的结构化错误；无错误为 `null`，有错误时该成员不可选）** / **`enabled`（布尔，恒回；§1.2 的人工停用态，被停用为 `false`。API 面一律正向命名，取反只存在于 Go 存储字段，见 api-spec §4.2）** / **`probe_since`（当前 ProbeLease 的取得时间；无租约为 `null`）** / **`probe_lease_until`（当前租约上界；无租约为 `null`）** / **`config_error`（该成员渠道配置的结构化错误；无错误为 `null`，只含稳定 code/message/path，不含敏感值）** / **`inflight` / `queued` / `rpm_used`（出站准入运行态，§3.2；无准入配置时均为 0）** / **`adaptive_limit`（自适应模式学到的当前上限；非自适应时为 `null`）** / **`ttft_baseline_ms`（自适应 TTFT 基线，无样本省略）**，以及 `current_member` / `probe_member` / `affinity`（对象，见 api-spec §6.5）。时间字段为 RFC3339 UTC 字符串，无冷却/无减速/无退避/无亲和为 `null`。`last_error_kind` 取值域 = §4.1 的实际运行态分类（`soft_rate_limit` / `soft_transient` / `timeout` / `hard_auth` / `hard_quota` / `upstream_reject` / `bad_response`；`client_error` / `canceled` 不写运行态、不出现）；**`soft_rate_limit` 只影响 `paced_until`，不影响 `cooldown_until`、`circuit`、`consecutive_failures` 与 `rolling_success_rate`**。
+- `GET /api/lanes/{name}/health` → 快照：每成员 `circuit` / `cooldown_until` / **`cooldown_reason`（当前冷却的原因分类；无冷却为 `null`，取值同 `last_error_kind`）** / **`paced_until`（限流减速截止，§4.1.1；与冷却分开）** / `circuit_open_until` / `consecutive_failures` / `rolling_success_rate` / **`rolling_samples`（滚动窗口样本数；用于区分"冷启动无样本"与"最近全失败"）** / `last_error_kind` / **`last_error_at`（最近一次失败的时间；`last_error_kind` 是历史留痕，不是"当前有故障"）** / **`reject_streak`（连续配置可疑的 `upstream_reject` 次数；请求级 400 不计数，任何非 `upstream_reject` 结果清零，达到 §4.1.3 阈值后写短期冷却并清零）** / **`fails_by_kind`（按错误类型的连续失败计数；用于解释 `circuit_allowed_fails`，`soft_rate_limit` 不在内）** / **`override_error`（成员覆盖配置的结构化错误；无错误为 `null`，有错误时该成员不可选）** / **`enabled`（布尔，恒回；§1.2 的人工停用态，被停用为 `false`。API 面一律正向命名，取反只存在于 Go 存储字段，见 api-spec §4.2）** / **`probe_since`（当前 ProbeLease 的取得时间；无租约为 `null`）** / **`probe_lease_until`（当前租约上界；无租约为 `null`）** / **`config_error`（该成员渠道配置的结构化错误；无错误为 `null`，只含稳定 code/message/path，不含敏感值）** / **`inflight` / `queued` / `rpm_used`（出站准入运行态，§3.2；无准入配置时均为 0）** / **`adaptive_limit`（自适应模式学到的当前上限；非自适应时为 `null`）** / **`ttft_baseline_ms`（自适应 TTFT 基线，无样本省略）**，以及 `current_member` / `probe_member` / `affinity`（对象，见 api-spec §6.5）。时间字段为 RFC3339 UTC 字符串，无冷却/无减速/无退避/无亲和为 `null`。`last_error_kind` 取值域 = §4.1 的实际运行态分类（`soft_rate_limit` / `soft_transient` / `timeout` / `hard_auth` / `hard_quota` / `config_invalid` / `upstream_reject` / `bad_response`；`client_error` / `canceled` / `request_timeout` 不写运行态、不出现）；**`soft_rate_limit` 只影响 `paced_until`，不影响 `cooldown_until`、`circuit`、`consecutive_failures` 与 `rolling_success_rate`**。
 - **`available` 的精确口径** = `!member.Disabled` **且** 渠道存在且启用 **且**
   `member.ConfigError == nil` **且** `member.OverrideError == nil` **且** 不在冷却
   **且** 熔断 != open **且** 若处于"到期待探测"则不存在未过期且 generation 匹配的 `ProbeLease`。
@@ -688,7 +739,16 @@ type LaneRuntime struct {
 - **`timeout` 不得作为自动禁用依据**：自动禁用只允许 `hard_auth` / `hard_quota`，且必须先于
   `channel:` 前缀判定（design-v1 §7.11）；流式首事件超时只走冷却/熔断，不关渠道。
 
+- **请求级选路预算（2026-12-01 立）**：每个模型面请求从入口起有内置 `requestRoutingBudgetSeconds = 240s`
+  的**选路阶段**总预算（覆盖成员等待、成员级超时、重试间隔；不覆盖提交后的流式传输）。
+  每次选择下一成员前检查：到期则停止选路，按 §4.2 返回 504 `request_timeout`，不再启动新的上游尝试。
+  已开始的一次上游尝试允许按成员级超时自然结束（因此最坏再叠加一次成员级超时，见算术）；
+  该预算**不是**车道的第七个键——它和 429 减速上限一样属于错误/收尾语义，调它等于改语义。
+  预算到期不写成员冷却、不计熔断、不登记 `lane_unavailable`。
+- **提交即豁免**：首个内容帧提交后（§3 第 6 步），预算不再约束已交付的流；客户端断开仍按 `canceled` 处理。
+
 **算术**：单次上游尝试的最坏判定耗时 = 成员级超时 + 重试间隔；流式提交后不设总超时。
+选路阶段另受 240s 总预算约束，最坏端到端等待 ≈ 240s + 一次在飞成员超时（≤120s）= 360s。
 准入排队另受请求入口的绝对 deadline 限制；端到端客户端重试仍按客户端次数相乘。
 
 ---
