@@ -190,6 +190,32 @@ func TestRequestBudgetAbortsWith504(t *testing.T) {
 	assert.True(t, state.Exhaustion().BudgetExhausted)
 }
 
+// 已提交后的失败不会再进 Next：收尾必须补记本次尝试，且不能与 Next 重复。
+func TestRecordFinalFailureIsIdempotent(t *testing.T) {
+	withFakeClock(t)
+	resolved := testRoute(t, "lane-final-failure", 1, 2)
+	state := NewState(resolved)
+	_, _, ok := state.Next(nil)
+	require.True(t, ok)
+
+	timeout := apiError(http.StatusGatewayTimeout, types.ErrorCodeChannelResponseTimeExceeded, false)
+	state.RecordFinalFailure(timeout)
+	state.RecordFinalFailure(timeout)
+	history := state.History()
+	require.Len(t, history, 1, "收尾补记必须幂等")
+	assert.Equal(t, "failed", history[0].Status)
+	assert.Equal(t, KindTimeout, history[0].ErrorKind)
+
+	// Next 已经记过的失败，收尾不得再补一条。
+	state2 := NewState(testRoute(t, "lane-final-failure-2", 1, 2))
+	_, _, ok = state2.Next(nil)
+	require.True(t, ok)
+	_, _, ok = state2.Next(timeout)
+	require.False(t, ok)
+	state2.RecordFinalFailure(timeout)
+	require.Len(t, state2.History(), 1, "Next 已记录时不得重复")
+}
+
 // client_error 必须原样交回客户端，不能退化成 503（routing-spec §4.1）。
 func TestClientErrorAbortsWithOriginalError(t *testing.T) {
 	withFakeClock(t)

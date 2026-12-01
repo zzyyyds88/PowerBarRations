@@ -164,6 +164,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			// 失败尝试来自运行态历史，最后一次成功由这里补齐，形成完整链。
 			// 历史→日志的字段映射只有一处实现（route.State.LogAttempts），
 			// 避免中间件快抛路径与这里各写一份、字段悄悄漂移。
+			if newAPIError != nil {
+				// 已提交后的流内错误/超时不会再进 Next：收尾补记这次尝试，
+				// 否则 attempts 里只有跳过记录、看不到真正服务的成员（§9）。
+				pbrState.RecordFinalFailure(newAPIError)
+			}
 			attempts := pbrState.LogAttempts()
 			if newAPIError == nil {
 				// 成功尝试的 member 标签必须与失败尝试同口径（channel/成员所选模型），

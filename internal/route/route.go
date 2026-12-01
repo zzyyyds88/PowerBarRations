@@ -474,6 +474,10 @@ type State struct {
 	budgetDeadlineMs int64
 	// budgetAborted 预算到期确实中止了本轮选路（用于耗尽收尾判定 504）。
 	budgetAborted bool
+	// currentAttemptRecorded 当前这次上游尝试是否已落 attempts（失败记录或
+	// 提交后由收尾补齐）。提交后的流内错误不会再走 Next，必须由收尾补记，
+	// 否则 attempts 链会丢掉真正服务的那条腿（routing-spec §9）。
+	currentAttemptRecorded bool
 }
 
 func laneKeyOf(resolved *model.ResolvedRoute) string {
@@ -726,6 +730,31 @@ func (s *State) abortOnBudgetLocked() bool {
 	return true
 }
 
+// RecordFinalFailure 收尾补记当前这次上游尝试的失败（routing-spec §9）。
+//
+// 正常换人路径由 Next(lastErr) 落 failed；但"已提交后的流内错误/超时"以及
+// "取消后不再选路"的收尾不会再次进入 Next，必须由日志收尾补一条，否则
+// attempts 链会丢掉真正服务/失败的那条腿（14 天 132 条实证）。
+// 幂等：Next 已记过时 currentAttemptRecorded 为 true，不重复追加。
+func (s *State) RecordFinalFailure(err *types.NewAPIError) {
+	if err == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current < 0 || s.current >= len(s.Route.Members) || s.currentAttemptRecorded {
+		return
+	}
+	member := s.currentMemberLocked()
+	key := memberKeyOf(member)
+	kind := Classify(err)
+	s.history = append(s.history,
+		failedAttemptWithDuration(len(s.history)+1, memberLabel(member), kind, err, s.elapsedMs(), s.currentWaitMs))
+	s.markAttemptedLocked(key)
+	s.noteAttemptedLocked(kind)
+	s.currentAttemptRecorded = true
+}
+
 // Current 返回当前成员（未选过时为 nil）。
 func (s *State) Current() *model.RouteMember {
 	s.mu.Lock()
@@ -766,6 +795,7 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 				failedAttemptWithDuration(len(s.history)+1, memberLabel(s.currentMemberLocked()), kind, lastErr, s.elapsedMs(), s.currentWaitMs))
 			s.markAttemptedLocked(attemptedKey)
 			s.noteAttemptedLocked(kind)
+			s.currentAttemptRecorded = true
 			s.Runtime.withLock(func() { s.releaseOwnedProbeLocked(attemptedKey) })
 			if kind == KindClientError {
 				// routing-spec §4.1：请求本身不合法 → 原样返回客户端，不合成 503。
@@ -780,6 +810,7 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 			failedAttemptWithDuration(len(s.history)+1, memberLabel(member), kind, lastErr, s.elapsedMs(), s.currentWaitMs))
 		s.markAttemptedLocked(key)
 		s.noteAttemptedLocked(kind)
+		s.currentAttemptRecorded = true
 
 		memberCfg := s.configFor(s.current)
 		if kind == KindSoftRateLimit {
@@ -810,6 +841,7 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 				s.attempts[s.current]++
 				s.attemptStartedAt = time.Now()
 				s.currentWaitMs = 0
+				s.currentAttemptRecorded = false
 				wait := time.Duration(memberCfg.MemberRetryIntervalSeconds) * time.Second
 				if remain := s.Runtime.paceRemaining(key); remain > wait {
 					wait = remain
@@ -854,6 +886,7 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 			s.attempts[s.current]++
 			s.attemptStartedAt = time.Now()
 			s.currentWaitMs = 0
+			s.currentAttemptRecorded = false
 			return member, time.Duration(memberCfg.MemberRetryIntervalSeconds) * time.Second, true
 		} else if kind != KindSoftRateLimit {
 			// 尝试预算耗尽或硬故障：写入冷却与熔断计分后换人。
@@ -889,6 +922,7 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 	}
 	s.attemptStartedAt = time.Now()
 	s.currentWaitMs = 0
+	s.currentAttemptRecorded = false
 	return member, 0, true
 }
 
