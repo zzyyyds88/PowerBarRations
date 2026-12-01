@@ -74,9 +74,10 @@ func registeredSystemTaskHandlers() []SystemTaskHandler {
 	return handlers
 }
 
-// logCleanupHandler 清理 PBR 明细日志（pbr_request_logs + pbr_request_contexts）。
+// logCleanupHandler 清理 PBR 明细日志（pbr_request_logs + pbr_request_contexts）
+// 与 webhook 投递流水（webhook_deliveries）。
 // 既是手动任务，也作为每日周期任务注册；保留天数由 system/options 的
-// log_retention_days 控制，小时聚合长期保留（design-v1 §16.5）。
+// log_retention_days 控制，小时聚合长期保留（design-v1 §16.5、§16.10）。
 type logCleanupHandler struct{}
 
 func (logCleanupHandler) Type() string { return model.SystemTaskTypeLogCleanup }
@@ -118,13 +119,16 @@ type LogCleanupState struct {
 	Processed       int64 `json:"processed"`
 	CompactedRows   int64 `json:"compacted_rows"`
 	DeletedContexts int64 `json:"deleted_contexts"`
-	Progress        int   `json:"progress"`
-	Remaining       int64 `json:"remaining"`
+	// WebhookDeleted 是本次清理删除的 webhook 投递流水条数（additive）。
+	WebhookDeleted int64 `json:"webhook_deleted"`
+	Progress       int   `json:"progress"`
+	Remaining      int64 `json:"remaining"`
 }
 
 type LogCleanupResult struct {
 	CompactedRows   int64 `json:"compacted_rows"`
 	DeletedContexts int64 `json:"deleted_contexts"`
+	WebhookDeleted  int64 `json:"webhook_deleted"`
 }
 
 var (
@@ -405,13 +409,21 @@ func runLogCleanupTask(ctx context.Context, task *model.SystemTask, runnerID str
 				failSystemTask(task, runnerID, err)
 				return
 			}
-			affected := part.CompactedRows + part.DeletedContexts
+			// 投递流水同样按批删除：它是独立运维流水，不参与明细压缩，但必须
+			// 纳入每日清理（design-v1 §16.10），否则会随告警噪声无界增长。
+			webhookDeleted, err := model.PruneWebhookDeliveriesBatchBefore(ctx, payload.TargetTimestamp, payload.BatchSize)
+			if err != nil {
+				failSystemTask(task, runnerID, err)
+				return
+			}
+			affected := part.CompactedRows + part.DeletedContexts + webhookDeleted
 			if affected == 0 {
 				break
 			}
 			progressed = true
 			state.CompactedRows += part.CompactedRows
 			state.DeletedContexts += part.DeletedContexts
+			state.WebhookDeleted += webhookDeleted
 
 			state.Processed += affected
 			if state.Total < state.Processed {
@@ -449,13 +461,15 @@ func runLogCleanupTask(ctx context.Context, task *model.SystemTask, runnerID str
 	result := LogCleanupResult{
 		CompactedRows:   state.CompactedRows,
 		DeletedContexts: state.DeletedContexts,
+		WebhookDeleted:  state.WebhookDeleted,
 	}
 	if err := model.FinishSystemTask(task.TaskID, runnerID, model.SystemTaskStatusSucceeded, result, ""); err != nil {
 		logSystemTaskLockError(ctx, task, err)
 	}
 }
 
-// countLogCleanupRemaining 统计"仍需压缩的旧明细行 + 超期上下文行"。
+// countLogCleanupRemaining 统计"仍需压缩的旧明细行 + 超期上下文行 + 超期
+// webhook 投递流水"。
 func countLogCleanupRemaining(before int64) (int64, error) {
 	logs, err := model.CountPBRRequestLogsNeedingCompactionBefore(before)
 	if err != nil {
@@ -465,7 +479,11 @@ func countLogCleanupRemaining(before int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return logs + contexts, nil
+	deliveries, err := model.CountWebhookDeliveriesBefore(before)
+	if err != nil {
+		return 0, err
+	}
+	return logs + contexts + deliveries, nil
 }
 
 func syncLogCleanupStateFromRemaining(state *LogCleanupState, remaining int64) {

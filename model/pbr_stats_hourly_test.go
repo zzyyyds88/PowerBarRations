@@ -51,10 +51,12 @@ func TestStatsSurviveDetailPrune(t *testing.T) {
 	require.Len(t, after, 1, "压缩后聚合桶必须还在")
 	assert.Equal(t, before[0], after[0], "压缩不得改变聚合统计")
 
-	// 汇总行仍在：历史逐条检索不再因保留期消失。
-	detail, err := AggregatePBRStats(0, 0, "hour", "lane")
-	require.NoError(t, err)
-	assert.NotEmpty(t, detail, "明细汇总行必须保留")
+	// 汇总行仍在：历史逐条检索不再因保留期消失。这里直接查明细行数，
+	// 不依赖已删除的明细口径聚合函数（AggregatePBRStats 口径错误且无调用者，
+	// M5 已物理删除；stats 的唯一数据源是小时聚合表）。
+	var detailRows int64
+	require.NoError(t, DB.Model(&PBRRequestLog{}).Where("lane_name = ?", "lane-prune").Count(&detailRows).Error)
+	assert.EqualValues(t, 3, detailRows, "明细汇总行必须保留")
 }
 
 // 渠道/模型测试（route_source=test）是诊断流量：写明细，但不进小时聚合。

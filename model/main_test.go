@@ -50,7 +50,9 @@ func TestMain(m *testing.M) {
 		&PBRRequestContext{},
 		&PBRStatsHourly{},
 		&PBRStatsOutbox{},
+		&PBRStatsRebuildCheckpoint{},
 		&PBRProbeLog{},
+		&WebhookDelivery{},
 		&Option{},
 		&Model{},
 	); err != nil {
@@ -80,7 +82,9 @@ func truncateTables(t *testing.T) {
 		DB.Exec("DELETE FROM pbr_request_logs")
 		DB.Exec("DELETE FROM pbr_stats_hourly")
 		DB.Exec("DELETE FROM pbr_stats_outbox")
+		DB.Exec("DELETE FROM pbr_stats_rebuild_checkpoint")
 		DB.Exec("DELETE FROM pbr_probe_logs")
+		DB.Exec("DELETE FROM webhook_deliveries")
 		DB.Exec("DELETE FROM models")
 	})
 }

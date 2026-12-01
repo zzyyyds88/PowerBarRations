@@ -8,7 +8,8 @@ import (
 )
 
 // 会话聚合（usage-spec §3/§7，api-spec §4.6/§5.5）：按 session_key 汇总窗口内的
-// 模型面请求。会话只来自保留期内的明细；prune 之后随之消失，聚合表不参与。
+// 模型面请求。会话只来自明细表；`POST /logs/prune` 只清排障细节、保留汇总行，
+// 所以压缩不会让会话消失，聚合表不参与。
 
 // PBRSessionFilter is the list filter. SessionKey is internal (detail lookup);
 // the list API uses Client/Model/Lane/Query.
