@@ -47,11 +47,16 @@ func GetModelStatus(c *gin.Context) {
 		apierr.Validation(c, "group_by must be model or lane")
 		return
 	}
+	items, err := modelStatusRows(from, to, groupBy)
+	if err != nil {
+		writeStatsUnavailable(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"from":     from,
 		"to":       to,
 		"group_by": groupBy,
-		"items":    modelStatusRows(from, to, groupBy),
+		"items":    items,
 	})
 }
 
@@ -65,12 +70,15 @@ func GetModelStatus(c *gin.Context) {
 //
 // groupBy="lane" 时按 `lane_name`（对外路由键）而不是 `upstream_model` 聚合，
 // 供首页「模型健康」只展示对外模型；其余字段口径完全相同。
-func modelStatusRows(from, until int64, groupBy string) []gin.H {
+func modelStatusRows(from, until int64, groupBy string) ([]gin.H, error) {
 	groupColumn := "upstream_model"
 	if groupBy == "lane" {
 		groupColumn = "lane_name"
 	}
-	rows := groupedMetricRows(from, until, groupColumn)
+	rows, err := groupedMetricRows(from, until, groupColumn)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]gin.H, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, gin.H{
@@ -95,7 +103,7 @@ func modelStatusRows(from, until int64, groupBy string) []gin.H {
 			"estimated_cost":               r.Cost,
 		})
 	}
-	return out
+	return out, nil
 }
 
 // groupedMetricRow 是一组按任意渠道维度聚合后的运行指标；模型状态与渠道实时
@@ -125,9 +133,12 @@ type groupedMetricRow struct {
 
 // groupedMetricRows 按 groupColumn 聚合明细日志；groupColumn 只能是代码内常量
 // （upstream_model / lane_name / member_channel_name），不接收外部输入。
-func groupedMetricRows(from, until int64, groupColumn string) []groupedMetricRow {
+//
+// 查询失败必须上抛：把数据库故障渲染成"没有请求 / 全 0"会让控制台在故障时
+// 显示一切正常（api-spec §3 stats_unavailable，ADR 0016 D4）。
+func groupedMetricRows(from, until int64, groupColumn string) ([]groupedMetricRow, error) {
 	if model.DB == nil {
-		return []groupedMetricRow{}
+		return []groupedMetricRow{}, nil
 	}
 	nonEmpty := groupColumn + " <> ''"
 	var rows []struct {
@@ -160,7 +171,7 @@ func groupedMetricRows(from, until int64, groupColumn string) []groupedMetricRow
 		query = query.Where("ts < ?", until)
 	}
 	if err := query.Scan(&rows).Error; err != nil {
-		return []groupedMetricRow{}
+		return nil, err
 	}
 
 	// 干净样本的 tps 聚合（成功且单次尝试）。
@@ -184,10 +195,11 @@ func groupedMetricRows(from, until int64, groupColumn string) []groupedMetricRow
 		tpsQuery = tpsQuery.Where("ts < ?", until)
 	}
 	tpsByKey := map[string]tpsRow{}
-	if err := tpsQuery.Scan(&tpsRows).Error; err == nil {
-		for _, r := range tpsRows {
-			tpsByKey[strings.TrimSpace(r.Key)] = r
-		}
+	if err := tpsQuery.Scan(&tpsRows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range tpsRows {
+		tpsByKey[strings.TrimSpace(r.Key)] = r
 	}
 
 	// 成功请求的耗时样本（p50/p95 分位，内存计算；单用户窗口量级可行）。
@@ -206,11 +218,12 @@ func groupedMetricRows(from, until int64, groupColumn string) []groupedMetricRow
 		sampleQuery = sampleQuery.Where("ts < ?", until)
 	}
 	samplesByKey := map[string][]int64{}
-	if err := sampleQuery.Scan(&samples).Error; err == nil {
-		for _, s := range samples {
-			key := strings.TrimSpace(s.Key)
-			samplesByKey[key] = append(samplesByKey[key], s.TotalMs)
-		}
+	if err := sampleQuery.Scan(&samples).Error; err != nil {
+		return nil, err
+	}
+	for _, s := range samples {
+		key := strings.TrimSpace(s.Key)
+		samplesByKey[key] = append(samplesByKey[key], s.TotalMs)
 	}
 
 	out := make([]groupedMetricRow, 0, len(rows))
@@ -244,7 +257,7 @@ func groupedMetricRows(from, until int64, groupColumn string) []groupedMetricRow
 		}
 		out = append(out, row)
 	}
-	return out
+	return out, nil
 }
 
 // percentileMs 就地排序后取中位与 95 分位（毫秒）。样本 <5 时两值为 0：

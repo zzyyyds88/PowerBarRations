@@ -93,7 +93,10 @@ func TestModelStatusLatencyPercentilesAndCleanTPS(t *testing.T) {
 		Ts: now - 60, UpstreamModel: "pct-m", Success: false, TotalMs: 999999,
 	}).Error)
 
-	rows := modelStatusRows(now-3600, now+1, "model")
+	rows, err := modelStatusRows(now-3600, now+1, "model")
+
+
+	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	row := rows[0]
 	assert.EqualValues(t, 9, row["requests"], "7 单尝试成功 + 1 多尝试成功 + 1 失败")
@@ -115,7 +118,9 @@ func TestModelStatusLatencyPercentilesAndCleanTPS(t *testing.T) {
 			Ts: now - 60, UpstreamModel: "pct-m", Success: true, TotalMs: ms, TotalAttempts: 1,
 		}).Error)
 	}
-	small := modelStatusRows(now-3600, now+1, "model")
+	small, err := modelStatusRows(now-3600, now+1, "model")
+
+	require.NoError(t, err)
 	require.Len(t, small, 1)
 	assert.EqualValues(t, 0, small[0]["p50_total_ms"])
 	assert.EqualValues(t, 0, small[0]["p95_total_ms"])
@@ -128,7 +133,9 @@ func TestModelStatusLatencyPercentilesAndCleanTPS(t *testing.T) {
 			TotalMs: 300, TotalAttempts: 1, PromptTokens: 100,
 		}).Error)
 	}
-	embed := modelStatusRows(now-3600, now+1, "model")
+	embed, err := modelStatusRows(now-3600, now+1, "model")
+
+	require.NoError(t, err)
 	require.Len(t, embed, 1)
 	assert.EqualValues(t, 6, embed[0]["tps_samples"])
 	assert.EqualValues(t, 0.0, embed[0]["output_tps"])
@@ -149,12 +156,18 @@ func TestModelStatusGroupsByLaneWhenRequested(t *testing.T) {
 		Success: true, TotalMs: 600, TotalAttempts: 1, CompletionTokens: 100,
 	}).Error)
 
-	rows := modelStatusRows(now-3600, now+1, "lane")
+	rows, err := modelStatusRows(now-3600, now+1, "lane")
+
+
+	require.NoError(t, err)
 	require.Len(t, rows, 1, "两个上游真名应合并为同一条对外模型")
 	assert.Equal(t, "lane-out", rows[0]["model"])
 	assert.EqualValues(t, 2, rows[0]["requests"])
 
-	byModel := modelStatusRows(now-3600, now+1, "model")
+	byModel, err := modelStatusRows(now-3600, now+1, "model")
+
+
+	require.NoError(t, err)
 	require.Len(t, byModel, 2, "默认维度仍按上游真名分开")
 }
 
