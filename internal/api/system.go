@@ -1,14 +1,15 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/internal/apierr"
+	"github.com/zzyyyds88/PowerBarRations/internal/apiresp"
 	"github.com/zzyyyds88/PowerBarRations/middleware"
 	"github.com/zzyyyds88/PowerBarRations/model"
 
@@ -53,26 +54,95 @@ func Health(c *gin.Context) {
 
 // Version GET /api/v1/version（免鉴权）。
 //
-// ui-spec §6.9 的"信息"分节要求展示版本、构建时间、运行时长与数据库路径。
-// 数据库路径只回显 DSN 的文件名部分（去掉 ?参数），且不含任何凭据。
+// 只暴露版本、构建时间与运行时长：该端点免鉴权，**不回显数据库路径**
+// （部署数据，且内部路径对未鉴权调用方无用途；ADR 0016 / M4）。
 func Version(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"version":        common.Version,
 		"api":            "v1",
 		"build_time":     common.BuildTime,
 		"uptime_seconds": int64(time.Since(processStart).Seconds()),
-		"db_path":        databasePathForDisplay(),
 	})
 }
 
-// databasePathForDisplay 数据库 DSN 的可展示形式：去掉查询参数（pragma 等）。
-func databasePathForDisplay() string {
-	dsn := common.SQLitePath
-	if idx := strings.IndexByte(dsn, '?'); idx >= 0 {
-		dsn = dsn[:idx]
-	}
-	return dsn
+// publicStatusFields 是免鉴权 `/api/status` 的**公开字段白名单**（M4）。
+//
+// 该端点被登录页、首页导航与 favicon 预取直接消费，必须保持免鉴权；但它原先
+// 把整个选项 map 摊平返回，泄露了部署内部信息。这里只保留：
+//   - 品牌与功能开关：system_name / logo / footer_html / docs_link / HeaderNavModules；
+//   - 法务入口开关：user_agreement_enabled / privacy_policy_enabled；
+//   - 控制台非敏感的展示口径：chats 与货币/额度展示字段（无计费，纯展示）。
+//
+// 明确**不公开**：server_address（内部地址）、SidebarModulesAdmin（管理侧模块
+// 清单）、start_time / theme / setup（运行态与初始化探测）、price 与
+// self_use_mode_enabled / enable_batch_update / default_collapse_sidebar
+// （内部行为开关）。需要这些字段请走鉴权端点（GET /api/system/options/all）。
+var publicStatusFields = []string{
+	"version",
+	"system_name",
+	"logo",
+	"footer_html",
+	"docs_link",
+	"HeaderNavModules",
+	"chats",
+	"quota_per_unit",
+	"display_in_currency",
+	"quota_display_type",
+	"custom_currency_symbol",
+	"custom_currency_exchange_rate",
+	"usd_exchange_rate",
+	"user_agreement_enabled",
+	"privacy_policy_enabled",
 }
+
+// PublicStatusSuccess 是 GET /api/status 的响应策略：把基座信封的 data 裁剪为
+// 公开白名单（其余字段一律不出现，而不是置空）。
+func PublicStatusSuccess(_ *gin.Context, base apiresp.Base) any {
+	data, ok := base.DataValue().(map[string]any)
+	if !ok {
+		return gin.H{}
+	}
+	out := make(gin.H, len(publicStatusFields))
+	for _, key := range publicStatusFields {
+		if value, exists := data[key]; exists {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+// TestStatus GET /api/status/test（需鉴权）：数据库连通性 + 进程内 HTTP 统计。
+//
+// 不复用基座 controller.TestStatus：它把失败写成 `{success:false,message}` 的
+// 裸体（经信封改写会退化成 500 internal_error），成功体又把 http_stats 放在
+// 顶层（信封改写后丢字段）。这里直接给出稳定契约：
+//   - 200 {status:"ok", http_stats:{...}}
+//   - 503 {error:{code:"stats_unavailable", message}}
+//
+// 用一次真实轻查询判定而不是 model.PingDB()：后者有 10 秒进程级缓存，
+// 数据库刚断开时会继续报"可用"，把故障伪装成健康（ADR 0016 D4）。
+func TestStatus(c *gin.Context) {
+	if err := probeDatabase(); err != nil {
+		apierr.Write(c, http.StatusServiceUnavailable, apierr.CodeStatsUnavailable,
+			"database unavailable: cannot read runtime statistics", "GET /api/v1/health")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"status":     "ok",
+		"http_stats": middleware.GetStats(),
+	})
+}
+
+// probeDatabase 执行一次最轻的读查询，返回真实连通性（不经 PingDB 缓存）。
+func probeDatabase() error {
+	if model.DB == nil {
+		return errDatabaseUnavailable
+	}
+	var one int
+	return model.DB.Raw("SELECT 1").Scan(&one).Error
+}
+
+var errDatabaseUnavailable = errors.New("database is not initialized")
 
 // SetupStatus GET /api/v1/setup/status（免鉴权）。
 func SetupStatus(c *gin.Context) {

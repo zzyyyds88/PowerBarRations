@@ -10,6 +10,7 @@ import (
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/constant"
 	"github.com/zzyyyds88/PowerBarRations/internal/apierr"
+	"github.com/zzyyyds88/PowerBarRations/internal/netguard"
 	"github.com/zzyyyds88/PowerBarRations/internal/route"
 	"github.com/zzyyyds88/PowerBarRations/model"
 	"github.com/zzyyyds88/PowerBarRations/relaykit/dto"
@@ -524,8 +525,14 @@ func invalidateChannelAdmission(channel *model.Channel, onlyModels []string) {
 
 // buildChannel 把请求体叠加到已有渠道（或新建渠道）上。
 func buildChannel(name string, existing *model.Channel, payload *channelPayload, isCreate bool) (*model.Channel, *apiError) {
-	if strings.Contains(strings.TrimSpace(name), "/") {
+	name = strings.TrimSpace(name)
+	if strings.Contains(name, "/") {
 		return nil, &apiError{code: apierr.CodeValidationFailed, message: "channel name cannot contain '/'"}
+	}
+	// 名称是渠道的寻址键（model.GetChannelByName），与静态路由段同名会被静态路由
+	// 优先命中（M4 T4.3：如 disabled/export/status 等）。
+	if IsReservedResourceName(resourceChannels, name) {
+		return nil, reservedNameError(resourceChannels, name)
 	}
 	channel := &model.Channel{
 		Name:   name,
@@ -553,6 +560,14 @@ func buildChannel(name string, existing *model.Channel, payload *channelPayload,
 
 	if payload.BaseURL != nil {
 		base := strings.TrimSpace(*payload.BaseURL)
+		// SSRF 校验（M4 T4.2）：scheme 仅 http/https、host 非空；默认拒绝
+		// loopback/链路本地/RFC1918，显式 allow_private_upstream 时放行。
+		if base != "" {
+			if guardErr := netguard.ValidateUpstreamURL(base, netguard.AllowPrivateUpstream()); guardErr != nil {
+				return nil, &apiError{status: http.StatusBadRequest, code: apierr.CodeInvalidBaseURL,
+					message: "base_url: " + guardErr.Error()}
+			}
+		}
 		channel.BaseURL = &base
 	}
 	if isCreate && strings.TrimSpace(derefString(channel.BaseURL)) == "" {
@@ -596,8 +611,16 @@ func buildChannel(name string, existing *model.Channel, payload *channelPayload,
 	}
 
 	if payload.Proxy != nil {
+		proxy := strings.TrimSpace(*payload.Proxy)
+		// 代理同样是出站目标（SSRF 面）：空串 = 清除代理；非空必须通过同一校验。
+		if proxy != "" {
+			if guardErr := netguard.ValidateUpstreamURL(proxy, netguard.AllowPrivateUpstream()); guardErr != nil {
+				return nil, &apiError{status: http.StatusBadRequest, code: apierr.CodeInvalidProxyURL,
+					message: "proxy: " + guardErr.Error()}
+			}
+		}
 		setting := channel.GetSetting()
-		setting.Proxy = strings.TrimSpace(*payload.Proxy)
+		setting.Proxy = proxy
 		raw, err := json.Marshal(setting)
 		if err != nil {
 			return nil, &apiError{code: apierr.CodeValidationFailed, message: "invalid channel setting"}

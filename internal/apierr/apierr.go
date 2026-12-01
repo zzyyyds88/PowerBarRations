@@ -45,10 +45,28 @@ const (
 	CodeWebhookTargetNotFound = "webhook_target_not_found"
 	CodeStatsUnavailable      = "stats_unavailable"
 	CodeInternalError         = "internal_error"
+
+	// 出站地址校验（ADR 0016、M4）：按字段区分稳定码，禁止用裸字符串报错。
+	CodeInvalidBaseURL    = "invalid_base_url"
+	CodeInvalidProxyURL   = "invalid_proxy_url"
+	CodeInvalidWebhookURL = "invalid_webhook_url"
+	// CodeReservedName：对象名与静态路由段冲突（渠道/客户端密钥/成员组）。
+	CodeReservedName = "reserved_name"
+	// CodePayloadTooLarge：请求体超过该端点上限（导入放宽到 64MB）。
+	CodePayloadTooLarge = "payload_too_large"
+	// CodeRateLimited：本地准入限流 / 登录失败退避。
+	CodeRateLimited = "rate_limited"
 )
 
+// earlyAbortType 是中间件提前拒绝（进入 handler 之前）错误体的固定 type，
+// 对齐 ADR 0016 D1 的对外错误投影（Type 恒为 PBR 自有值）。
+const earlyAbortType = "pbr_error"
+
 type body struct {
-	Code    string `json:"code"`
+	Code string `json:"code"`
+	// Type 只在中间件级提前拒绝（413/429/500）时出现，恒为 pbr_error；
+	// 普通 handler 错误保持 api-spec §3 的 {code,message,hint,details} 形状。
+	Type    string `json:"type,omitempty"`
 	Message string `json:"message"`
 	Hint    string `json:"hint,omitempty"`
 	Details any    `json:"details,omitempty"`
@@ -66,6 +84,13 @@ func Write(c *gin.Context, status int, code, message, hint string) {
 // WriteDetails 写出带结构化明细的错误包络。
 func WriteDetails(c *gin.Context, status int, code, message, hint string, details any) {
 	c.AbortWithStatusJSON(status, envelope{Error: body{Code: code, Message: message, Hint: hint, Details: details}})
+}
+
+// WriteEarlyAbort 供中间件在进入 handler 之前拒绝请求（请求体超限、限流、
+// 限流后端故障）。形状固定为 {error:{code,type,message}}，避免客户端拿到
+// 空响应体，或与 handler 错误体形成第二种形态（ADR 0016 D1）。
+func WriteEarlyAbort(c *gin.Context, status int, code, message string) {
+	c.AbortWithStatusJSON(status, envelope{Error: body{Code: code, Type: earlyAbortType, Message: message}})
 }
 
 // BadRequest 400 invalid_request。

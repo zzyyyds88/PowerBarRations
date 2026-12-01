@@ -38,6 +38,10 @@ func SetPBRRouter(router *gin.Engine) {
 	for _, prefix := range pbrAPIPrefixes {
 		registerPBRAPIRoutes(router.Group(prefix))
 	}
+	// 保留名黑名单从**实际注册路由**派生（M4 T4.3）：渠道/客户端密钥/成员组
+	// 名称不得等于同前缀下的任何静态段，否则静态路由会优先命中，对象无法按名
+	// 访问（典型：渠道名 disabled 时 DELETE /channels/disabled 变成批量删除）。
+	api.SetReservedSegmentsFromRoutes(router.Routes())
 }
 
 // metricsHandler 返回 Prometheus 文本格式处理器。

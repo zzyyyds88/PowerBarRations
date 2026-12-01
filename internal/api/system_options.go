@@ -10,6 +10,7 @@ import (
 
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/internal/apierr"
+	"github.com/zzyyyds88/PowerBarRations/internal/netguard"
 	"github.com/zzyyyds88/PowerBarRations/internal/route"
 	"github.com/zzyyyds88/PowerBarRations/internal/webhook"
 	"github.com/zzyyyds88/PowerBarRations/model"
@@ -43,6 +44,9 @@ type systemOptions struct {
 	// LaneDefaults 默认六键：新建/一键固化车道写入的初值，也是车道未显式配置时的回落值。
 	// 指针用于区分"配置文件里没有这个字段"（保持原值）与"显式给了值"。
 	LaneDefaults *model.LaneRelayConfig `json:"lane_defaults,omitempty"`
+	// AllowPrivateUpstream 是否放行内网出站目标（渠道 base_url/proxy、webhook、
+	// fetch-models）。默认 false；家庭内网自建上游等场景显式打开（M4 T4.2）。
+	AllowPrivateUpstream bool `json:"allow_private_upstream"`
 }
 
 type systemOptionsPatch struct {
@@ -63,6 +67,7 @@ type systemOptionsPatch struct {
 	AutomaticDisableChannel    *bool                  `json:"automatic_disable_channel_enabled"`
 	AutomaticDisableKeywords   *[]string              `json:"automatic_disable_keywords"`
 	LaneDefaults               *model.LaneRelayConfig `json:"lane_defaults"`
+	AllowPrivateUpstream       *bool                  `json:"allow_private_upstream"`
 }
 
 // validateLaneDefaults 校验默认六键：四个"必须为正"的时长/预算、两个允许为 0 的间隔。
@@ -148,6 +153,7 @@ func currentSystemOptions() systemOptions {
 		AutomaticDisableChannel:    common.AutomaticDisableChannelEnabled,
 		AutomaticDisableKeywords:   keywords,
 		LaneDefaults:               &laneDefaults,
+		AllowPrivateUpstream:       netguard.AllowPrivateUpstream(),
 	}
 }
 
@@ -245,6 +251,8 @@ func systemOptionsUpdates(options systemOptions) (map[string]string, error) {
 		}
 	}
 	updates["AutomaticDisableKeywords"] = strings.Join(keywords, "\n")
+	// 出站目标白名单开关随配置一起导出/导入（否则搬到新机器后内网渠道会突然被拒）。
+	updates[netguard.OptionAllowPrivateUpstream] = strconv.FormatBool(options.AllowPrivateUpstream)
 	return updates, nil
 }
 
@@ -429,6 +437,9 @@ func PutSystemOptions(c *gin.Context) {
 		}
 		updates[model.OptionLaneDefaults] = encoded
 	}
+	if patch.AllowPrivateUpstream != nil {
+		updates[netguard.OptionAllowPrivateUpstream] = strconv.FormatBool(*patch.AllowPrivateUpstream)
+	}
 	if len(updates) == 0 {
 		apierr.Validation(c, "no updatable field provided")
 		return
@@ -440,12 +451,12 @@ func PutSystemOptions(c *gin.Context) {
 		return
 	}
 	before := currentSystemOptions()
-	// 逐键写库并同步内存（沿用基座的 options 机制，重启后自动加载）。
-	for key, value := range updates {
-		if err := model.UpdateOption(key, value); err != nil {
-			writeAPIError(c, err)
-			return
-		}
+	// 多键补丁必须原子：逐键 UpdateOption 中途失败会留下"改了一半"的选项集，
+	// 运行态随之短暂看到混合配置（M4 T4.4）。UpdateOptionsBulk 在单事务内写库，
+	// 提交后一次性刷新 OptionMap；任一键校验/写库失败则整体回滚。
+	if err := model.UpdateOptionsBulk(updates); err != nil {
+		writeAPIError(c, err)
+		return
 	}
 	writeAudit(c, "update", "system_options", "system_options", before, currentSystemOptions())
 	GetSystemOptions(c)

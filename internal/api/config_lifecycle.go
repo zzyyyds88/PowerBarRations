@@ -1508,17 +1508,23 @@ func openAPIPaths() gin.H {
 		}
 		return gin.H{method: operation}
 	}
+	// public 标记**免鉴权**端点：openapi 顶层声明了 adminKey 全局安全要求，
+	// 公开端点必须用 security:[] 覆盖，否则文档会把 /health、/version 等
+	// 错误标注成"需要管理密钥"（M4 修正）。
+	public := func(method, summary string) gin.H {
+		return gin.H{method: gin.H{"summary": summary, "responses": okResponse, "security": []gin.H{}}}
+	}
 	return gin.H{
-		"/health":        secured("get", "存活与依赖状态", nil),
-		"/version":       secured("get", "版本与构建信息", nil),
-		"/setup/status":  secured("get", "是否已初始化", nil),
-		"/setup":         secured("post", "首次设置登录口令", nil),
-		"/auth/login":    secured("post", "口令换管理密钥并签发会话 Cookie", nil),
-		"/auth/logout":   secured("post", "清除会话 Cookie", nil),
-		"/auth/session":  secured("get", "查询会话状态（authenticated / stale）", nil),
+		"/health":      public("get", "存活与依赖状态（免鉴权）"),
+		"/version":     public("get", "版本与构建信息（免鉴权；不回显数据库路径）"),
+		"/setup/status": public("get", "是否已初始化（免鉴权）"),
+		"/setup":       public("post", "首次设置登录口令（免鉴权，仅未初始化时可用）"),
+		"/auth/login":  public("post", "口令换管理密钥并签发会话 Cookie（免鉴权）"),
+		"/auth/logout": public("post", "清除会话 Cookie（免鉴权，幂等）"),
+		"/auth/session": public("get", "查询会话状态（免鉴权）：authenticated / stale"),
 		"/auth/password": secured("post", "修改口令（管理密钥随之变化）", nil),
 		"/capabilities":  secured("get", "适配器、模式与能力枚举", nil),
-		"/openapi.json":  secured("get", "OpenAPI 3 文档", nil),
+		"/openapi.json":  public("get", "OpenAPI 3 文档（免鉴权）"),
 		"/system/options": gin.H{
 			"get": secured("get", "全局选项", nil)["get"],
 			"put": secured("put", "更新全局选项", nil)["put"],

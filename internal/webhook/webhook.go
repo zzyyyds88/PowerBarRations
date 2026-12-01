@@ -10,9 +10,10 @@
 // → 对每个 enabled 且命中 events 白名单的 target 独立投递（各自含重试，
 // 一个不可达目标不阻塞其他目标或其他事件）。
 //
-// 投递语义：8s 超时；非 2xx/超时按 5s/30s/120s 退避重试 3 次（同一请求体
-// 同一签名）；耗尽记 webhook_deliveries 死信；同一 (target, lane, member,
-// event) 60s 窗口只发一条（防风暴）。
+// 投递语义：8s 超时；网络错误与 5xx 按 5s/30s/120s 退避重试 3 次（同一请求体、
+// 同一 event_id 与同一签名）；4xx/3xx 是确定性拒绝，不重试；耗尽记
+// webhook_deliveries 死信；同一 (target, lane, member, event) 10 分钟窗口只发
+// 一条（防风暴）。
 package webhook
 
 import (
@@ -24,7 +25,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +34,7 @@ import (
 
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/internal/events"
+	"github.com/zzyyyds88/PowerBarRations/internal/netguard"
 	"github.com/zzyyyds88/PowerBarRations/model"
 )
 
@@ -60,10 +61,25 @@ var allowedEventTypes = func() map[string]bool {
 	return allowed
 }()
 
-// ValidateTargets 校验目标列表：name 非空且唯一、url 必须是 http(s)、
-// events 取值必须在白名单内。返回供 400 validation_failed 使用的人读信息。
+// URLValidationError 是目标 URL 未通过出站地址校验（scheme/host/内网目标）的错误。
+// 管理面据此返回稳定 error.code=invalid_webhook_url，其余校验错误仍是
+// validation_failed（M4 T4.2）。
+type URLValidationError struct {
+	Index int
+	Err   *netguard.Error
+}
+
+func (e *URLValidationError) Error() string {
+	return fmt.Sprintf("targets[%d].url: %s", e.Index, e.Err.Error())
+}
+
+func (e *URLValidationError) Unwrap() error { return e.Err }
+
+// ValidateTargets 校验目标列表：name 非空且唯一、url 必须通过出站地址校验、
+// events 取值必须在白名单内。URL 失败返回 *URLValidationError，其余返回普通人读错误。
 func ValidateTargets(targets []Target) error {
 	seen := map[string]bool{}
+	allowPrivate := netguard.AllowPrivateUpstream()
 	for i := range targets {
 		t := &targets[i]
 		t.Name = strings.TrimSpace(t.Name)
@@ -75,9 +91,8 @@ func ValidateTargets(targets []Target) error {
 			return fmt.Errorf("targets[%d].name %q is duplicated", i, t.Name)
 		}
 		seen[t.Name] = true
-		parsed, err := url.Parse(t.URL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return fmt.Errorf("targets[%d].url %q must be a valid http(s) URL", i, t.URL)
+		if guardErr := netguard.ValidateUpstreamURL(t.URL, allowPrivate); guardErr != nil {
+			return &URLValidationError{Index: i, Err: guardErr}
 		}
 		for j, ev := range t.Events {
 			t.Events[j] = strings.TrimSpace(ev)
@@ -169,10 +184,15 @@ type webhookEvent struct {
 }
 
 // webhookPayload 外层请求体；type 固定 "pbr"，text 为人类可读摘要。
+//
+// EventId 是同一事件所有重试共享的幂等键（请求体与 X-Webhook-Id 头一致），
+// 接收方据此去重：网络层重试可能让接收方收到重复请求（第一次已处理但响应
+// 丢失），没有稳定的 event_id 消费方无法分辨。
 type webhookPayload struct {
-	Type  string       `json:"type"`
-	Text  string       `json:"text"`
-	Event webhookEvent `json:"event"`
+	Type    string       `json:"type"`
+	Text    string       `json:"text"`
+	EventId string       `json:"event_id"`
+	Event   webhookEvent `json:"event"`
 }
 
 // eventTitles 事件类型的中文摘要（/doc §5.2 文案）。
@@ -320,9 +340,14 @@ func enqueueEvent(ev events.Event) {
 }
 
 // isDiagnosticEvent 判断事件是否只用于排障展示、不进入 webhook。
+//
+// cooldown / member_recovered 不在其中：design-v1 §16.10 与 api-spec §5.8 的
+// 配对语义把 `cooldown ↔ member_recovered` 定为合同的一部分，消费方据此做
+// ⚠/✅ 配对通知；只推其中一半会让配对永远悬空。半开探测、跳过、限流减速
+// 与自适应上限调整仍是过程信号，只留在 health/events。
 func isDiagnosticEvent(eventType string) bool {
 	switch eventType {
-	case events.EventCooldown, events.EventCircuitHalfOpen, events.EventSkip, events.EventMemberPaced, events.EventMemberRecovered, events.EventMemberThrottled, events.EventAdaptiveLimitChanged:
+	case events.EventCircuitHalfOpen, events.EventSkip, events.EventMemberPaced, events.EventMemberThrottled, events.EventAdaptiveLimitChanged:
 		return true
 	default:
 		return false
@@ -447,13 +472,18 @@ func allowNotify(key, target string, ev events.Event, now time.Time) bool {
 
 // --- 单目标投递（含重试与死信） ---
 
-// deliver 向 target 投递事件：请求体 marshaled 一次，时间戳与签名只算一次
-// （重试复用同一请求体同一签名，api-spec §5.4）。每次投递的最终结果（含
-// 死信）落 webhook_deliveries。
+// deliver 向 target 投递事件：请求体 marshal 一次，event_id、时间戳与签名只算
+// 一次（重试复用同一请求体、同一 event_id 与同一签名，api-spec §5.4）。每次
+// 投递的最终结果（含死信）落 webhook_deliveries。
+//
+// 重试策略：只有网络错误与 5xx 重试（上游临时故障）。4xx/3xx 是确定性拒绝
+// ——重试同一请求只会得到同样结果，还会放大对端压力，因此立即记为失败。
 func deliver(target Target, ev events.Event, text string) Result {
+	eventID := newEventID()
 	payload := webhookPayload{
-		Type: "pbr",
-		Text: text,
+		Type:    "pbr",
+		Text:    text,
+		EventId: eventID,
 		Event: webhookEvent{
 			Ts:     ev.Ts,
 			Type:   ev.Type,
@@ -472,31 +502,44 @@ func deliver(target Target, ev events.Event, text string) Result {
 
 	var lastStatus int
 	var lastErr string
+	attempts := 0
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if attempt > 1 {
 			time.Sleep(retryDelays[attempt-2])
 		}
-		status, err := postWebhook(target, body, ts, signature)
+		status, err := postWebhook(target, body, ts, signature, eventID)
+		attempts = attempt
 		if err == nil && status >= 200 && status < 300 {
 			result := Result{Status: "success", HTTPStatus: status, Attempts: attempt}
 			recordDelivery(ev, target, result)
 			return result
 		}
 		if err != nil {
+			// 传输层失败（连接拒绝、超时、DNS 等）通常是暂时的，继续重试。
+			lastStatus = status
 			lastErr = err.Error()
-		} else {
-			lastErr = fmt.Sprintf("unexpected status %d", status)
+			continue
 		}
 		lastStatus = status
+		lastErr = fmt.Sprintf("unexpected status %d", status)
+		if status < 500 {
+			// 4xx（含 3xx）：确定性拒绝，不重试。
+			break
+		}
 	}
-	result := Result{Status: "failed", HTTPStatus: lastStatus, Error: clampError(lastErr), Attempts: maxAttempts}
+	result := Result{Status: "failed", HTTPStatus: lastStatus, Error: clampError(lastErr), Attempts: attempts}
 	recordDelivery(ev, target, result)
 	return result
 }
 
+// newEventID 生成同一事件跨重试稳定的幂等键。
+func newEventID() string {
+	return strconv.FormatInt(nowFunc().UnixNano(), 36) + "-" + common.GetRandomString(12)
+}
+
 // postWebhook 发一次投递请求；传输层失败返回 (0, err)，其余返回状态码
-// （非 2xx 不是 error，由调用方按状态码进入重试）。
-func postWebhook(target Target, body []byte, ts int64, signature string) (int, error) {
+// （非 2xx 不是 error，由调用方按状态码决定是否重试）。
+func postWebhook(target Target, body []byte, ts int64, signature, eventID string) (int, error) {
 	req, err := http.NewRequest(http.MethodPost, target.URL, bytes.NewReader(body))
 	if err != nil {
 		return 0, err
@@ -504,6 +547,7 @@ func postWebhook(target Target, body []byte, ts int64, signature string) (int, e
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Webhook-Timestamp", strconv.FormatInt(ts, 10))
 	req.Header.Set("X-Webhook-Signature-V2", signature)
+	req.Header.Set("X-Webhook-Id", eventID)
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return 0, err
