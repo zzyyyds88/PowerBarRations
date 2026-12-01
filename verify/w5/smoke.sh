@@ -181,9 +181,10 @@ assert_json "client_error 归类为 client_error" "$LOGS" "any(i['error_kind']==
 
 echo
 echo "=== 验收门：attempts 完整 ==="
-# 脚本连发 2 条故障转移：第 1 条是 P1 真失败后换 P2（链首为 failed），第 2 条时
-# P1 已在冷却中（链首为 cooldown）。两条都满足 total_attempts==2，故按"链首状态"
-# 精确选取，不能只按条数取（否则会拿到冷却态那条）。
+# 脚本连发 2 条故障转移：第 1 条是 P1 真失败后换 P2（链首为 failed，两条真实尝试），
+# 第 2 条时 P1 已在冷却中（链首为 cooldown，真尝试只有 P2 一条）。
+# total_attempts 只数真正发往上游的 success/failed（routing-spec §9），
+# 因此按"链首状态 + 真实尝试数"精确选取。
 FAILOVER_ID=$(echo "$LOGS" | jq1 "[i['id'] for i in d['items'] if i['success'] and i['total_attempts']==2 and len(i['attempts'])>0 and i['attempts'][0]['status']=='failed'][0]")
 echo "  故障转移那条的 id：$FAILOVER_ID"
 DETAIL=$(curl -s "${A[@]}" "$BASE/api/v1/logs/$FAILOVER_ID")
@@ -197,7 +198,7 @@ assert_json "记录了两段的耗时" "$DETAIL" \
   "all(isinstance(a.get('duration_ms'), int) for a in d['attempts'])"
 
 # 冷却态那条：链首必须留下 cooldown 记录（routing-spec §9：解释"为什么没用 P1"）
-COOLDOWN_ID=$(echo "$LOGS" | jq1 "[i['id'] for i in d['items'] if i['success'] and i['total_attempts']==2 and len(i['attempts'])>0 and i['attempts'][0]['status']=='cooldown'][0]")
+COOLDOWN_ID=$(echo "$LOGS" | jq1 "[i['id'] for i in d['items'] if i['success'] and i['total_attempts']==1 and len(i['attempts'])>0 and i['attempts'][0]['status']=='cooldown'][0]")
 echo "  冷却跳过那条的 id：$COOLDOWN_ID"
 if [[ -n "$COOLDOWN_ID" && "$COOLDOWN_ID" != "None" ]]; then
   COOLDOWN_DETAIL=$(curl -s "${A[@]}" "$BASE/api/v1/logs/$COOLDOWN_ID")
@@ -207,7 +208,7 @@ fi
 assert_json "记录了路由来源与真实服务者" "$DETAIL" \
   "d['route_source']=='explicit' and d['channel']=='channel-b' and d['upstream_model']=='w5-model'"
 assert_json "记录了密钥归属" "$DETAIL" "d['key_name']=='client-w5'"
-SUCCESS_ID=$(echo "$LOGS" | jq1 "[i['id'] for i in d['items'] if i['success'] and i['total_attempts']==1][0]")
+SUCCESS_ID=$(echo "$LOGS" | jq1 "[i['id'] for i in d['items'] if i['success'] and i['total_attempts']==1 and len(i['attempts'])==1 and i['attempts'][0]['status']=='success'][0]")
 SUCCESS_DETAIL=$(curl -s "${A[@]}" "$BASE/api/v1/logs/$SUCCESS_ID")
 assert_json "一次成功请求的 attempts 为单段成功" "$SUCCESS_DETAIL" \
   "len(d['attempts'])==1 and d['attempts'][0]['status']=='success'"

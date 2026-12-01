@@ -202,8 +202,9 @@ check "冷却期内再次请求仍是 503" "$CODE2" "503"
 # 冷却期请求按 routing-spec §4.5 的恐慌模式处理：先留痕 cooldown，再挑最早到期的
 # 成员尝试一次（宁可付一次可能失败的往返，也不对外宣布无人）。因此 attempts 是
 # [cooldown, failed]，且上游确实被再打一次——这是设计行为，不是"没快抛干净"。
+# total_attempts 只数真正发往上游的 success/failed（routing-spec §9），此处为 1。
 assert_json "冷却期请求留痕 cooldown 并按恐慌模式尝试一次" "$FAST_LOGS" \
-  "len(d['items'])>0 and d['items'][0]['total_attempts']==2 and d['items'][0]['attempts'][0]['status']=='cooldown' and d['items'][0]['attempts'][1]['status']=='failed' and 'channel-a' in d['items'][0]['attempts'][0]['member']"
+  "len(d['items'])>0 and d['items'][0]['total_attempts']==1 and d['items'][0]['attempts'][0]['status']=='cooldown' and d['items'][0]['attempts'][1]['status']=='failed' and 'channel-a' in d['items'][0]['attempts'][0]['member']"
 check "冷却成员按恐慌模式被尝试一次" "$(grep -ac '"path"' "$WORK/upstream.log")" "$((AFTER + 1))"
 control '{"model":"solo-model","status":200}'
 
