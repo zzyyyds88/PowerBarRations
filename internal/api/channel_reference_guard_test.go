@@ -86,7 +86,7 @@ func TestPutChannelModelRemovalBlockedByMemberGroup(t *testing.T) {
 	assert.Equal(t, []string{"m-1", "m-2"}, saved.GetModels(), "被拒绝时不得落库")
 }
 
-func TestCleanupLaneMembersDeletesOrphanGroup(t *testing.T) {
+func TestCleanupLaneMembersKeepsEmptiedGroupAndLane(t *testing.T) {
 	setupAPITestDB(t)
 	channel, group, lane := setupGroupReferencedLane(t)
 	// 绕过渠道删除守卫，制造历史悬空组项。
@@ -102,9 +102,16 @@ func TestCleanupLaneMembersDeletesOrphanGroup(t *testing.T) {
 		DeletedGroups []string `json:"deleted_groups"`
 	}
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-	assert.Contains(t, body.DeletedGroups, group.Name)
-	assert.Contains(t, body.DeletedLanes, lane.Name)
+	assert.Contains(t, body.CleanedGroups, group.Name)
+	assert.Empty(t, body.DeletedGroups, "空组合法：清理不再删组")
+	assert.Empty(t, body.DeletedLanes, "空组合法：引用组不因此删车道")
 
-	_, err := model.GetLaneByName(lane.Name)
-	assert.Error(t, err)
+	kept, err := model.GetMemberGroupByName(group.Name)
+	require.NoError(t, err, "组保留为空组")
+	assert.Empty(t, kept.Members)
+
+	keptLane, err := model.GetLaneByName(lane.Name)
+	require.NoError(t, err, "车道保留组引用")
+	assert.Len(t, keptLane.Members, 1)
+	assert.Equal(t, group.Id, keptLane.Members[0].GroupId)
 }

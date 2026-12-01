@@ -93,9 +93,11 @@ type GroupMemberConfig struct {
 
 // MemberGroupConfig 成员组的可导出形态（ADR 0009，api-spec §5.6）。
 type MemberGroupConfig struct {
-	Name    string              `json:"name"`
-	Enabled bool                `json:"enabled"`
-	Members []GroupMemberConfig `json:"members"`
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	// Priority 组间展示顺序（组列表/选料器），不参与选路（api-spec §4.5）。
+	Priority int                 `json:"priority"`
+	Members  []GroupMemberConfig `json:"members"`
 }
 
 // ClientKeyConfig 客户端密钥的可导出形态（无明文、无哈希）。
@@ -149,7 +151,7 @@ func BuildConfigBundle() (*ConfigBundle, error) {
 	}
 	for i := range groups {
 		group := &groups[i]
-		entry := MemberGroupConfig{Name: group.Name, Enabled: !group.Disabled}
+		entry := MemberGroupConfig{Name: group.Name, Enabled: !group.Disabled, Priority: group.Priority}
 		for _, item := range group.Members {
 			channelName := ""
 			if channel, chErr := model.ChannelOrNil(item.ChannelId); chErr == nil && channel != nil {
@@ -650,11 +652,15 @@ func pruneMissingGroupsAndRefs(bundle *ConfigBundle, result *ImportResult) {
 			kept = append(kept, m)
 		}
 		if len(kept) == 0 {
-			result.Warnings = append(result.Warnings,
-				"member group "+group.Name+" has no valid members left; group not imported")
-			result.skip("member_groups", group.Name)
-			// 已剔除的组不能再作为车道组引用的解析目标。
-			delete(declaredGroups, strings.TrimSpace(group.Name))
+			if len(group.Members) > 0 {
+				result.Warnings = append(result.Warnings,
+					"member group "+group.Name+" has no valid members left; kept as an empty group")
+				for _, m := range group.Members {
+					result.skip("member_groups", group.Name+"#"+strings.TrimSpace(m.Channel))
+				}
+			}
+			group.Members = kept
+			keptGroups = append(keptGroups, *group)
 			continue
 		}
 		group.Members = kept
@@ -758,6 +764,7 @@ func validateBundle(c *gin.Context, bundle *ConfigBundle) error {
 		if buildErr != nil {
 			return buildErr
 		}
+		built.Priority = group.Priority
 		builtGroups[built.Name] = built
 	}
 	groupResolver := func(name string) (*model.MemberGroup, bool) {
@@ -1051,6 +1058,7 @@ func applyImport(c *gin.Context, bundle *ConfigBundle, result *ImportResult) err
 			if buildErr != nil {
 				return buildErr
 			}
+			built.Priority = group.Priority
 			groupPlans = append(groupPlans, groupPlan{
 				name: name, built: built, config: group, existing: existing, isCreate: isCreate,
 			})
@@ -1354,7 +1362,7 @@ func groupDigestOfGroup(group *model.MemberGroup) string {
 
 // groupDigestOfGroupWithDB 是 groupDigestOfGroup 的 db 参数版本；事务内必须传 tx。
 func groupDigestOfGroupWithDB(db *gorm.DB, group *model.MemberGroup) string {
-	config := MemberGroupConfig{Name: group.Name, Enabled: !group.Disabled, Members: []GroupMemberConfig{}}
+	config := MemberGroupConfig{Name: group.Name, Enabled: !group.Disabled, Priority: group.Priority, Members: []GroupMemberConfig{}}
 	for _, item := range group.Members {
 		channelName := ""
 		if channel, err := model.ChannelOrNilTx(db, item.ChannelId); err == nil && channel != nil {
@@ -1591,12 +1599,15 @@ func openAPIPaths() gin.H {
 			"post": secured("post", "清除该车道熔断与冷却", pathParam("name"))["post"],
 		},
 		"/member-groups": gin.H{
-			"get":  secured("get", "成员组列表（含 referenced_by）", nil)["get"],
-			"post": secured("post", "创建成员组", []gin.H{dryRunParam})["post"],
+			"get":  secured("get", "成员组列表（按组间 priority 降序；含 referenced_by）", nil)["get"],
+			"post": secured("post", "创建成员组（空组合法；空组作为占位配置）", []gin.H{dryRunParam})["post"],
+		},
+		"/member-groups/order": gin.H{
+			"put": secured("put", "整体重排成员组展示顺序（names 必须覆盖全部组名）", []gin.H{dryRunParam})["put"],
 		},
 		"/member-groups/{name}": gin.H{
 			"get": secured("get", "成员组详情（含组内成员与引用车道）", pathParam("name"))["get"],
-			"put": secured("put", "成员组全量 upsert（members 省略=保留；改动对引用车道立即生效）",
+			"put": secured("put", "成员组全量 upsert（members 省略=保留，显式 [] = 清空；空组合法）",
 				append(pathParam("name"), dryRunParam))["put"],
 			"delete": secured("delete", "删除组并级联清理全部车道上的引用（链空车道整条删除）",
 				pathParam("name"))["delete"],

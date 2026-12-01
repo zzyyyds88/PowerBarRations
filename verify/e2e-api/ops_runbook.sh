@@ -502,7 +502,12 @@ echo "=== 运维 22：成员组（CRUD / 两态链 / 两层开关 / 级联删除
 MG_CREATE=$(curl -s "${A[@]}" -X POST -d '{"name":"ops-grp","members":[{"channel":"ops-b","model":"ops-model","priority":20},{"channel":"ops-a","model":"ops-model","priority":10}]}' "$BASE/api/v1/member-groups")
 assert_json "建组写后回读（组名 + 组内按 priority 降序 + referenced_by 空）" "$MG_CREATE" "d['name']=='ops-grp' and [m['channel'] for m in d['members']]==['ops-b','ops-a'] and d['referenced_by']==[]"
 check "重名 → 409" "$(curl -s -o /dev/null -w '%{http_code}' "${A[@]}" -X POST -d '{"name":"ops-grp","members":[{"channel":"ops-a","model":"ops-model","priority":10}]}' "$BASE/api/v1/member-groups")" "409"
-check "空成员 → 422 group_has_no_members" "$(curl -s "${A[@]}" -X POST -d '{"name":"ops-grp-empty","members":[]}' "$BASE/api/v1/member-groups")" "group_has_no_members"
+check "空组合法 → 200（ADR 0009 2026-11-30 修订）" "$(curl -s -o /dev/null -w '%{http_code}' "${A[@]}" -X POST -d '{"name":"ops-grp-empty","members":[]}' "$BASE/api/v1/member-groups")" "200"
+assert_json "空组回读成员为空" "$(curl -s "${A[@]}" "$BASE/api/v1/member-groups/ops-grp-empty")" "d['members']==[]"
+MG_ORDER=$(curl -s "${A[@]}" -X PUT -d '{"names":["ops-grp-empty","ops-grp"]}' "$BASE/api/v1/member-groups/order")
+check "组间排序整体落库" "$MG_ORDER" '"changed":2'
+assert_json "组列表按 priority 降序" "$(curl -s "${A[@]}" "$BASE/api/v1/member-groups")" "[g['name'] for g in d['items']][:2]==['ops-grp-empty','ops-grp']"
+check "排序缺组 → 400" "$(curl -s -o /dev/null -w '%{http_code}' "${A[@]}" -X PUT -d '{"names":["ops-grp"]}' "$BASE/api/v1/member-groups/order")" "400"
 check "组内 (渠道, 模型) 重复 → 422 duplicate_member" "$(curl -s "${A[@]}" -X POST -d '{"name":"ops-grp-dup","members":[{"channel":"ops-a","model":"ops-model"},{"channel":"ops-a","model":"ops-model"}]}' "$BASE/api/v1/member-groups")" "duplicate_member"
 
 # 两条车道挂同一组：链 = [组引用, 散成员]。散成员 (ops-a, ops-model) 与组内成员

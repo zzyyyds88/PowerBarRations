@@ -90,7 +90,7 @@ func TestCleanupOrphanLaneMembersKeepsGroupRefs(t *testing.T) {
 	assert.Equal(t, group.Id, members[0].GroupId)
 }
 
-func TestCleanupOrphanMembersDeletesEmptyGroupAndLane(t *testing.T) {
+func TestCleanupOrphanMembersKeepsEmptiedGroupAndLane(t *testing.T) {
 	truncateTables(t)
 	channel := newReferenceTestChannel(t, "orphan-group-ch", "m-1")
 	group := &MemberGroup{Name: "orphan-group", Members: []MemberGroupItem{
@@ -106,13 +106,18 @@ func TestCleanupOrphanMembersDeletesEmptyGroupAndLane(t *testing.T) {
 
 	result, err := CleanupOrphanMembers()
 	require.NoError(t, err)
-	assert.Contains(t, result.DeletedGroups, "orphan-group")
-	assert.Contains(t, result.DeletedLanes, "orphan-group-lane")
+	assert.Contains(t, result.CleanedGroups, "orphan-group")
+	assert.Empty(t, result.DeletedGroups, "空组合法：清理不再删组")
+	assert.Empty(t, result.DeletedLanes, "空组合法：引用组不因此删车道")
 
-	_, err = GetLaneByName("orphan-group-lane")
-	assert.Error(t, err)
-	_, err = GetMemberGroupByName("orphan-group")
-	assert.ErrorIs(t, err, ErrMemberGroupNotFound)
+	lane, err := GetLaneByName("orphan-group-lane")
+	require.NoError(t, err, "车道保留组引用")
+	require.Len(t, lane.Members, 1)
+	assert.Equal(t, group.Id, lane.Members[0].GroupId)
+
+	kept, err := GetMemberGroupByName("orphan-group")
+	require.NoError(t, err, "组保留为空组")
+	assert.Empty(t, kept.Members)
 }
 
 func TestCleanupLanesForRemovedModelsOnlyRemovesMatchingMembers(t *testing.T) {

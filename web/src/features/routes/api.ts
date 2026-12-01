@@ -488,6 +488,8 @@ export interface PBRMemberGroup {
   name: string
   /** 组全局开关（false = 所有引用它的车道里该组成员立即不参与选路）。 */
   enabled: boolean
+  /** 组间展示顺序（数字大者靠前）；不参与选路。 */
+  priority?: number
   members: PBRMemberGroupItem[]
   /** 引用该组的车道名（只读，删除确认要展示）。 */
   referenced_by?: string[]
@@ -515,7 +517,7 @@ export async function getPBRMemberGroup(name: string): Promise<PBRMemberGroup> {
 export interface PBRMemberGroupInput {
   name: string
   enabled?: boolean
-  /** 省略 = 保留现有成员（PUT 语义）；空数组被后端拒绝（组不允许空）。 */
+  /** 省略 = 保留现有成员（PUT 语义）；空数组合法（空组是占位配置）。 */
   members?: PBRMemberGroupItem[]
 }
 
@@ -537,6 +539,15 @@ export async function updatePBRMemberGroup(
     input
   )
   return res.data
+}
+
+/** 整体重排成员组展示顺序（names 必须覆盖全部组名）。 */
+export async function reorderPBRMemberGroups(names: string[]): Promise<number> {
+  const res = await api.put<{ changed?: number }>(
+    '/api/v1/member-groups/order',
+    { names }
+  )
+  return res.data.changed ?? 0
 }
 
 /** 删除组并级联清理所有车道上的引用；链空车道整条删除。 */

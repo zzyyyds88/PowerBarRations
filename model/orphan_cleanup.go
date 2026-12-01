@@ -9,9 +9,9 @@ import (
 // OrphanCleanupResult 是一次悬空成员清理的结果。
 //
 // Lane 侧是历史散成员（lane_members.channel_id > 0）指向已删除渠道；Group 侧是
-// member_group_items 指向已删除渠道（ADR 0009）。组内成员被清空后组本身不再
-// 合法（组不允许空成员），因此会整组删除，并级联清理车道上的组引用；链因此为空
-// 的车道也整条删除（与 DeleteMemberGroupByName 的口径一致）。
+// member_group_items 指向已删除渠道（ADR 0009）。组内孤儿被清理后若组变空，**保留
+// 空组**（空组合法，ADR 0009 2026-11-30 修订）；引用它的车道保留组引用，不整条删除。
+// DeletedGroups 保留字段以维持响应形状，但此清理不再删除组。
 type OrphanCleanupResult struct {
 	CleanedLanes  []string `json:"cleaned_lanes"`
 	DeletedLanes  []string `json:"deleted_lanes"`
@@ -125,59 +125,14 @@ func cleanupOrphanMembersTx(tx *gorm.DB, result *OrphanCleanupResult) error {
 		if err := tx.First(&group, groupID).Error; err != nil {
 			continue
 		}
-		var remaining int64
-		if err := tx.Model(&MemberGroupItem{}).Where("group_id = ?", groupID).Count(&remaining).Error; err != nil {
-			return err
+		// 空组合法（ADR 0009 2026-11-30 修订）：组内孤儿清空后保留组本身，
+		// 引用车道保留组引用；不再级联删除组/车道。
+		result.CleanedGroups = append(result.CleanedGroups, group.Name)
+		refLanes, refErr := groupsReferencedByTx(tx, groupID)
+		if refErr != nil {
+			return refErr
 		}
-		if remaining > 0 {
-			result.CleanedGroups = append(result.CleanedGroups, group.Name)
-			refLanes, refErr := groupsReferencedByTx(tx, groupID)
-			if refErr != nil {
-				return refErr
-			}
-			result.CleanedLanes = append(result.CleanedLanes, refLanes...)
-			continue
-		}
-		// 组不允许空成员：整组删除，并级联清理车道引用与空车道。
-		var refs []LaneMember
-		if err := tx.Where("group_id = ?", groupID).Find(&refs).Error; err != nil {
-			return err
-		}
-		laneIDs := make([]int, 0, len(refs))
-		for _, ref := range refs {
-			laneIDs = append(laneIDs, ref.LaneId)
-		}
-		if err := tx.Where("group_id = ?", groupID).Delete(&LaneMember{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("group_id = ?", groupID).Delete(&MemberGroupItem{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Delete(&MemberGroup{}, groupID).Error; err != nil {
-			return err
-		}
-		result.DeletedGroups = append(result.DeletedGroups, group.Name)
-		for _, laneID := range laneIDs {
-			var lane Lane
-			if err := tx.First(&lane, laneID).Error; err != nil {
-				continue
-			}
-			var laneRemaining int64
-			if err := tx.Model(&LaneMember{}).Where("lane_id = ?", laneID).Count(&laneRemaining).Error; err != nil {
-				return err
-			}
-			if laneRemaining == 0 {
-				if err := tx.Where("lane_id = ?", laneID).Delete(&LaneMember{}).Error; err != nil {
-					return err
-				}
-				if err := tx.Delete(&Lane{}, laneID).Error; err != nil {
-					return err
-				}
-				result.DeletedLanes = append(result.DeletedLanes, lane.Name)
-			} else {
-				result.CleanedLanes = append(result.CleanedLanes, lane.Name)
-			}
-		}
+		result.CleanedLanes = append(result.CleanedLanes, refLanes...)
 	}
 	return nil
 }
