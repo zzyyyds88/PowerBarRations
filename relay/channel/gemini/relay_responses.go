@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -109,6 +110,11 @@ func GeminiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, r
 		if !handled {
 			return false
 		}
+		// 已交付/暂存的失败终态不改变语义：本次请求失败，必须交回非 nil，
+		// 否则控制器记 success 并清冷却/熔断（ADR 0013 第 8 条 / ADR 0016 D3）。
+		if streamErr == nil {
+			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
+		}
 		for _, result := range failureResults {
 			event, ok := result.Value.(relayconvert.ChatToResponsesStreamEvent)
 			if !ok {
@@ -153,16 +159,17 @@ func GeminiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, r
 			// （那会提交响应、关掉故障转移），原样交回车道换成员（routing-spec §4.4）。
 			return usage, streamAPIError
 		}
-		if failResponsesStream(streamAPIError) && streamErr == nil {
-			return usage, nil
+		if failResponsesStream(streamAPIError) {
+			return usage, streamErr
 		}
 		return usage, streamAPIError
 	}
 	if info.StreamStatus != nil && !info.StreamStatus.IsNormalEnd() {
 		if info.StreamStatus.EndReason != relaycommon.StreamEndReasonClientGone {
 			failResponsesStream(fmt.Errorf("gemini stream ended unexpectedly: %s", info.StreamStatus.Summary()))
+			return usage, streamErr
 		}
-		return usage, nil
+		return usage, types.NewErrorWithStatusCode(context.Canceled, types.ErrorCodeClientCanceled, 499, types.ErrOptionWithSkipRetry())
 	}
 	if streamErr != nil {
 		return nil, streamErr

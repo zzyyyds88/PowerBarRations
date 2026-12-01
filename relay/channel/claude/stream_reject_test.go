@@ -160,7 +160,10 @@ func TestClaudeResponsesStreamHandlerPassesThroughErrorEventAfterCommit(t *testi
 
 	usage, apiErr := ClaudeResponsesStreamHandler(c, resp, info)
 
-	require.Nil(t, apiErr, "提交后按 Responses 协议写失败终态事件并正常收尾")
+	// 协议失败终态已交付客户端，但本次请求在语义上失败：必须交回错误，
+	// 否则控制器会记 success 并清掉冷却/熔断（ADR 0013 第 8 条 / ADR 0016 D3）。
+	require.NotNil(t, apiErr, "已提交的失败也必须交回控制器")
+	assert.Equal(t, types.ErrorCodeBadResponse, apiErr.GetErrorCode())
 	assert.NotNil(t, usage)
 	assert.Contains(t, recorder.Body.String(), "response.failed", "客户端拿到协议内的失败终态")
 	assert.Equal(t, claudeErrorMessage, common.GetContextKeyString(c, constant.ContextKeyPBRStreamReject))
