@@ -60,18 +60,19 @@ function deferredResponse<T>() {
 type UserEventInstance = ReturnType<typeof userEvent.setup>
 
 /**
- * 车道引用冲突（api-spec §3）：基座面 PUT /api/channel/ 是
- * 409 + code=models_referenced_by_lanes + details.lanes；稳定面是
- * 409 + code=conflict + details.lanes。details 是权威来源。
+ * 车道/成员组引用冲突（api-spec §3）：基座面 PUT /api/channel/ 是
+ * 409 + code=models_referenced_by_lanes + details.lanes/groups；稳定面是
+ * 409 + code=conflict + details.lanes/groups。details 是权威来源。
  */
 function referencedModelsFailure(
   message: string,
   lanes: string[] = ['custom-model'],
-  code = 'models_referenced_by_lanes'
+  code = 'models_referenced_by_lanes',
+  groups: string[] = []
 ): AxiosError {
   const failure = new AxiosError(message)
   failure.response = {
-    data: { error: { code, message, details: { lanes } } },
+    data: { error: { code, message, details: { lanes, groups } } },
     status: 409,
     statusText: 'Conflict',
     headers: {},
@@ -1490,7 +1491,7 @@ test('removing a model still referenced by a lane confirms and retries with clea
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))
 
   const confirm = await screen.findByRole('alertdialog', {
-    name: 'Models still referenced by lanes',
+    name: 'Models still referenced by lanes or member groups',
   })
   expect(within(confirm).getByText('custom-model')).toBeVisible()
   await user.click(
@@ -1530,7 +1531,7 @@ test('a stable-surface 409 conflict with details.lanes also opens the cleanup co
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))
 
   const confirm = await screen.findByRole('alertdialog', {
-    name: 'Models still referenced by lanes',
+    name: 'Models still referenced by lanes or member groups',
   })
   expect(within(confirm).getByText('custom-model')).toBeVisible()
   await user.click(
@@ -1555,7 +1556,7 @@ test('cancelling the referenced-model cleanup keeps the draft and the save dialo
   )
   await user.click(screen.getByRole('button', { name: 'Update Channel' }))
   const confirm = await screen.findByRole('alertdialog', {
-    name: 'Models still referenced by lanes',
+    name: 'Models still referenced by lanes or member groups',
   })
   await user.click(within(confirm).getByRole('button', { name: 'Cancel' }))
   await waitFor(() =>
@@ -1564,6 +1565,53 @@ test('cancelling the referenced-model cleanup keeps the draft and the save dialo
   expect(put).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('dialog', { name: 'Edit Channel' })).toBeVisible()
   expect(modelsGroup().getByText('keep-model')).toBeVisible()
+})
+
+test('a member-group reference opens the same confirmation and is cleaned on retry', async () => {
+  // 2026-12-01：成员组不再硬拦。与渠道退役同口径——确认后摘除命中成员、
+  // 组模板保留（变空的组留空）。
+  editingChannel.models = 'custom-model,keep-model'
+  const put = vi
+    .spyOn(api, 'put')
+    .mockRejectedValueOnce(
+      referencedModelsFailure(
+        'refusing to remove models still referenced by member groups: stable',
+        [],
+        'conflict',
+        ['stable']
+      )
+    )
+    .mockResolvedValueOnce({
+      data: {
+        cleaned_lanes: [],
+        deleted_lanes: [],
+        groups_affected: ['stable'],
+        groups_emptied: ['stable'],
+      },
+    })
+  const user = userEvent.setup()
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+  await user.click(
+    modelsGroup().getByRole('button', { name: 'Remove custom-model' })
+  )
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+
+  const confirm = await screen.findByRole('alertdialog', {
+    name: 'Models still referenced by lanes or member groups',
+  })
+  expect(within(confirm).getByText('Member groups')).toBeVisible()
+  expect(within(confirm).getByText('stable')).toBeVisible()
+  await user.click(
+    within(confirm).getByRole('button', { name: 'Remove and save' })
+  )
+
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  expect(put.mock.calls[1]?.[1]).toMatchObject({
+    id: 42,
+    models: 'keep-model',
+    cleanup_models: true,
+  })
 })
 
 test('Clear All asks for confirmation and only clears the draft', async () => {

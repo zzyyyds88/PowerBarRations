@@ -82,6 +82,8 @@ type applyAllChannelUpstreamModelUpdatesResult struct {
 	RemainingRemoveModels []string `json:"remaining_remove_models"`
 	CleanedLanes          []string `json:"cleaned_lanes,omitempty"`
 	DeletedLanes          []string `json:"deleted_lanes,omitempty"`
+	GroupsAffected        []string `json:"groups_affected,omitempty"`
+	GroupsEmptied         []string `json:"groups_emptied,omitempty"`
 	ManualLanesCleared    []string `json:"manual_lanes_cleared,omitempty"`
 }
 
@@ -903,7 +905,7 @@ func ApplyChannelUpstreamModelUpdates(c *gin.Context) {
 		common.ApiError(c, tx.Error)
 		return
 	}
-	addedModels, removedModels, remainingModels, remainingRemoveModels, modelsChanged, err := applyChannelUpstreamModelUpdates(
+	addedModels, removedModels, remainingModels, remainingRemoveModels, modelsChanged, removedCleanup, err := applyChannelUpstreamModelUpdates(
 		tx,
 		channel,
 		req.AddModels,
@@ -922,17 +924,12 @@ func ApplyChannelUpstreamModelUpdates(c *gin.Context) {
 		return
 	}
 
-	// force 覆盖后：从车道移除本渠道命中的散成员。与渠道 models/settings 写入
-	// 放在同一事务里，任一失败整体回滚。
-	var cleanedLanes, deletedLanes, manualLanesCleared []string
-	if force && len(removedModels) > 0 {
-		cleaned, deleted, cleanupErr := model.CleanupLanesForRemovedModelsTx(tx, channel.Id, removedModels)
-		if cleanupErr != nil {
-			tx.Rollback()
-			common.ApiError(c, cleanupErr)
-			return
-		}
-		cleanedLanes, deletedLanes = cleaned, deleted
+	// 引用清理（散成员 + 成员组条目 + 空车道）已在 applyChannelUpstreamModelUpdates
+	// 的事务内按渠道退役同口径完成（force=1 才执行）；这里只取结果，不再二次清理。
+	var cleanedLanes, deletedLanes, groupsAffected, groupsEmptied, manualLanesCleared []string
+	if removedCleanup != nil {
+		cleanedLanes, deletedLanes = removedCleanup.LanesCleaned, removedCleanup.LanesDeleted
+		groupsAffected, groupsEmptied = removedCleanup.GroupsAffected, removedCleanup.GroupsEmptied
 	}
 	if err := tx.Commit().Error; err != nil {
 		common.ApiError(c, err)
@@ -957,6 +954,12 @@ func ApplyChannelUpstreamModelUpdates(c *gin.Context) {
 	if manualLanesCleared == nil {
 		manualLanesCleared = []string{}
 	}
+	if groupsAffected == nil {
+		groupsAffected = []string{}
+	}
+	if groupsEmptied == nil {
+		groupsEmptied = []string{}
+	}
 	recordManageAudit(c, "channel.upstream_apply", map[string]any{
 		"id":                   channel.Id,
 		"force":                force,
@@ -964,6 +967,8 @@ func ApplyChannelUpstreamModelUpdates(c *gin.Context) {
 		"removed_models":       removedModels,
 		"cleaned_lanes":        cleanedLanes,
 		"deleted_lanes":        deletedLanes,
+		"groups_affected":      groupsAffected,
+		"groups_emptied":       groupsEmptied,
 		"manual_lanes_cleared": manualLanesCleared,
 	})
 	c.JSON(http.StatusOK, gin.H{
@@ -980,6 +985,8 @@ func ApplyChannelUpstreamModelUpdates(c *gin.Context) {
 			"settings":                channel.OtherSettings,
 			"cleaned_lanes":           cleanedLanes,
 			"deleted_lanes":           deletedLanes,
+			"groups_affected":         groupsAffected,
+			"groups_emptied":          groupsEmptied,
 			"manual_lanes_cleared":    manualLanesCleared,
 		},
 	})
@@ -1042,8 +1049,10 @@ func applyChannelUpstreamModelUpdates(
 	remainingModels []string,
 	remainingRemoveModels []string,
 	modelsChanged bool,
+	removedCleanup *model.RemovedModelCleanup,
 	err error,
 ) {
+	removedCleanup = &model.RemovedModelCleanup{}
 	settings := channel.GetOtherSettings()
 	pendingAddModels := normalizeModelNames(settings.UpstreamModelUpdateLastDetectedModels)
 	pendingRemoveModels := normalizeModelNames(settings.UpstreamModelUpdateLastRemovedModels)
@@ -1060,15 +1069,22 @@ func applyChannelUpstreamModelUpdates(
 	if modelsChanged && len(removeModels) > 0 {
 		refs, refErr := model.RemovedModelReferences(channel.Id, removeModels)
 		if refErr != nil {
-			return nil, nil, nil, nil, false, refErr
+			return nil, nil, nil, nil, false, nil, refErr
 		}
-		// 成员组是跨车道复用单元，任何情况下都不静默改；散成员只有在显式
-		// force=1 时才允许随渠道模型一起清理（与 PUT /channels / sync-models 同口径）。
-		if len(refs.Groups) > 0 || (len(refs.Lanes) > 0 && !force) {
-			return nil, nil, nil, nil, false, &model.LaneReferenceError{
-				Blocked: map[string][]string{channel.Name: refs.Lanes},
-				Groups:  map[string][]string{channel.Name: refs.Groups},
+		// 与渠道退役同口径（2026-12-01 修订）：未确认（force=0）时任何引用都
+		// 先交调用方确认；force=1 表示已确认，这里执行同口径的引用清理。
+		if len(refs.Lanes) > 0 || len(refs.Groups) > 0 {
+			if !force {
+				return nil, nil, nil, nil, false, nil, &model.LaneReferenceError{
+					Blocked: map[string][]string{channel.Name: refs.Lanes},
+					Groups:  map[string][]string{channel.Name: refs.Groups},
+				}
 			}
+			cleanup, cleanupErr := model.CleanupReferencesForRemovedModelsTx(db, channel.Id, removeModels)
+			if cleanupErr != nil {
+				return nil, nil, nil, nil, false, nil, cleanupErr
+			}
+			removedCleanup = cleanup
 		}
 	}
 	if modelsChanged {
@@ -1086,10 +1102,10 @@ func applyChannelUpstreamModelUpdates(
 	settings.UpstreamModelUpdateLastCheckTime = common.GetTimestamp()
 
 	if err := updateChannelUpstreamModelSettingsTx(db, channel, settings, modelsChanged); err != nil {
-		return nil, nil, nil, nil, false, err
+		return nil, nil, nil, nil, false, nil, err
 	}
 
-	return addModels, removeModels, remainingModels, remainingRemoveModels, modelsChanged, nil
+	return addModels, removeModels, remainingModels, remainingRemoveModels, modelsChanged, removedCleanup, nil
 }
 
 func collectPendingApplyUpstreamModelChanges(settings dto.ChannelOtherSettings) (pendingAddModels []string, pendingRemoveModels []string) {
@@ -1149,7 +1165,7 @@ func ApplyAllChannelUpstreamModelUpdates(c *gin.Context) {
 				failed = append(failed, channel.Id)
 				continue
 			}
-			addedModels, removedModels, remainingModels, remainingRemoveModels, modelsChanged, applyErr := applyChannelUpstreamModelUpdates(
+			addedModels, removedModels, remainingModels, remainingRemoveModels, modelsChanged, removedCleanup, applyErr := applyChannelUpstreamModelUpdates(
 				tx,
 				channel,
 				pendingAddModels,
@@ -1162,15 +1178,11 @@ func ApplyAllChannelUpstreamModelUpdates(c *gin.Context) {
 				failed = append(failed, channel.Id)
 				continue
 			}
-			var cleanedLanes, deletedLanes []string
-			if force && len(removedModels) > 0 {
-				cleaned, deleted, cleanupErr := model.CleanupLanesForRemovedModelsTx(tx, channel.Id, removedModels)
-				if cleanupErr != nil {
-					tx.Rollback()
-					failed = append(failed, channel.Id)
-					continue
-				}
-				cleanedLanes, deletedLanes = cleaned, deleted
+			// 清理与渠道写同事务（force=1 时在 helper 内执行）；这里只取结果。
+			var cleanedLanes, deletedLanes, groupsAffected, groupsEmptied []string
+			if removedCleanup != nil {
+				cleanedLanes, deletedLanes = removedCleanup.LanesCleaned, removedCleanup.LanesDeleted
+				groupsAffected, groupsEmptied = removedCleanup.GroupsAffected, removedCleanup.GroupsEmptied
 			}
 			if commitErr := tx.Commit().Error; commitErr != nil {
 				failed = append(failed, channel.Id)
@@ -1194,6 +1206,8 @@ func ApplyAllChannelUpstreamModelUpdates(c *gin.Context) {
 				RemainingRemoveModels: remainingRemoveModels,
 				CleanedLanes:          cleanedLanes,
 				DeletedLanes:          deletedLanes,
+				GroupsAffected:        groupsAffected,
+				GroupsEmptied:         groupsEmptied,
 				ManualLanesCleared:    manualCleared,
 			})
 		}

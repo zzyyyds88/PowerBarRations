@@ -2886,9 +2886,6 @@
     "View details about the actor associated with this log entry.": "Просмотр сведений о субъекте, связанном с этой записью журнала.",
     "Removed this channel from {{cleaned}} lane(s); deleted {{deleted}} empty lane(s). Those models are no longer callable.": "Канал удалён из {{cleaned}} полос; удалено пустых полос: {{deleted}}. Эти модели станут недоступны.",
     "Draft cleared. Save the channel to apply the change.": "Черновик очищен. Изменения вступят в силу после сохранения.",
-    "Models still referenced by lanes": "Модели всё ещё используются полосами",
-    "These models are still referenced by the following lanes:": "Следующие полосы всё ещё ссылаются на эти модели:",
-    "If you continue, this channel will be removed from those lanes and empty lanes will be deleted. Those models become uncallable until a new lane member is configured.": "При продолжении канал будет удалён из этих полос, а пустые полосы — удалены. Эти модели станут недоступны, пока не настроен новый участник полосы.",
     "Remove and save": "Удалить и сохранить",
     "Clear all models?": "Очистить все модели?",
     "This only clears the draft model list. The channel is not updated until you save.": "Очищается только черновик списка моделей. Канал не изменится до сохранения.",
@@ -2934,7 +2931,6 @@
     "Clean up orphan members": "Очистить потерянные участники",
     "Clean up orphan members?": "Очистить потерянные участники?",
     "Clean up": "Очистить",
-    "This model is still used by member groups: {{groups}}. Edit those groups first.": "Эта модель всё ещё используется группами участников: {{groups}}. Сначала отредактируйте эти группы.",
     "{{count}} lane(s) have members whose channel no longer exists.": "В {{count}} полосах есть участники, чей канал больше не существует.",
     "Members whose channel no longer exists are removed from their lanes; lanes left without members are deleted. Those models stop being callable.": "Участники, чей канал больше не существует, удаляются из полос; полосы без участников удаляются. Эти модели станут недоступны.",
     "Members whose channel no longer exists are removed from lanes and member groups; lanes or groups left without members are deleted. Those models stop being callable.": "Участники, чей канал больше не существует, удаляются из маршрутов и групп участников; маршруты или группы без участников удаляются. Эти модели станут недоступны.",
@@ -3145,7 +3141,6 @@
     "The selected active member is no longer in the chain. Pick another one.": "The selected active member is no longer in the chain. Pick another one.",
     "Manual lanes now need an active member: {{lanes}}.": "Manual lanes now need an active member: {{lanes}}.",
     "These models are still used by member groups. Edit those groups first:": "These models are still used by member groups. Edit those groups first:",
-    "These models are still used by member groups: {{groups}}. Edit those groups first.": "These models are still used by member groups: {{groups}}. Edit those groups first.",
     "Remove from these lanes and delete": "Remove from these lanes and delete",
     "Lane saved and re-enabled": "Lane saved and re-enabled",
     "This lane is currently disabled. Saving will re-enable it and traffic will resume.": "This lane is currently disabled. Saving will re-enable it and traffic will resume.",
@@ -3563,6 +3558,12 @@
     "Compact logs": "Сжать журналы",
     "This will remove context details and clear attempts/error summaries for log entries created before {{date}}. Summary rows are retained.": "Будут удалены детали контекста и очищены попытки/сводки ошибок для журналов, созданных до {{date}}. Сводные строки сохраняются.",
     "This will remove context details and clear attempts/error summaries for log entries before the selected timestamp. Summary rows are retained.": "Будут удалены детали контекста и очищены попытки/сводки ошибок для журналов до выбранной отметки времени. Сводные строки сохраняются.",
-    "{{count}} log entries processed.": "Обработано записей журнала: {{count}}."
+    "{{count}} log entries processed.": "Обработано записей журнала: {{count}}.",
+    "Models still referenced by lanes or member groups": "Модели всё ещё используются каналами-маршрутами или группами участников",
+    "These models are still referenced by the following lanes and member groups:": "Эти модели всё ещё используются следующими маршрутами и группами участников:",
+    "If you continue, this channel will be removed from those lanes and member groups. Groups stay reusable (emptied ones are kept empty); empty lanes will be deleted. Those models become uncallable until a new member is configured.": "Если продолжить, этот канал будет удалён из этих маршрутов и групп участников. Группы остаются переиспользуемыми (опустевшие группы сохраняются пустыми); опустевшие маршруты будут удалены. Эти модели станут недоступны, пока не настроен новый участник.",
+    "Emptied: {{groups}}.": "Опустели: {{groups}}.",
+    "Lane or member-group references changed while saving. Refresh and try again.": "Ссылки маршрутов или групп участников изменились во время сохранения. Обновите страницу и повторите.",
+    "Removed matching entries from member groups: {{groups}}. Groups stay reusable; emptied ones are kept empty.": "Совпадающие записи удалены из групп участников: {{groups}}. Группы остаются переиспользуемыми; опустевшие группы сохраняются пустыми. {{emptied}}"
   }
 }

@@ -95,23 +95,17 @@ func SyncChannelModels(c *gin.Context) {
 			"retry with ?force=1 to confirm the wipe")
 		return
 	}
-	if len(referencedGroups) > 0 {
+	// 与渠道退役同口径：引用清单先交调用方确认，?force=1 表示已确认清理。
+	if !force && (len(referenced) > 0 || len(referencedGroups) > 0) {
 		apierr.WriteDetails(c, http.StatusConflict, apierr.CodeConflict,
-			"refusing to remove models still referenced by member groups: "+strings.Join(referencedGroups, ", "),
-			"edit the member groups to remove the members first",
-			gin.H{"lanes": referenced, "groups": referencedGroups})
-		return
-	}
-	if len(referenced) > 0 && !force {
-		apierr.WriteDetails(c, http.StatusConflict, apierr.CodeConflict,
-			"refusing to remove models still referenced by lanes: "+strings.Join(referenced, ", "),
-			"update the lanes first, or retry with ?force=1 to also remove this channel's members from those lanes",
+			"refusing to remove models still referenced by lanes or member groups",
+			"retry with ?force=1 to also remove those members from lanes and member groups",
 			gin.H{"lanes": referenced, "groups": referencedGroups})
 		return
 	}
 
 	encoded := strings.Join(remote, ",")
-	var cleanedLanes, deletedLanes, manualLanesCleared []string
+	var cleanedLanes, deletedLanes, manualLanesCleared, groupsAffected, groupsEmptied []string
 	err = model.DB.Transaction(func(tx *gorm.DB) error {
 		refsNow, refErr := model.RemovedModelReferencesTx(tx, channel.Id, removed)
 		if refErr != nil {
@@ -127,9 +121,18 @@ func SyncChannelModels(c *gin.Context) {
 				newLanes = append(newLanes, lane)
 			}
 		}
-		if len(refsNow.Groups) > 0 ||
-			(len(refsNow.Lanes) > 0 && !force) ||
-			len(newLanes) > 0 {
+		approvedGroups := make(map[string]bool, len(referencedGroups))
+		for _, group := range referencedGroups {
+			approvedGroups[group] = true
+		}
+		newGroups := make([]string, 0)
+		for _, group := range refsNow.Groups {
+			if !approvedGroups[group] {
+				newGroups = append(newGroups, group)
+			}
+		}
+		if len(newLanes) > 0 || len(newGroups) > 0 ||
+			(!force && (len(refsNow.Lanes) > 0 || len(refsNow.Groups) > 0)) {
 			return &apiError{
 				status:  http.StatusConflict,
 				code:    apierr.CodeConflict,
@@ -148,12 +151,13 @@ func SyncChannelModels(c *gin.Context) {
 		}
 		// force 覆盖后的成员清理与渠道 models 写入同事务：不能出现“渠道已不再
 		// 声明、车道仍引用”或“成员已删、空车道还在”的半状态。
-		if len(referenced) > 0 {
-			cleaned, deleted, err := model.CleanupLanesForRemovedModelsTx(tx, channel.Id, removed)
+		{
+			cleanup, err := model.CleanupReferencesForRemovedModelsTx(tx, channel.Id, removed)
 			if err != nil {
 				return err
 			}
-			cleanedLanes, deletedLanes = cleaned, deleted
+			cleanedLanes, deletedLanes = cleanup.LanesCleaned, cleanup.LanesDeleted
+			groupsAffected, groupsEmptied = cleanup.GroupsAffected, cleanup.GroupsEmptied
 		}
 		return nil
 	})
@@ -185,14 +189,22 @@ func SyncChannelModels(c *gin.Context) {
 	if manualLanesCleared == nil {
 		manualLanesCleared = []string{}
 	}
+	if groupsAffected == nil {
+		groupsAffected = []string{}
+	}
+	if groupsEmptied == nil {
+		groupsEmptied = []string{}
+	}
 	writeAudit(c, "sync-models", "channel", channel.Name, gin.H{
 		"add": added, "remove": removed,
 		"cleaned_lanes": cleanedLanes, "deleted_lanes": deletedLanes,
 		"manual_lanes_cleared": manualLanesCleared, "groups": referencedGroups,
+		"groups_affected": groupsAffected, "groups_emptied": groupsEmptied,
 	})
 	c.JSON(http.StatusOK, gin.H{"channel": channel.Name, "models": response["models"], "added": added, "removed": removed,
 		"cleaned_lanes": cleanedLanes, "deleted_lanes": deletedLanes,
-		"manual_lanes_cleared": manualLanesCleared, "groups": referencedGroups})
+		"manual_lanes_cleared": manualLanesCleared, "groups": referencedGroups,
+		"groups_affected": groupsAffected, "groups_emptied": groupsEmptied})
 }
 
 // isForce 解析 ?force=1/true/yes 覆盖开关。

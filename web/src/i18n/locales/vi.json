@@ -2886,9 +2886,6 @@
     "View details about the actor associated with this log entry.": "Xem thông tin chi tiết về chủ thể liên quan đến mục nhật ký này.",
     "Removed this channel from {{cleaned}} lane(s); deleted {{deleted}} empty lane(s). Those models are no longer callable.": "Đã xóa kênh này khỏi {{cleaned}} làn và xóa {{deleted}} làn trống. Các mô hình này sẽ không còn gọi được.",
     "Draft cleared. Save the channel to apply the change.": "Đã xóa bản nháp. Thay đổi chỉ có hiệu lực sau khi lưu.",
-    "Models still referenced by lanes": "Một số mô hình vẫn được làn tham chiếu",
-    "These models are still referenced by the following lanes:": "Các làn sau vẫn tham chiếu các mô hình này:",
-    "If you continue, this channel will be removed from those lanes and empty lanes will be deleted. Those models become uncallable until a new lane member is configured.": "Nếu tiếp tục, kênh này sẽ bị xóa khỏi các làn đó và các làn trống sẽ bị xóa. Các mô hình này sẽ không gọi được cho đến khi cấu hình thành viên làn mới.",
     "Remove and save": "Xóa và lưu",
     "Clear all models?": "Xóa tất cả mô hình?",
     "This only clears the draft model list. The channel is not updated until you save.": "Chỉ xóa danh sách mô hình trong bản nháp. Kênh không được cập nhật cho đến khi bạn lưu.",
@@ -2934,7 +2931,6 @@
     "Clean up orphan members": "Dọn thành viên mồ côi",
     "Clean up orphan members?": "Dọn thành viên mồ côi?",
     "Clean up": "Dọn",
-    "This model is still used by member groups: {{groups}}. Edit those groups first.": "Mô hình này vẫn được dùng bởi các nhóm thành viên: {{groups}}. Hãy sửa các nhóm đó trước.",
     "{{count}} lane(s) have members whose channel no longer exists.": "Có {{count}} làn chứa thành viên trỏ tới kênh không còn tồn tại.",
     "Members whose channel no longer exists are removed from their lanes; lanes left without members are deleted. Those models stop being callable.": "Thành viên trỏ tới kênh không còn tồn tại sẽ bị xoá khỏi làn; làn không còn thành viên sẽ bị xoá. Các model đó sẽ không thể gọi được.",
     "Members whose channel no longer exists are removed from lanes and member groups; lanes or groups left without members are deleted. Those models stop being callable.": "Các thành viên có kênh không còn tồn tại sẽ bị xóa khỏi làn và nhóm thành viên; làn hoặc nhóm không còn thành viên sẽ bị xóa. Các mô hình đó sẽ không còn gọi được.",
@@ -3145,7 +3141,6 @@
     "The selected active member is no longer in the chain. Pick another one.": "The selected active member is no longer in the chain. Pick another one.",
     "Manual lanes now need an active member: {{lanes}}.": "Manual lanes now need an active member: {{lanes}}.",
     "These models are still used by member groups. Edit those groups first:": "These models are still used by member groups. Edit those groups first:",
-    "These models are still used by member groups: {{groups}}. Edit those groups first.": "These models are still used by member groups: {{groups}}. Edit those groups first.",
     "Remove from these lanes and delete": "Remove from these lanes and delete",
     "Lane saved and re-enabled": "Lane saved and re-enabled",
     "This lane is currently disabled. Saving will re-enable it and traffic will resume.": "This lane is currently disabled. Saving will re-enable it and traffic will resume.",
@@ -3563,6 +3558,12 @@
     "Compact logs": "Nén nhật ký",
     "This will remove context details and clear attempts/error summaries for log entries created before {{date}}. Summary rows are retained.": "Thao tác này sẽ xóa chi tiết ngữ cảnh và xóa các lần thử/tóm tắt lỗi của nhật ký được tạo trước {{date}}. Các dòng tổng hợp vẫn được giữ lại.",
     "This will remove context details and clear attempts/error summaries for log entries before the selected timestamp. Summary rows are retained.": "Thao tác này sẽ xóa chi tiết ngữ cảnh và xóa các lần thử/tóm tắt lỗi của nhật ký trước mốc thời gian đã chọn. Các dòng tổng hợp vẫn được giữ lại.",
-    "{{count}} log entries processed.": "Đã xử lý {{count}} mục nhật ký."
+    "{{count}} log entries processed.": "Đã xử lý {{count}} mục nhật ký.",
+    "Models still referenced by lanes or member groups": "Một số mô hình vẫn được các làn hoặc nhóm thành viên tham chiếu",
+    "These models are still referenced by the following lanes and member groups:": "Các làn và nhóm thành viên sau vẫn tham chiếu các mô hình này:",
+    "If you continue, this channel will be removed from those lanes and member groups. Groups stay reusable (emptied ones are kept empty); empty lanes will be deleted. Those models become uncallable until a new member is configured.": "Nếu tiếp tục, kênh này sẽ bị gỡ khỏi các làn và nhóm thành viên đó. Nhóm vẫn tái sử dụng được (nhóm bị gỡ sạch được giữ nguyên trạng thái trống); làn trống sẽ bị xóa. Các mô hình này sẽ không thể gọi cho đến khi cấu hình thành viên mới.",
+    "Emptied: {{groups}}.": "Đã trống: {{groups}}.",
+    "Lane or member-group references changed while saving. Refresh and try again.": "Tham chiếu làn hoặc nhóm thành viên đã thay đổi trong lúc lưu. Hãy làm mới rồi thử lại.",
+    "Removed matching entries from member groups: {{groups}}. Groups stay reusable; emptied ones are kept empty.": "Đã gỡ các mục khớp khỏi nhóm thành viên: {{groups}}. Nhóm vẫn tái sử dụng được; nhóm bị gỡ sạch được giữ nguyên trống. {{emptied}}"
   }
 }

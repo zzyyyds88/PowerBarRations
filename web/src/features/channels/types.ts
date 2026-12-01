@@ -247,7 +247,7 @@ export interface ChannelReferenceInfo {
   blocked?: Record<string, string[]>
 }
 
-/** `PUT /api/channel/` 收窄模型命中车道时回 409 conflict + details.blocked（稳定面）或 code=models_referenced_by_lanes（基座面）。 */
+/** `PUT /api/channel/` 收窄模型命中车道/成员组时回 409 conflict + details（稳定面）或 code=models_referenced_by_lanes（基座面）；确认后以 cleanup_models:true 重试。 */
 export interface ChannelUpdateResponse {
   /** 成功时为写后回读的渠道对象；失败时不会到达这里（axios 拒绝）。 */
   id?: number
@@ -255,6 +255,10 @@ export interface ChannelUpdateResponse {
   deleted_lanes?: string[]
   /** 因点名成员被移除而清空 active_member 的 manual 车道。 */
   manual_lanes_cleared?: string[]
+  /** 被摘除命中条目的成员组（组本身保留，与退役同口径）。 */
+  groups_affected?: string[]
+  /** 摘除后变空的成员组。 */
+  groups_emptied?: string[]
   [key: string]: unknown
 }
 

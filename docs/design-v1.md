@@ -429,6 +429,12 @@ type LaneRelayConfig struct {
   的车道、受组影响的车道、历史改写条数）；②控制台二次确认（输入渠道全名解锁，GitHub 式）；
   ③每步结果进审计与响应（`lanes_cleaned` / `lanes_deleted` / `groups_affected` / `groups_emptied` /
   `manual_lanes_cleared`）。
+- **收窄模型共用同一解除引用口径（2026-12-01）**：`PUT /channels/{name}`、`sync-models`、
+  `upstream-updates/apply` 在收窄 `models` 时，命中的车道/成员组引用先以 409 + `details` 完整清单
+  交调用方确认；确认后（`force=1` / `cleanup_models:true`）在**同一事务**内执行与退役完全相同的
+  解除引用步骤（`CleanupReferencesForRemovedModelsTx`），范围只圈定被移除的模型而非整个渠道：
+  摘除本渠道的命中散成员与成员组条目、保留组模板（变空组留空待复用）、零有效成员的车道整条删除。
+  不得为"渠道模型收窄"另造一套更弱或更严的清理语义。
 - **历史标记**：退役把该渠道的历史请求记录与统计改写为 `原名（已退役 YYYY-MM-DD HH:MM）`——
   `pbr_request_logs` 按 `member_channel_id` 精确圈定（改名/重建同名渠道都不受影响），
   `pbr_stats_hourly` 的 `channel` / `channel_model` 维度按组键改写。这样历史账保留、且**同名新渠道

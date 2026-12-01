@@ -1101,7 +1101,7 @@ func UpdateChannel(c *gin.Context) {
 	// 收窄模型清单时的引用守卫（与契约 PUT /api/v1/channels/{name}、sync-models 同口径）：
 	// 被移除的模型仍被车道或成员组使用时阻断；cleanup_models=true 只允许清理散成员，
 	// 组必须由用户编辑，不能借渠道写操作静默改组。
-	var removedModels, referencedLanes, cleanedLanes, deletedLanes, manualLanesCleared []string
+	var removedModels, referencedLanes, referencedGroups, cleanedLanes, deletedLanes, manualLanesCleared, groupsAffected, groupsEmptied []string
 	forceCleanup := false
 	_, modelsProvided := requestData["models"]
 	if modelsProvided {
@@ -1111,28 +1111,20 @@ func UpdateChannel(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": refErr.Error()})
 			return
 		}
-		if len(refs.Groups) > 0 {
+		referencedLanes = refs.Lanes
+		referencedGroups = refs.Groups
+		// cleanup_models=true 表示用户已确认按退役同口径清理引用（散成员 + 成员组条目），
+		// 未确认时仍返回引用清单让控制台弹确认框（api-spec §5.3.1）。
+		cleanupModels, _ := requestData["cleanup_models"].(bool)
+		forceCleanup = cleanupModels
+		if !cleanupModels && (len(refs.Lanes) > 0 || len(refs.Groups) > 0) {
 			c.JSON(http.StatusOK, gin.H{
 				"success": false,
-				"code":    "models_referenced_by_groups",
-				"message": "以下模型仍被成员组引用：" + strings.Join(refs.Groups, ", "),
+				"code":    "models_referenced",
+				"message": "以下模型仍被车道或成员组引用：" + strings.Join(append(refs.Lanes, refs.Groups...), ", "),
 				"data":    gin.H{"lanes": refs.Lanes, "groups": refs.Groups},
 			})
 			return
-		}
-		referencedLanes = refs.Lanes
-		if len(refs.Lanes) > 0 {
-			cleanupModels, _ := requestData["cleanup_models"].(bool)
-			forceCleanup = cleanupModels
-			if !cleanupModels {
-				c.JSON(http.StatusOK, gin.H{
-					"success": false,
-					"code":    "models_referenced_by_lanes",
-					"message": "以下模型仍被车道引用：" + strings.Join(refs.Lanes, ", "),
-					"data":    gin.H{"lanes": refs.Lanes, "groups": refs.Groups},
-				})
-				return
-			}
 		}
 	}
 
@@ -1238,7 +1230,7 @@ func UpdateChannel(c *gin.Context) {
 			// 覆盖模式：直接使用新密钥（默认行为，不需要特殊处理）
 		}
 	}
-	cleaned, deleted, err := channel.UpdateWithLaneCleanup(removedModels, referencedLanes, forceCleanup)
+	cleanupResult, err := channel.UpdateWithReferenceCleanup(removedModels, referencedLanes, referencedGroups, forceCleanup)
 	if err != nil {
 		var refsChanged *model.LaneReferencesChangedError
 		if errors.As(err, &refsChanged) {
@@ -1267,9 +1259,12 @@ func UpdateChannel(c *gin.Context) {
 	}
 	model.InitChannelCache()
 
-	// cleanup_models 与渠道写入已在 UpdateWithLaneCleanup 的同一事务内完成；
+	// cleanup_models 与渠道写入已在 UpdateWithReferenceCleanup 的同一事务内完成；
 	// 这里只做提交后的运行态清理与 manual 点名修复。
-	cleanedLanes, deletedLanes = cleaned, deleted
+	if cleanupResult != nil {
+		cleanedLanes, deletedLanes = cleanupResult.LanesCleaned, cleanupResult.LanesDeleted
+		groupsAffected, groupsEmptied = cleanupResult.GroupsAffected, cleanupResult.GroupsEmptied
+	}
 	for _, laneName := range deletedLanes {
 		route.Default.Remove(laneName)
 	}
@@ -1321,6 +1316,8 @@ func UpdateChannel(c *gin.Context) {
 		"cleaned_lanes":        cleanedLanes,
 		"deleted_lanes":        deletedLanes,
 		"manual_lanes_cleared": manualLanesCleared,
+		"groups_affected":      groupsAffected,
+		"groups_emptied":       groupsEmptied,
 	})
 	return
 }
