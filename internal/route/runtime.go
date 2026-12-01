@@ -78,6 +78,11 @@ const (
 	rateLimitPaceSeconds = 3
 	// rateLimitMaxPaceSeconds 减速时长上限；Retry-After 超过它时不等待，直接透传 429。
 	rateLimitMaxPaceSeconds = 60
+
+	// requestRoutingBudgetMs 请求级选路阶段总预算（routing-spec §8）：只约束
+	// 首个内容帧提交前的成员切换/重试，到期返回 504 request_timeout。
+	// 不是车道第七键——它和减速上限一样属于错误/收尾语义。
+	requestRoutingBudgetMs = 240 * 1000
 )
 
 // jitterSeconds 给冷却叠加 0–20% 的上偏抖动，用 key+now 做确定性散列。
@@ -380,6 +385,10 @@ type Runtime struct {
 	AffinityArmed bool
 
 	Cooldowns map[MemberKey]int64
+	// CooldownReasons 当前冷却的触发分类（routing-spec §6）：panic 只能覆写瞬态
+	// 原因（soft_transient/timeout/bad_response），reject/config/hard 原因不得覆写。
+	// 与 Cooldowns 同生命周期：写入/延长时记录，成功、探活清理、prune、迁移时同步。
+	CooldownReasons map[MemberKey]ErrorKind
 	// PacedUntil 限流减速截止（Unix ms，routing-spec §4.1.1）：429 的"发太快"信号。
 	// 与 Cooldowns 分开：减速不改变成员可选性，只影响本轮是否立即发送。
 	PacedUntil map[MemberKey]int64
@@ -404,10 +413,11 @@ type Runtime struct {
 
 func newRuntime() *Runtime {
 	return &Runtime{
-		Cooldowns:  map[MemberKey]int64{},
-		PacedUntil: map[MemberKey]int64{},
-		Circuits:   map[MemberKey]*Circuit{},
-		Events:     []Event{},
+		Cooldowns:       map[MemberKey]int64{},
+		CooldownReasons: map[MemberKey]ErrorKind{},
+		PacedUntil:      map[MemberKey]int64{},
+		Circuits:        map[MemberKey]*Circuit{},
+		Events:          []Event{},
 	}
 }
 
@@ -710,8 +720,23 @@ func weightOf(kind ErrorKind) float64 {
 		return weightSoft
 	case KindSoftRateLimit:
 		return weightLimit
+	case KindConfigInvalid:
+		// 配置不匹配不是成员故障：不累计熔断分（routing-spec §4.1.4）。
+		return 0
 	default:
 		return weightOther
+	}
+}
+
+// panicMayOverrideCooldown panic 是否允许压着该冷却原因选人（routing-spec §4.5）：
+// 只有瞬态故障（5xx/超时/坏响应）算"刚打了个喷嚏"；请求被拒、配置错误、
+// 凭据/余额失效都是确定性结论，panic 不得覆写。
+func panicMayOverrideCooldown(reason ErrorKind) bool {
+	switch reason {
+	case "", KindSoftTransient, KindTimeout, KindBadResponse:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -879,6 +904,7 @@ func (r *Runtime) recordFailure(key MemberKey, kind ErrorKind, memberCooldownSec
 		// 冷却单调：并发请求里后到的短冷却不得覆盖先前的长冷却（routing-spec §6）。
 		if current := r.Cooldowns[key]; until > current {
 			r.Cooldowns[key] = until
+			r.CooldownReasons[key] = kind
 			r.appendEvent(EventCooldown, key, "cooldown_until="+strconv.FormatInt(until, 10))
 		}
 	}
@@ -989,10 +1015,53 @@ func (r *Runtime) recordReject(key MemberKey, kind ErrorKind, applyCooldown bool
 			// 冷却单调：并发请求里后到的短冷却不得覆盖先前的长冷却。
 			if current := r.Cooldowns[key]; until > current {
 				r.Cooldowns[key] = until
+				r.CooldownReasons[key] = KindUpstreamReject
 				r.appendEvent(EventCooldown, key,
 					"cooldown_until="+strconv.FormatInt(until, 10)+" reason=consecutive_rejects")
 			}
 		}
+	}
+}
+
+// recordConfigInvalid 记一次"成员映射的模型不在上游套餐/清单里"（routing-spec §4.1.4）。
+// 它不是请求级拒绝，也不是成员故障：写 reject_cooldown_seconds 的冷却（原因
+// config_invalid），清零连续拒绝计数；不计熔断分、不计滚动窗口、不打开熔断。
+// panic 不得覆写该冷却（§4.5），因此它不会在同一请求里被立刻重打。
+func (r *Runtime) recordConfigInvalid(key MemberKey, applyCooldown bool, settings CircuitSettings) {
+	if r.HasCurrent && r.CurrentMember == key {
+		if r.AffinityUntil != 0 {
+			r.appendEvent("affinity_end", key, "ended_by_config_invalid")
+		}
+		r.AffinityUntil = 0
+		r.AffinityArmed = true
+	}
+	circuit := r.Circuits[key]
+	if circuit == nil {
+		circuit = &Circuit{State: CircuitClosed}
+		r.Circuits[key] = circuit
+	}
+	circuit.LastErrorKind = KindConfigInvalid
+	circuit.LastErrorAt = nowMs()
+	circuit.RejectStreak = 0
+	if !applyCooldown {
+		return
+	}
+	cooldownSeconds := settings.RejectCooldownSeconds
+	if cooldownSeconds <= 0 {
+		cooldownSeconds = rejectCooldownSeconds
+	}
+	now := nowMs()
+	secs := jitterSeconds(cooldownSeconds, key, now)
+	if secs > maxMemberCooldownSeconds {
+		secs = maxMemberCooldownSeconds
+	}
+	until := now + int64(secs)*1000
+	// 冷却单调：并发请求里后到的短冷却不得覆盖先前的长冷却（routing-spec §6）。
+	if current := r.Cooldowns[key]; until > current {
+		r.Cooldowns[key] = until
+		r.CooldownReasons[key] = KindConfigInvalid
+		r.appendEvent(EventCooldown, key,
+			"cooldown_until="+strconv.FormatInt(until, 10)+" reason=config_invalid")
 	}
 }
 
@@ -1071,6 +1140,7 @@ func (r *Runtime) recordSuccess(key MemberKey, affinitySeconds int, settings Cir
 	}
 	_, hadCooldown := r.Cooldowns[key]
 	delete(r.Cooldowns, key)
+	delete(r.CooldownReasons, key)
 	if hadCooldown {
 		// 冷却与熔断可能由同一次失败同时开始（先写冷却，再开断）。冷却由第一次
 		// 成功收口，熔断由 circuit_closed 收口；两者各自配对（routing-spec §7）。
@@ -1175,6 +1245,7 @@ func (r *Runtime) Reset() ResetResult {
 		result.Affinity = 1
 	}
 	r.Cooldowns = map[MemberKey]int64{}
+	r.CooldownReasons = map[MemberKey]ErrorKind{}
 	r.PacedUntil = map[MemberKey]int64{}
 	r.Circuits = map[MemberKey]*Circuit{}
 	r.probe = nil
@@ -1356,6 +1427,7 @@ func (r *Runtime) clearMemberPenalty(matches func(MemberKey) bool, generations .
 		_, hadCooldown := r.Cooldowns[key]
 		_, hadPace := r.PacedUntil[key]
 		delete(r.Cooldowns, key)
+		delete(r.CooldownReasons, key)
 		delete(r.PacedUntil, key)
 		circuit := r.Circuits[key]
 		if circuit != nil {
@@ -1468,6 +1540,7 @@ func (r *Runtime) pruneStaleLocked(valid map[MemberKey]bool) {
 	for key := range r.Cooldowns {
 		if !valid[key] {
 			delete(r.Cooldowns, key)
+			delete(r.CooldownReasons, key)
 		}
 	}
 	for key := range r.PacedUntil {
@@ -1516,6 +1589,9 @@ func (r *Runtime) migrateStaleMemberKeysLocked(valid map[MemberKey]bool) {
 	for key := range r.Cooldowns {
 		addStale(key)
 	}
+	for key := range r.CooldownReasons {
+		addStale(key)
+	}
 	for key := range r.PacedUntil {
 		addStale(key)
 	}
@@ -1534,6 +1610,9 @@ func (r *Runtime) migrateStaleMemberKeysLocked(valid map[MemberKey]bool) {
 			}
 			if until, ok := r.Cooldowns[staleKey]; ok && r.Cooldowns[target] == 0 {
 				r.Cooldowns[target] = until
+				if reason, ok := r.CooldownReasons[staleKey]; ok {
+					r.CooldownReasons[target] = reason
+				}
 			}
 			if until, ok := r.PacedUntil[staleKey]; ok && r.PacedUntil[target] == 0 {
 				r.PacedUntil[target] = until
@@ -1547,6 +1626,7 @@ func (r *Runtime) migrateStaleMemberKeysLocked(valid map[MemberKey]bool) {
 			// 迁移成功后删除旧键：否则更高版本的下一次迁移会把旧键里的状态
 			// 再次复制回来，已清理的惩罚态被“复活”（幽灵冷却）。
 			delete(r.Cooldowns, staleKey)
+			delete(r.CooldownReasons, staleKey)
 			delete(r.PacedUntil, staleKey)
 			delete(r.Circuits, staleKey)
 		}
@@ -1568,6 +1648,7 @@ type MemberHealth struct {
 	// RollingSamples 滚动窗口样本数：区分"冷启动无样本"与"最近全失败"（api-spec §6.5）。
 	RollingSamples   int                       `json:"rolling_samples"`
 	CooldownUntil    *string                   `json:"cooldown_until"`
+	CooldownReason   *ErrorKind                `json:"cooldown_reason"`
 	PacedUntil       *string                   `json:"paced_until"`
 	CircuitOpenUntil *string                   `json:"circuit_open_until"`
 	LastErrorKind    ErrorKind                 `json:"last_error_kind,omitempty"`
@@ -1732,7 +1813,12 @@ func (r *Runtime) Health(resolved *model.ResolvedRoute, settings CircuitSettings
 				!r.circuitBlocksManual(key) && !probeBlocks
 		} else {
 			avail := r.availabilityOf(key, settings)
-			item.CooldownUntil = msToRFC3339(r.cooldownUntil(key))
+			if until := r.cooldownUntil(key); until != 0 {
+				item.CooldownUntil = msToRFC3339(until)
+				if reason, ok := r.CooldownReasons[key]; ok {
+					item.CooldownReason = &reason
+				}
+			}
 			// 精确口径（routing-spec §7）：未人工停用 + 渠道启用 + 无配置错误 +
 			// 冷却/熔断不拦 + 探测槽未被他处占用（减速不影响可选性）。
 			item.Available = !member.Disabled &&

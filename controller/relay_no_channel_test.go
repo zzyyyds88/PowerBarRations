@@ -22,12 +22,18 @@ func TestNoChannelErrorDoesNotMarkLaneUnavailableOnReject(t *testing.T) {
 		Source: model.RouteSourceExplicit,
 		Members: []model.RouteMember{{
 			ChannelId: 1, Channel: "channel-a", Model: "model-a", UpstreamModel: "model-a",
+			ChannelEnabled: true,
 		}},
 	}
-	state := &pbrroute.State{Route: resolved, Runtime: pbrroute.Default.For(lane)}
+	state := pbrroute.NewState(resolved)
 	t.Cleanup(func() { pbrroute.Default.Remove(lane) })
 
+	_, _, ok := state.Next(nil)
+	require.True(t, ok)
 	reject := types.NewOpenAIError(errors.New("content filtered"), types.ErrorCode(""), 400)
+	_, _, ok = state.Next(reject)
+	require.False(t, ok)
+
 	info := &relaycommon.RelayInfo{LastError: reject}
 	got := noChannelError(info, state)
 	require.Same(t, reject, got)
@@ -38,6 +44,62 @@ func TestNoChannelErrorDoesNotMarkLaneUnavailableOnReject(t *testing.T) {
 		assert.NotEqual(t, pbrroute.EventLaneUnavailable, ev.Type,
 			"reject 耗尽不得伪造 lane_unavailable")
 	}
+}
+
+// 拒绝之前有 timeout：不能声称"每条腿都拒绝了这份请求"，必须 503。
+func TestNoChannelErrorFallsBackTo503AfterTimeoutThenReject(t *testing.T) {
+	lane := "lane-no-channel-timeout-reject"
+	resolved := &model.ResolvedRoute{
+		Model:  lane,
+		Source: model.RouteSourceExplicit,
+		Members: []model.RouteMember{
+			{ChannelId: 1, Channel: "channel-a", Model: "model-a", UpstreamModel: "model-a", ChannelEnabled: true},
+			{ChannelId: 2, Channel: "channel-b", Model: "model-a", UpstreamModel: "model-a", ChannelEnabled: true},
+		},
+	}
+	state := pbrroute.NewState(resolved)
+	t.Cleanup(func() { pbrroute.Default.Remove(lane) })
+
+	_, _, ok := state.Next(nil)
+	require.True(t, ok)
+	timeout := types.NewError(errors.New("stream timed out"), types.ErrorCodeChannelResponseTimeExceeded,
+		types.ErrOptionWithStatusCode(504))
+	_, _, ok = state.Next(timeout)
+	require.True(t, ok)
+	reject := types.NewOpenAIError(errors.New("content filtered"), types.ErrorCode(""), 400)
+	_, _, ok = state.Next(reject)
+	require.False(t, ok)
+
+	got := noChannelError(&relaycommon.RelayInfo{LastError: reject, OriginModelName: lane}, state)
+	require.NotNil(t, got)
+	assert.True(t, pbrroute.IsNoAvailable(got), "有 timeout 时不得把最后一次 400 当成请求结论")
+}
+
+// config_invalid 不是"这份请求被拒绝"：全部成员都配置不匹配时必须 503，
+// 不能把成员级 400 透传给客户端（routing-spec §4.1.4/§4.2）。
+func TestNoChannelErrorConfigInvalidFallsBackTo503(t *testing.T) {
+	lane := "lane-no-channel-config-invalid"
+	resolved := &model.ResolvedRoute{
+		Model:  lane,
+		Source: model.RouteSourceExplicit,
+		Members: []model.RouteMember{{
+			ChannelId: 1, Channel: "channel-a", Model: "model-a", UpstreamModel: "model-a",
+			ChannelEnabled: true,
+		}},
+	}
+	state := pbrroute.NewState(resolved)
+	t.Cleanup(func() { pbrroute.Default.Remove(lane) })
+
+	_, _, ok := state.Next(nil)
+	require.True(t, ok)
+	configErr := types.NewOpenAIError(errors.New("Model hy4-flash-free isn't included in OpenCode Go"),
+		types.ErrorCode(""), 400)
+	_, _, ok = state.Next(configErr)
+	require.False(t, ok)
+
+	got := noChannelError(&relaycommon.RelayInfo{LastError: configErr, OriginModelName: lane}, state)
+	require.NotNil(t, got)
+	assert.True(t, pbrroute.IsNoAvailable(got), "配置不匹配不得成为请求级 400")
 }
 
 // 真正没有可用成员时仍按 §4.2 合成 503 并登记 lane_unavailable。

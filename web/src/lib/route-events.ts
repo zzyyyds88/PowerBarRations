@@ -41,6 +41,8 @@ export interface LaneMemberHealth {
   rolling_success_rate?: number
   /** 冷却截止（RFC3339；null=不在冷却）。 */
   cooldown_until: string | null
+  /** 当前冷却原因（routing-spec §6；null=无冷却）。panic 只覆写瞬态原因。 */
+  cooldown_reason?: string | null
   /** 限流减速截止（RFC3339；null=未减速）。与冷却分开：减速不影响 available。 */
   paced_until?: string | null
   /** 出站准入运行态（routing-spec §3.2）。 */
