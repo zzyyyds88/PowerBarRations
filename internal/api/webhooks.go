@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -62,6 +63,14 @@ func PutWebhooks(c *gin.Context) {
 		return
 	}
 	if err := webhook.ValidateTargets(body.Targets); err != nil {
+		// URL 未通过出站地址校验 → 稳定码 invalid_webhook_url（M4 T4.2）；
+		// 其余（重名/空名/非法事件类型）仍是 validation_failed。
+		var urlErr *webhook.URLValidationError
+		if errors.As(err, &urlErr) {
+			apierr.Write(c, http.StatusBadRequest, apierr.CodeInvalidWebhookURL, err.Error(),
+				"use an http(s) URL; private/loopback targets require PBRAllowPrivateUpstream=true")
+			return
+		}
 		apierr.Validation(c, err.Error())
 		return
 	}

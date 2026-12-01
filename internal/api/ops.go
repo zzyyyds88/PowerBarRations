@@ -16,6 +16,7 @@ import (
 	"github.com/zzyyyds88/PowerBarRations/constant"
 	"github.com/zzyyyds88/PowerBarRations/controller"
 	"github.com/zzyyyds88/PowerBarRations/internal/apierr"
+	"github.com/zzyyyds88/PowerBarRations/internal/netguard"
 	"github.com/zzyyyds88/PowerBarRations/model"
 
 	"github.com/gin-gonic/gin"
@@ -539,6 +540,10 @@ func CopyChannelByBodyName(c *gin.Context) {
 }
 
 // FetchModelsByName POST /api/channels/batch/fetch-models
+//
+// 两种寻址：{channel:name}（用已存渠道的 base_url，写入时已校验）或
+// {base_url,key,type}（临时目标）。后者是**未落库的出站目标**，必须在这里做
+// SSRF 校验，否则该端点会被当作"只读的内网探测器"（M4 T4.2）。
 func FetchModelsByName(c *gin.Context) {
 	payload, _, ok := readJSONBody(c)
 	if !ok {
@@ -552,6 +557,17 @@ func FetchModelsByName(c *gin.Context) {
 		payload["channel_id"] = channel.Id
 		delete(payload, "channel")
 		writeJSONBody(c, payload)
+	} else if rawBase, exists := payload["base_url"]; exists {
+		base, _ := rawBase.(string)
+		base = strings.TrimSpace(base)
+		if base != "" {
+			if guardErr := netguard.ValidateUpstreamURL(base, netguard.AllowPrivateUpstream()); guardErr != nil {
+				apierr.Write(c, http.StatusBadRequest, apierr.CodeInvalidBaseURL,
+					"base_url: "+guardErr.Error(),
+					"use an http(s) URL; private/loopback targets require PBRAllowPrivateUpstream=true")
+				return
+			}
+		}
 	}
 	controller.FetchModels(c)
 }
@@ -1011,8 +1027,26 @@ func UpdateSystemOptionsByName(c *gin.Context) {
 }
 
 // GetSystemTaskByID GET /api/system-tasks/{id}（基座读的是 task_id）。
+//
+// 不存在时返回 404 task_not_found（api-spec §3）：基座 controller.GetSystemTask 写的是
+// 裸 {success:false,message}，经信封改写会退化成 500 internal_error，调用方无法
+// 区分"任务不存在"与"服务故障"。这里先查一次，把两种情况明确分开（M4 T4.5）。
 func GetSystemTaskByID(c *gin.Context) {
-	c.Params = append(c.Params, gin.Param{Key: "task_id", Value: c.Param("id")})
+	taskID := strings.TrimSpace(c.Param("id"))
+	if taskID == "" {
+		apierr.Validation(c, "task id is required")
+		return
+	}
+	task, err := model.GetSystemTaskByTaskID(taskID)
+	if err != nil {
+		apierr.Write(c, http.StatusInternalServerError, apierr.CodeInternalError, err.Error(), "")
+		return
+	}
+	if task == nil {
+		apierr.NotFoundTask(c, taskID)
+		return
+	}
+	c.Params = append(c.Params, gin.Param{Key: "task_id", Value: taskID})
 	controller.GetSystemTask(c)
 }
 

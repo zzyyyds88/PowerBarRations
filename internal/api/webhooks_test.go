@@ -11,6 +11,7 @@ import (
 
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/internal/apierr"
+	"github.com/zzyyyds88/PowerBarRations/internal/netguard"
 	"github.com/zzyyyds88/PowerBarRations/internal/webhook"
 	"github.com/zzyyyds88/PowerBarRations/model"
 
@@ -20,10 +21,16 @@ import (
 )
 
 // setupWebhookTestDB 提供 options 表与投递日志表的测试库（prune 用例还需明细日志表）。
+//
+// 测试用 httptest 服务端监听 127.0.0.1，属 SSRF 默认拒绝范围（M4 T4.2）；
+// 这里显式打开 allow_private_upstream，等价于运维为"本机 webhook 接收端"放行。
+// 默认拒绝行为由 TestWebhookTargetsRejectsPrivateURLByDefault 单独覆盖。
 func setupWebhookTestDB(t *testing.T) {
 	t.Helper()
 	setupImportTestDB(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.WebhookDelivery{}, &model.PBRRequestLog{}, &model.PBRRequestContext{}))
+	require.NoError(t, model.UpdateOption(netguard.OptionAllowPrivateUpstream, "true"))
+	t.Cleanup(func() { require.NoError(t, model.UpdateOption(netguard.OptionAllowPrivateUpstream, "false")) })
 }
 
 func webhookRequest(t *testing.T, method, path, body string) (*gin.Context, *httptest.ResponseRecorder) {
@@ -150,20 +157,26 @@ func TestWebhookTargetsPutGetRoundTrip(t *testing.T) {
 	assert.Equal(t, "****", shortBody.Targets[0].Secret, "不足 8 字符必须全掩码")
 }
 
-// 配置校验：重复 name / 非 http(s) url / 非法 events / 缺 targets 字段都必须 400。
+// 配置校验：重复 name / 非法 events / 缺 targets 字段 → validation_failed；
+// 非 http(s) / 无 scheme / 内网目标 → invalid_webhook_url（M4 T4.2 的稳定码）。
 func TestWebhookTargetsPutValidation(t *testing.T) {
 	setupWebhookTestDB(t)
+	// 本用例要断言"内网目标被拒"，因此先关掉本机放行（setupWebhookTestDB 默认打开）。
+	require.NoError(t, model.UpdateOption(netguard.OptionAllowPrivateUpstream, "false"))
 
 	cases := []struct {
 		name string
 		body string
+		code string
 	}{
-		{"重复 name", `{"targets":[{"name":"a","url":"http://a.example/x"},{"name":"a","url":"http://b.example/x"}]}`},
-		{"空 name", `{"targets":[{"name":"","url":"http://a.example/x"}]}`},
-		{"非 http(s) url", `{"targets":[{"name":"a","url":"ftp://a.example/x"}]}`},
-		{"无 scheme", `{"targets":[{"name":"a","url":"a.example/x"}]}`},
-		{"非法 events", `{"targets":[{"name":"a","url":"http://a.example/x","events":["bogus"]}]}`},
-		{"缺 targets", `{}`},
+		{"重复 name", `{"targets":[{"name":"a","url":"http://a.example/x"},{"name":"a","url":"http://b.example/x"}]}`, apierr.CodeValidationFailed},
+		{"空 name", `{"targets":[{"name":"","url":"http://a.example/x"}]}`, apierr.CodeValidationFailed},
+		{"非 http(s) url", `{"targets":[{"name":"a","url":"ftp://a.example/x"}]}`, apierr.CodeInvalidWebhookURL},
+		{"无 scheme", `{"targets":[{"name":"a","url":"a.example/x"}]}`, apierr.CodeInvalidWebhookURL},
+		{"内网目标", `{"targets":[{"name":"a","url":"http://127.0.0.1:9/x"}]}`, apierr.CodeInvalidWebhookURL},
+		{"链路本地", `{"targets":[{"name":"a","url":"http://169.254.169.254/latest/meta-data"}]}`, apierr.CodeInvalidWebhookURL},
+		{"非法 events", `{"targets":[{"name":"a","url":"http://a.example/x","events":["bogus"]}]}`, apierr.CodeValidationFailed},
+		{"缺 targets", `{}`, apierr.CodeValidationFailed},
 	}
 	for _, tc := range cases {
 		c, rec := webhookRequest(t, http.MethodPut, "/api/webhooks", tc.body)
@@ -175,7 +188,7 @@ func TestWebhookTargetsPutValidation(t *testing.T) {
 			} `json:"error"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &errBody))
-		assert.Equal(t, apierr.CodeValidationFailed, errBody.Error.Code, tc.name)
+		assert.Equal(t, tc.code, errBody.Error.Code, tc.name)
 	}
 
 	// 显式空数组 = 清空全部目标（合法）。

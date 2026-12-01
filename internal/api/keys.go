@@ -183,6 +183,11 @@ func CreateKey(c *gin.Context) {
 		apierr.Validation(c, "name is required")
 		return
 	}
+	// 名称是密钥的寻址键（/keys/{name}），不得等于静态段（export/rotate，M4 T4.3）。
+	if IsReservedResourceName(resourceKeys, name) {
+		writeAPIError(c, reservedNameError(resourceKeys, name))
+		return
+	}
 	if _, err := model.GetClientKeyByName(name); err == nil {
 		apierr.Conflict(c, apierr.CodeConflict, "key '"+name+"' already exists", "POST /api/v1/keys/"+name+"/rotate")
 		return

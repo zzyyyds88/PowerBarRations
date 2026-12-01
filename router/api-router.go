@@ -45,10 +45,19 @@ func SetApiRouter(router *gin.Engine) {
 			api.RegisterDryRun(def.method, def.path, api.DryRunReject, def.hint)
 		}
 
+		// 公开只读面（api-spec §2.3）：/api/status 是登录页/首页/导航的启动数据，
+		// 必须免鉴权；响应经 PublicStatusSuccess 裁剪为公开白名单，不再摊平整个
+		// 选项 map（数据库/内部地址/管理侧模块清单等不进入公开面）。
+		apiresp.Register(http.MethodGet, "/api/status",
+			apiresp.Policy{Success: api.PublicStatusSuccess})
 		apiRouter.GET("/status", controller.GetStatus)
 		// 控制台内部接口统一收进 /api/console/*，把 /api/* 让给 PBR 管理面（api-spec §2）。
 		apiRouter.GET("/console/models", middleware.PBRAuth(), controller.DashboardListModels)
-		apiRouter.GET("/status/test", middleware.PBRAuth(), controller.TestStatus)
+		// 稳定契约：DB 不可用 → 503 stats_unavailable（不再从基座信封退化成 500）。
+		apiRouter.GET("/status/test", middleware.PBRAuth(), api.TestStatus)
+		// 公开只读文档面（api-spec §2.3）：关于页 / 用户协议 / 隐私政策 / 首页内容。
+		// 刻意保持免鉴权：登录页与未登录首页需要渲染它们；内容由管理员在系统选项
+		// 中配置，属"站点文案"而非配置台账。
 		apiRouter.GET("/user-agreement", controller.GetUserAgreement)
 		apiRouter.GET("/privacy-policy", controller.GetPrivacyPolicy)
 		apiRouter.GET("/about", controller.GetAbout)

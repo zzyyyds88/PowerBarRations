@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -191,8 +192,26 @@ func TestRedisFailurePolicies(t *testing.T) {
 	)
 	ipResponse := performRateLimitRequest(router, "/ip", "192.0.2.60:12345")
 	assert.Equal(t, http.StatusInternalServerError, ipResponse.Code)
-	assert.Empty(t, ipResponse.Body.String())
+	// M4：中间件提前拒绝必须带 {error:{code,type,message}}，不再写空响应体。
+	assertRateLimitErrorBody(t, ipResponse.Body.Bytes(), "internal_error")
 	userResponse := performRateLimitRequest(router, "/user", "192.0.2.61:12345")
 	assert.Equal(t, http.StatusInternalServerError, userResponse.Code)
-	assert.Empty(t, userResponse.Body.String())
+	assertRateLimitErrorBody(t, userResponse.Body.Bytes(), "internal_error")
+}
+
+// assertRateLimitErrorBody 断言中间件提前拒绝的响应体是统一错误包络
+// （code 稳定、type 恒为 pbr_error、message 非空）。
+func assertRateLimitErrorBody(t *testing.T, raw []byte, wantCode string) {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &body), "响应体必须是 JSON 错误包络：%s", string(raw))
+	assert.Equal(t, wantCode, body.Error.Code)
+	assert.Equal(t, "pbr_error", body.Error.Type)
+	assert.NotEmpty(t, body.Error.Message)
 }

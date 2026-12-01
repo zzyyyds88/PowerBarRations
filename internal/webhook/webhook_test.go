@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zzyyyds88/PowerBarRations/common"
+	"github.com/zzyyyds88/PowerBarRations/internal/netguard"
 	"github.com/zzyyyds88/PowerBarRations/internal/route"
 	"github.com/zzyyyds88/PowerBarRations/model"
 
@@ -89,8 +90,34 @@ func TestMaskSecret(t *testing.T) {
 	assert.Equal(t, "****alue", MaskSecret("super-long-secret-value"))
 }
 
+// allowPrivateTargets 在测试期间放行内网出站目标。
+//
+// 投递测试只能用 httptest 的 loopback 服务器；管理面默认拒绝内网目标
+// （internal/netguard，ADR 0016），因此夹具显式打开 PBRAllowPrivateUpstream，
+// 与真实部署里"推给宿主机通知中心"的运维配置一致。
+func allowPrivateTargets(t *testing.T) {
+	t.Helper()
+	common.OptionMapRWMutex.Lock()
+	if common.OptionMap == nil {
+		common.OptionMap = map[string]string{}
+	}
+	previous, had := common.OptionMap[netguard.OptionAllowPrivateUpstream]
+	common.OptionMap[netguard.OptionAllowPrivateUpstream] = "true"
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		defer common.OptionMapRWMutex.Unlock()
+		if had {
+			common.OptionMap[netguard.OptionAllowPrivateUpstream] = previous
+		} else {
+			delete(common.OptionMap, netguard.OptionAllowPrivateUpstream)
+		}
+	})
+}
+
 // 配置校验：name 非空唯一、url 必须是 http(s)、events 取值在白名单内。
 func TestValidateTargets(t *testing.T) {
+	allowPrivateTargets(t)
 	valid := []Target{
 		{Name: "notify", URL: "http://127.0.0.1:8645/webhooks/xxx", Secret: "s", Enabled: true, Events: []string{}},
 		{Name: "ops", URL: "https://ops.example/hooks", Events: []string{"circuit_open", "cooldown"}},
@@ -130,9 +157,14 @@ func TestNotifyHysteresis(t *testing.T) {
 	assert.False(t, allowNotify(stormKey("notify", closed), "notify", closed, now.Add(33*time.Minute)),
 		"重复恢复在窗口内合并")
 
+	// design-v1 §16.10 / api-spec §5.8 的配对语义：cooldown ↔ member_recovered
+	// 必须成对进入 webhook，否则消费方永远等不到 ✅。
 	cooldown := route.Event{Type: "cooldown", Lane: "model-1", Member: "2:m"}
-	assert.False(t, allowNotify(stormKey("notify", cooldown), "notify", cooldown, now),
-		"cooldown 是排障过程信号，不得进入 webhook")
+	assert.True(t, allowNotify(stormKey("notify", cooldown), "notify", cooldown, now),
+		"cooldown 是配对通知的起始事件，必须进入 webhook")
+	recovered := route.Event{Type: "member_recovered", Lane: "model-1", Member: "2:m"}
+	assert.True(t, allowNotify(stormKey("notify", recovered), "notify", recovered, now),
+		"member_recovered 是 cooldown 的配对结束事件，必须进入 webhook")
 
 	other := route.Event{Type: "circuit_open", Lane: "model-1", Member: "2:m"}
 	assert.True(t, allowNotify(stormKey("notify", other), "notify", other, now), "不同 member 独立判定")
@@ -187,6 +219,9 @@ func TestDeliverRetriesThenSucceeds(t *testing.T) {
 	ts, err := strconv.ParseInt(timestamps[0], 10, 64)
 	require.NoError(t, err)
 	assert.Equal(t, SignPayload("secret-abcdef", ts, []byte(bodies[0])), signatures[0], "签名必须与手册公式一致")
+	var payload webhookPayload
+	require.NoError(t, json.Unmarshal([]byte(bodies[0]), &payload))
+	assert.NotEmpty(t, payload.EventId, "请求体必须带稳定的 event_id 供接收方去重")
 
 	entries, err := model.ListWebhookDeliveries(10, 0)
 	require.NoError(t, err)
@@ -231,6 +266,37 @@ func TestDeliverDeadLetterAfterRetriesExhausted(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, "failed", entries[0].Status, "重试耗尽必须记死信")
 	assert.Equal(t, maxAttempts, entries[0].Attempt)
+}
+
+// 4xx 是确定性拒绝：只打一次，不进入 5s/30s/120s 重试。
+func TestDeliverDoesNotRetryClientErrors(t *testing.T) {
+	restoreConfig(t)
+	setupDeliveryDB(t)
+
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+
+	previousDelays := retryDelays
+	retryDelays = []time.Duration{time.Minute, time.Minute, time.Minute} // 若误重试会明显拖慢/超时
+	t.Cleanup(func() { retryDelays = previousDelays })
+
+	target := Target{Name: "reject", URL: server.URL, Secret: "secret", Enabled: true}
+	ev := route.Event{Ts: 1789600000000, Type: route.EventCircuitOpen, Lane: "model-1", Member: "1:m"}
+
+	result := deliver(target, ev, summaryText(ev))
+	assert.Equal(t, "failed", result.Status)
+	assert.Equal(t, http.StatusBadRequest, result.HTTPStatus)
+	assert.Equal(t, 1, result.Attempts, "4xx 不得重试")
+	assert.Equal(t, 1, requests, "4xx 只允许一次投递")
+
+	entries, err := model.ListWebhookDeliveries(10, 0)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, 1, entries[0].Attempt)
 }
 
 // dispatch：enabled + 白名单匹配 + 防风暴合并共同决定投递。
@@ -282,25 +348,24 @@ func TestDispatchFiltersAndMerges(t *testing.T) {
 	assert.Equal(t, 3, requests)
 }
 
-// 订阅入口：未知事件与排障过程信号不入队；已登记告警事件进入队列；
-// 缓冲满时丢弃并计数。
+// 订阅入口：未知事件与排障过程信号不入队；配对事件（cooldown/member_recovered）
+// 与告警事件进入队列；缓冲满时丢弃并计数。
 func TestEnqueueEventFiltersAndDropsWhenFull(t *testing.T) {
 	previousQueue := eventQueue
 	eventQueue = make(chan route.Event, 2)
 	t.Cleanup(func() { eventQueue = previousQueue })
 	droppedEvents.Store(0)
 
-	enqueueEvent(route.Event{Type: "affinity_start"}) // 非白名单
-	enqueueEvent(route.Event{Type: route.EventSkip})  // 排障信号，不推送
+	enqueueEvent(route.Event{Type: route.EventSkip}) // 排障信号，不推送
 	select {
 	case ev := <-eventQueue:
 		t.Fatalf("排障信号不得入队，实际收到 %s", ev.Type)
 	default:
 	}
 
-	enqueueEvent(route.Event{Type: route.EventCircuitOpen})
-	enqueueEvent(route.Event{Type: route.EventCircuitClosed})
-	enqueueEvent(route.Event{Type: route.EventCooldown})    // 排障信号，直接拒绝
+	// cooldown / member_recovered 是对外配对通知（design-v1 §16.10），必须入队。
+	enqueueEvent(route.Event{Type: route.EventCooldown})
+	enqueueEvent(route.Event{Type: route.EventMemberRecovered})
 	enqueueEvent(route.Event{Type: route.EventCircuitOpen}) // 队列已满 → 丢弃并计数
 
 	assert.EqualValues(t, 1, droppedEvents.Load(), "缓冲满必须丢弃并计数")
@@ -421,6 +486,7 @@ func TestDispatchIsolatesSlowTarget(t *testing.T) {
 // （member 为空，退化为 [PBR] {title}：{detail}）。
 func TestResetEventWhitelisted(t *testing.T) {
 	restoreConfig(t)
+	allowPrivateTargets(t)
 	setupDeliveryDB(t)
 
 	var body []byte

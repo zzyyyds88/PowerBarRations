@@ -71,6 +71,27 @@
    管理请求，基座默认的 360/120 次窗口（继承自 new-api 的多租户公网假设）会把正常浏览打成 429。
    限流只作用于**客户端密钥与模型面**（`rate_limit_rpm`/`max_concurrency`，见 token-spec §3.4）与登录失败退避。
    公网部署如确需，可显式打开上述环境变量。
+9. **公开只读面（有意免鉴权，非遗漏）**：以下端点在 `PBRAuth` 之外注册，服务于登录页、未登录首页与站点文案：
+
+   | 端点 | 为什么必须公开 | 暴露边界 |
+   |---|---|---|
+   | `GET /api/health`、`GET /api/version`、`GET /api/setup/status` | 存活/版本探测、首启引导 | `/version` **不回显数据库路径**，只有 `version`/`build_time`/`uptime_seconds`/`api` |
+   | `GET /api/auth/session` | 控制台启动判定"是否已登录" | 只回 `{authenticated, stale}` |
+   | `GET /api/status` | 登录页品牌、首页导航、favicon 预取 | **字段白名单**：`version`/`system_name`/`logo`/`footer_html`/`docs_link`/`HeaderNavModules`/`chats`/货币与额度展示字段/`user_agreement_enabled`/`privacy_policy_enabled`。`server_address`、`SidebarModulesAdmin`、`start_time`、`setup`、`price`、`self_use_mode_enabled`、`enable_batch_update`、`default_collapse_sidebar` **不公开**（改由 `GET /api/system/options/all` 鉴权后提供） |
+   | `GET /api/about`、`GET /api/user-agreement`、`GET /api/privacy-policy`、`GET /api/home_page_content` | 登录页与未登录首页需渲染站点文案 | 只回管理员配置的文案内容，不含配置台账 |
+   | `GET /api/openapi.json`、`GET /doc`、`GET /doc/ui`、`GET /llms.txt` | 自描述与 AI 手册 | 只暴露端点形状 |
+
+   **不要给这些端点加 `PBRAuth`**：登录页在拿到会话之前就要读取它们，加鉴权会直接把登录页打挂（空白页 + 401）。新增字段进入 `/api/status` 前必须判断是否属部署内部信息——是则放进鉴权后的端点。`openapi.json` 用 `security: []` 显式标注这些公开端点，避免文档把它们误标成需要管理密钥。
+10. **出站地址校验（SSRF 防线）**：渠道 `base_url`/`proxy`、webhook `targets[].url`、`POST /api/channels/batch/fetch-models` 的临时 `base_url` 在写入/调用前统一校验：
+    - scheme 仅 `http`/`https`；host 非空；
+    - 默认拒绝 loopback（`localhost`、`127.0.0.0/8`、`::1`）、链路本地（`169.254.0.0/16`、`fe80::/10`）、RFC1918（`10/8`、`172.16/12`、`192.168/16`）、IPv6 ULA（`fc00::/7`）与未指定地址（`0.0.0.0`/`::`）；
+    - 系统选项 `allow_private_upstream=true`（`PUT /api/system/options`，键 `allow_private_upstream`）时放行内网目标——家庭内网自建上游、本机代理等运维场景；
+    - 失败返回稳定 `error.code`：`invalid_base_url` / `invalid_proxy_url` / `invalid_webhook_url`（400），并带 `hint` 说明放行方式。**不解析 DNS**（写配置是管理员低频动作；DNS 重绑定不在本层威胁模型内）。
+11. **保留名（按名寻址资源的名称约束）**：渠道、客户端密钥、成员组按名寻址，名称**不得等于同一前缀下的静态路由段**（如 `channels` 的 `status`/`export`/`disabled`/`by-tag`/`batch`，`keys` 的 `export`/`rotate`，`member-groups` 的 `order`）。冲突返回 400 `reserved_name`。
+    - 黑名单**由已注册路由表派生**（`router.SetPBRRouter` 末尾调用 `api.SetReservedSegmentsFromRoutes`），不是手写清单；守卫测试 `TestReservedSegmentsDerivedFromRegisteredRoutes` 对齐派生结果与真实注册集合。
+    - 背景：静态段优先于 `:name`，渠道名恰为 `disabled` 时 `DELETE /api/channels/disabled` 会命中批量删除而不是删除该渠道。历史遗留的同名渠道改用 `POST /api/channels/{name}/retire` 退役（`{name}` 参数路由不受静态段影响）。
+12. **请求体上限**：管理面默认 2MB；`POST /api/import` 单独放宽到 64MB（完整配置导出体）。超限返回 **413 `payload_too_large`**（不是空响应体）。多键 `PUT /api/system/options` 的补丁在**单事务**内提交（`UpdateOptionsBulk`），不会留下"改了一半"的选项集。
+13. **中间件提前拒绝的错误体**：在进入 handler 之前被拒的请求（请求体超限 413、限流 429、限流后端故障 500）统一写 `{error:{code,type,message}}`，`type` 恒为 `pbr_error`（对齐 ADR 0016 D1）；handler 内的错误保持 §3 的 `{code,message,hint,details}` 形状。
 
 ---
 
@@ -94,6 +115,8 @@
 |---|---|---|
 | 400 | `invalid_request` | JSON 解析失败 / 字段类型错 / 互斥字段同时给出 |
 | 400 | `validation_failed` | 字段校验失败（`details` 给出字段级原因） |
+| 400 | `reserved_name` | 渠道/客户端密钥/成员组名称等于静态路由段（§2.11） |
+| 400 | `invalid_base_url` / `invalid_proxy_url` / `invalid_webhook_url` | 出站目标未通过 SSRF 校验（§2.10）：非 http(s)、空 host 或内网地址 |
 | 400 | `dry_run_not_supported` | 该端点声明 `reject`：带 `?dry_run=true` 时**不执行、不落库**，见 §2.4 |
 | 401 | `unauthorized` | 密钥缺失或错误 |
 | 403 | `forbidden_scope` | 客户端密钥访问了被 deny 的车道（仅模型面） |
@@ -104,6 +127,8 @@
 | 404 | `prefill_group_not_found` | `DELETE /api/prefill-groups/{id}` 的组不存在 |
 | 404 | `webhook_target_not_found` | `POST /api/webhooks/test` 的 name 不在配置里（§5.8） |
 | 500 | `internal_error` | 未归类的内部失败（DB 故障等） |
+| 413 | `payload_too_large` | 请求体超过该端点上限（管理面 2MB，`POST /api/import` 64MB，§2.12） |
+| 503 | `stats_unavailable` | 统计/运行态读取失败：`GET /api/status/test` 数据库不可用、`GET /api/model-status` 与 `GET /api/channel-speed` 查询失败 |
 | 409 | `conflict` | 唯一名冲突（渠道/车道/密钥/预填组重名） / 乐观锁冲突 / 车道名与成员别名冲突 / **环境变量管理密钥生效时变更口令**（`PBR_ADMIN_KEY`/`PBR_ADMIN_KEYS` 优先，口令变更不生效） |
 | 409 | `channel_name_ambiguous` | 历史数据中存在多条同名渠道，按名寻址无法唯一定位（`details.name` / `details.count`）；先改名或删除重复渠道 |
 | 409 | `not_initialized` | 未设置登录口令就调用管理接口（先 `POST /api/setup`） |
@@ -406,7 +431,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 存活与依赖状态（**免鉴权**） |
-| GET | `/api/version` | 版本与构建信息（**免鉴权**） |
+| GET | `/api/version` | 版本与构建信息（**免鉴权**）：`{version, api, build_time, uptime_seconds}`；**不回显数据库路径**（§2.9） |
 | GET | `/api/setup/status` | `{initialized}`（免鉴权） |
 | POST | `/api/setup` | 首次设置登录口令，**签发会话 Cookie** 并返回派生管理密钥（仅未初始化时可用） |
 | POST | `/api/auth/login` | 口令校验通过→**签发会话 Cookie**，并返回派生管理密钥 |
@@ -577,7 +602,7 @@
 | GET | `/api/stats` | 聚合：`granularity=hour\|day` `from` `to` `group_by=lane\|channel\|key\|model\|channel_model\|key_model\|client`；数据源是**小时聚合表**（day 由小时桶上卷），与明细清理互不影响。**聚合异步补齐（outbox worker，最长约 2s + 处理时间）**：刚结束的请求可能尚未出现在聚合里，明细/日志视图不受影响。**`model` 与 `channel_model`/`key_model` 的"模型"一律是 `upstream_model`（渠道映射后的真实上游模型名）**——车道名维度由 `lane` 单独承担，两个口径不混用（2026-10-25 变更：旧口径把 `request_model`（车道名）当"模型"聚合，池化车道下看不到真实模型分布）。`channel_model`/`key_model` 的 `group` 形如 `渠道␟模型` / `令牌␟模型`。`client` 维度的 `group` 是 `AgentOf` 的原始值；桶另带 `client_group`（库/other → `script`）与 `client_name`（已知 agent 的显示名），供控制台分组与展示。桶字段新增 `input_tokens`（按 `usage_semantic` 归一的输入总量）、`cache_read_tokens`、`cache_write_tokens`、`reasoning_tokens`、`ttft_ms_sum`、`ttft_samples`；缓存命中率由调用方按 `cache_read_tokens / input_tokens` 计算（`input_tokens=0` 时无意义，不得显示 0%）。 |
 | GET | `/api/route-events` | **SSE**：车道运行态增量（当前成员/探测占用/亲和/冷却表），供控制台实时显示 |
 | GET | `/api/audit` | 变更审计 |
-| POST | `/api/stats/rebuild?dry_run=` | **按当前口径重建小时聚合表**：直接读 `request_logs` 明细重算全部 `lane`/`channel`/`key`/`model`/`channel_model`/`key_model`/`client` 维度（`model` 相关按 `upstream_model`），并按**当前**渠道单价表重折算全部明细的 `estimated_cost` 后重算 `cost_sum`；同时按明细重算 `input_tokens`/`cache_read_tokens`/`cache_write_tokens`/`reasoning_tokens`/`ttft_ms_sum`/`ttft_samples`。**明细是唯一真源，outbox 只是增量缓存**：rebuild 不再要求 outbox 清空，也不再因死信失败；以开始时的明细 id 水位为界，成功后在同一事务清空水位以内的 outbox（含死信），水位之后的新请求保留给 worker 补算。峰谷价格按每条日志 `ts` 在价格行 `timezone` 下重新匹配 band（`price_band` 一并重写）。**已无明细来源的小时桶（历史 prune 边界及更早）整桶保留，响应新增 `preserved_buckets`**；边界小时桶若既有聚合请求数大于剩余明细数（含历史已 prune 行）也保留，否则可安全重算。`dry_run=true` 只返回将写入的行数、保留桶数与成本合计差异，不落库、不处理 outbox。用于统计口径变更后的历史回填（幂等：重复执行结果一致）。**它重写派生数据，不触碰明细日志与 `pbr_request_contexts` 本身** |
+| POST | `/api/stats/rebuild?dry_run=` | **按当前口径重建小时聚合表**：直接读 `request_logs` 明细重算全部 `lane`/`channel`/`key`/`model`/`channel_model`/`key_model`/`client` 维度（`model` 相关按 `upstream_model`），并按**当前**渠道单价表重折算全部明细的 `estimated_cost` 后重算 `cost_sum`；同时按明细重算 `input_tokens`/`cache_read_tokens`/`cache_write_tokens`/`reasoning_tokens`/`ttft_ms_sum`/`ttft_samples`。**明细是唯一真源，outbox 只是增量缓存**：rebuild 不再要求 outbox 清空，也不再因死信失败；以开始时的明细 id 水位为界，成功后在同一事务清空水位以内的 outbox（含死信），水位之后的新请求保留给 worker 补算。峰谷价格按每条日志 `ts` 在价格行 `timezone` 下重新匹配 band（`price_band` 一并重写）。**已无明细来源的小时桶（历史 prune 边界及更早）整桶保留，响应新增 `preserved_buckets`**；边界小时桶若既有聚合请求数大于剩余明细数（含历史已 prune 行）也保留，否则可安全重算。`dry_run=true` 只返回将写入的行数、保留桶数与成本合计差异，不落库、不处理 outbox。用于统计口径变更后的历史回填（幂等：重复执行结果一致）。**分批提交且可续跑**：成本重折算每 1000 行一个事务、聚合按小时桶逐个提交（单桶内每 500 行一批）、outbox 每 500 行删除，避免长时间占用 SQLite 唯一写连接导致请求日志写入超时；进度写入 `pbr_stats_rebuild_checkpoint`（单行），进程崩溃/失败后再次调用会从同一水位继续，成功后删除水位。**它重写派生数据，不触碰明细日志与 `pbr_request_contexts` 本身** |
 | GET | `/api/logs/export` | 导出请求日志：`format=csv\|ndjson`，过滤同 `/api/logs`（含 `client`/`session`）；必须给 `from`/`to`（≤31 天），行数上限 100,000，流式返回；CSV 不含 `attempts`/`error_summary`，NDJSON 含完整行。**上下文分区明细不进入导出**（§5.5.1）。详见 §5.5.1 |
 
 #### 5.5.1 日志导出契约（`GET /api/logs/export`）
@@ -674,6 +699,7 @@ curl -s $PBR/api/routes/model-1 -H "Authorization: Bearer $ADMIN_KEY"
 {
   "type": "pbr",
   "text": "[PBR] lane-a/ch-a:model-1 熔断打开（60s）：连续失败 hard_auth",
+  "event_id": "m3f9k2a1-9c4e1b7d3a02",
   "event": {
     "ts": 1789600000000,
     "type": "circuit_open",
@@ -685,7 +711,7 @@ curl -s $PBR/api/routes/model-1 -H "Authorization: Bearer $ADMIN_KEY"
 ```
 
 - `type`（外层）固定 `pbr`；`text` 为人类可读摘要；`event.type` 取值：`circuit_open`（熔断打开）、`circuit_half_open`（半开探测开始）、`circuit_closed`（熔断恢复）、`cooldown`（进入冷却）、**`member_paced`（限流减速：上游 429 后放慢该成员，detail 形如 `until=<ms> retry_after=<s>`；**与 `cooldown` 互斥**——429 不写冷却，routing-spec §4.1.1）**、**`member_recovered`（成员恢复：冷却/失败留痕之后第一次成功服务，detail 形如 `from=cooldown`；与 `cooldown` 配对）**、`reset`（车道熔断与冷却被手动清空；车道级事件，`member` 为空）、**`lane_unavailable`（车道不可用：某次请求因"全部成员不可选"按 503 收尾时发出一次，detail 形如 `source=explicit reason=cooldown`；与 `lane_recovered` 配对）**、**`lane_recovered`（车道恢复：不可用期后第一次成功服务；detail 形如 `down_ms=…`）**、`skip`（成员被选路跳过）、`channel_disabled`（渠道整体禁用）、`channel_enabled`（渠道整体启用）、`channel_deleted`（渠道删除）、`upstream_burst`（同一渠道 60 秒内 5xx 达到 5 次）。渠道事件的 `lane` 为空、`member` 为渠道 ID；`upstream_burst` 的 detail 含 `channel_id`、`count`、`threshold`、`window_seconds`、`status_code`。`ts` 为毫秒时间戳，路由成员 `member` 为 `channel/model`；`member` 为空时摘要退化为 `[PBR] {lane} {摘要}：{detail}`。**配对语义**（消费方做 ⚠/✅ 配对通知的依据）：`cooldown` ↔ `member_recovered`、`circuit_open` ↔ `circuit_closed`、`lane_unavailable` ↔ `lane_recovered`——三个"开始"事件都有配对的"结束"事件；`reset` 是人工终止态（不配对）；`skip` / `upstream_burst` / `member_paced` 是过程信号（不配对——减速到期自动消失，不是停摆）。
-- **通知降噪（webhook 与 health/events 的差别）**：`cooldown` / `circuit_half_open` / `skip` / `member_paced` 是**排障过程信号**，只进 `GET /api/lanes/{name}/health` 与 SSE，**不通过 webhook 推送**。`circuit_open` 按成员做**滞回**：同一成员首次打开通知一次；此后在 30 分钟窗口内再次打开不再重复通知（除非该成员已稳定恢复并保持 30 分钟）；`circuit_closed` 只在对应 open 曾被通知时发送。`lane_unavailable` / `lane_recovered` 是车道级信号，仍按配对发送。这样消除"每 60 秒重开一次就刷一条告警"的风暴，同时保留排障所需的完整过程数据。
+- **通知降噪（webhook 与 health/events 的差别）**：`circuit_half_open` / `skip` / `member_paced` 是**排障过程信号**，只进 `GET /api/lanes/{name}/health` 与 SSE，**不通过 webhook 推送**。`cooldown` 与 `member_recovered` **会推送**：它们是上面配对语义里的一个配对（⚠ 进入冷却 → ✅ 成员恢复），只推其中一半会让配对永远悬空。`circuit_open` 按成员做**滞回**：同一成员首次打开通知一次；此后在 30 分钟窗口内再次打开不再重复通知（除非该成员已稳定恢复并保持 30 分钟）；`circuit_closed` 只在对应 open 曾被通知时发送。`lane_unavailable` / `lane_recovered` 是车道级信号，仍按配对发送。这样消除"每 60 秒重开一次就刷一条告警"的风暴，同时保留排障所需的完整过程数据。
 
 投递记录响应（cursor 分页，按 ts 倒序）：
 
@@ -716,8 +742,9 @@ curl -s $PBR/api/routes/model-1 -H "Authorization: Bearer $ADMIN_KEY"
 1. 读头 `X-Webhook-Timestamp`（Unix 秒）与 `X-Webhook-Signature-V2`；
 2. 对**原始请求体字节**计算 `HMAC-SHA256(secret, "{ts}.{body}")` 的 hex，与其比较（常数时间比较）；
 3. `ts` 与本地时间偏差超过 ±300s 拒收（防重放）。
+4. **去重**：`event_id`（请求体字段，同时以 `X-Webhook-Id` 头下发）在同一事件的所有重试中保持不变；消费方按它做幂等去重，避免"第一次已处理但响应丢失"导致重复通知。
 
-失败语义见 design-v1 §16.10（8s 超时、5s/30s/120s 三次退避、60s 防风暴合并、投递日志随日志保留期清理）。`2xx` 视为送达；其他状态码/超时进入重试。投递含重试按 (target, event) 独立进行，一个目标不可达不阻塞其他投递。
+失败语义见 design-v1 §16.10（8s 超时、网络错误与 5xx 按 5s/30s/120s 三次退避、10 分钟防风暴合并、投递日志随日志保留期由每日 log_cleanup 清理）。`2xx` 视为送达；**4xx/3xx 是确定性拒绝，不重试**；网络错误与 `5xx` 进入重试。投递含重试按 (target, event) 独立进行，一个目标不可达不阻塞其他投递。
 
 ### 5.9 dry-run 声明总表（强制，见 §2.4）
 
@@ -1226,6 +1253,9 @@ curl -s "$PBR/api/channels/channel-a/status?window=24h" -H "Authorization: Beare
   在窗口内的分位数/均值（分位只计成功请求；`ttft_ms` 只计流式请求，无样本时为 `0`；
   窗口成功样本 < 5 时分位数为 `0`）。汇总行长期保留，超期压缩不会让这些数字归零；
   聚合表不存耗时，这是刻意的（不引入第二份耗时常量表）。
+  **分位样本有硬上限**：只取窗口内**最近 5000 条**成功请求参与排序（`model.ChannelLatencySampleCap`），
+  更早的样本不参与——这既保证内存与排序开销有确定上界，也让分位更贴近当前渠道质量。
+  `avg_ttft_ms` 由 SQL 聚合（`AVG`）计算，不把样本读进内存。
 - `recent_failures` 取该渠道**最近 N 条失败**（N=20）的明细日志（含 `error_kind` 与摘要；
   `route_source=test` 的探活记录不计入失败列表，也**不计入小时聚合与 `window` 统计**——
   渠道/模型测试是诊断流量，否则多跑几次测试就会让看板的成功率与请求量失真）。超过保留期的

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/zzyyyds88/PowerBarRations/common"
+	"github.com/zzyyyds88/PowerBarRations/internal/apierr"
 	"github.com/zzyyyds88/PowerBarRations/logger"
 )
 
@@ -115,8 +116,8 @@ func redisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark st
 	)
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("rate limit check failed (mark=%s): %v", mark, err))
-		c.Status(http.StatusInternalServerError)
-		c.Abort()
+		apierr.WriteEarlyAbort(c, http.StatusInternalServerError, apierr.CodeInternalError,
+			"rate limit backend unavailable")
 		return
 	}
 	if !allowed {
@@ -136,12 +137,13 @@ func memoryRateLimiter(c *gin.Context, maxRequestNum int, duration int64, mark s
 // clients can back off instead of treating the rejection as a fatal error.
 // The in-memory limiter cannot report the remaining window, so callers
 // without a TTL pass the full window duration as a conservative upper bound.
+// The body is the shared {error:{code,type,message}} form (M4): an empty 429
+// gives clients nothing to branch on.
 func writeRateLimited(c *gin.Context, retryAfterSeconds int64) {
 	if retryAfterSeconds > 0 {
 		c.Header("Retry-After", strconv.FormatInt(retryAfterSeconds, 10))
 	}
-	c.Status(http.StatusTooManyRequests)
-	c.Abort()
+	apierr.WriteEarlyAbort(c, http.StatusTooManyRequests, apierr.CodeRateLimited, "rate limit exceeded")
 }
 
 func rateLimitFactory(maxRequestNum int, duration int64, mark string) func(c *gin.Context) {
@@ -216,8 +218,8 @@ func userRedisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, key
 	allowed, _, ttlSeconds, err := redisFixedWindowTake(c.Request.Context(), key, maxRequestNum, duration)
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf("rate limit check failed (key=%s): %v", key, err))
-		c.Status(http.StatusInternalServerError)
-		c.Abort()
+		apierr.WriteEarlyAbort(c, http.StatusInternalServerError, apierr.CodeInternalError,
+			"rate limit backend unavailable")
 		return
 	}
 	if !allowed {

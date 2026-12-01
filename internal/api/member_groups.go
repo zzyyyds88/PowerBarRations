@@ -88,6 +88,10 @@ func buildMemberGroup(payload *memberGroupPayload, existing *model.MemberGroup, 
 	if name == "" {
 		return nil, &apiError{status: http.StatusBadRequest, code: apierr.CodeValidationFailed, message: "member group name is required"}
 	}
+	// 名称是组的寻址键（/member-groups/{name}），不得等于静态段（order，M4 T4.3）。
+	if IsReservedResourceName(resourceMemberGroups, name) {
+		return nil, reservedNameError(resourceMemberGroups, name)
+	}
 	// members 省略 = 保留现有成员（PUT 语义，api-spec §5.2.1）；显式 [] = 清空，
 	// 空组合法（ADR 0009 2026-11-30 修订）。
 	if payload.Members == nil {
