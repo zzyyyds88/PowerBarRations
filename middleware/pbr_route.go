@@ -211,14 +211,18 @@ func writeLocalThrottle(c *gin.Context, state *route.State, throttleErr *types.N
 	}
 	model.WritePBRLog(c)
 	ClearServedByHeader(c)
-	c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": throttleErr.ToOpenAIError()})
+	c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"error": gin.H{
+		"message": throttleErr.MaskSensitiveError(),
+		"type":    "pbr_error",
+		"code":    "rate_limited",
+	}})
 }
 
 func pbrCanceledError(err error) *types.NewAPIError {
 	if err == nil {
 		err = context.Canceled
 	}
-	return types.NewErrorWithStatusCode(err, types.ErrorCodeDoRequestFailed, 499, types.ErrOptionWithSkipRetry())
+	return types.NewErrorWithStatusCode(err, types.ErrorCodeClientCanceled, 499, types.ErrOptionWithSkipRetry())
 }
 
 func isPBRCanceled(err *types.NewAPIError) bool {
@@ -239,11 +243,9 @@ func writePBRCanceled(c *gin.Context, state *route.State, canceledErr *types.New
 	}
 	model.WritePBRLog(c)
 	ClearServedByHeader(c)
-	if canceledErr != nil {
-		c.AbortWithStatusJSON(499, gin.H{"error": canceledErr.ToOpenAIError()})
-		return
-	}
-	c.AbortWithStatusJSON(499, gin.H{"error": gin.H{"message": "client canceled the request"}})
+	// 客户端已断开：不写任何响应字节，也不使用 499 作为对外契约（ADR 0016）。
+	// 日志保留 499 作为内部取消标记，供排障与统计使用。
+	c.Abort()
 }
 
 // channelRateLimitFor 从成员快照读取准入配置；请求路径不解析渠道 JSON、不查库。

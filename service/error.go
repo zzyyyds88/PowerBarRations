@@ -137,29 +137,10 @@ func parseRetryAfterHeader(raw string) int {
 	return 0
 }
 
-// ResetStatusCode 按渠道级 status_code_mapping 写入对外状态码（MappedStatusCode）。
-//
-// 只影响客户端看到的状态码，**不改 StatusCode**：错误分类、重试、冷却与熔断
-// 仍按原始上游码判定（ADR 0013 / routing-spec §4.1.2）。
-//
-// 保留码：503 是模型面的**专属契约**（routing-spec §4.2 / ADR 0002），表示"没有可用
-// 渠道"，下游 fallback 分类依赖它。若允许把任意上游错误映射成 503，下游会把
-// "上游抖动"误判为"路由全挂"，破坏该契约。目标码限定 400–599，2xx 一律拒绝。
-func ResetStatusCode(newApiErr *types.NewAPIError, statusCodeMappingStr string) {
-	if newApiErr == nil {
-		return
-	}
-	mapping, err := parseStatusCodeMapping(statusCodeMappingStr)
-	if err != nil || len(mapping) == 0 {
-		return
-	}
-	if newApiErr.StatusCode == http.StatusOK {
-		return
-	}
-	if mapped, ok := mapping[newApiErr.StatusCode]; ok {
-		newApiErr.MappedStatusCode = mapped
-	}
-}
+// ResetStatusCode 已废弃（ADR 0016）：对外状态码只由网关统一投影决定，
+// 渠道级 status_code_mapping 不再生效。保留函数签名供既有调用点过渡，
+// 字段与调用点在 M5 物理删除。
+func ResetStatusCode(_ *types.NewAPIError, _ string) {}
 
 // ValidateStatusCodeMapping 校验渠道写入口收到的 status_code_mapping。
 // 键与值都必须是十进制 HTTP 状态码；目标码限定 400–599，禁止 2xx 与 503。

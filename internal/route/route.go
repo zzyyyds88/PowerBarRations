@@ -305,8 +305,9 @@ func Classify(err *types.NewAPIError) ErrorKind {
 		// 413：请求过大，同一份请求体重打必然失败；是请求本身的问题。
 		return KindClientError
 	case code == 499:
-		// 非标准码：客户端关闭请求（nginx 约定），按取消处理。
-		return KindCanceled
+		// 上游返回非标准 499：按坏响应处理，不得当作客户端取消。
+		// 客户端取消已由上方错误链（context.Canceled/DeadlineExceeded）判定（ADR 0016）。
+		return KindBadResponse
 	case code == http.StatusRequestTimeout, code == http.StatusServiceUnavailable, code >= 500:
 		return KindSoftTransient
 	default:
@@ -1830,7 +1831,11 @@ func GatewayBudgetError(modelName string) *types.NewAPIError {
 // 会再写一次响应体（双写）。在 Relay 的 defer 中调用时 Abort 是幂等的无操作。
 func WriteNoAvailableChannel(c *gin.Context, modelName string) {
 	c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
-		"error": gin.H{"message": NoAvailableMessage(modelName)},
+		"error": gin.H{
+			"code":    "no_available_member",
+			"type":    "pbr_error",
+			"message": NoAvailableMessage(modelName),
+		},
 	})
 }
 

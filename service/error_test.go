@@ -16,79 +16,18 @@ import (
 	"github.com/zzyyyds88/PowerBarRations/relaykit/types"
 )
 
-func TestResetStatusCode(t *testing.T) {
+func TestResetStatusCodeIsNoop(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name             string
-		statusCode       int
-		statusCodeConfig string
-		expectedMapped   int
-	}{
-		{
-			name:             "map string value to non-reserved code",
-			statusCode:       429,
-			statusCodeConfig: `{"429":"502"}`,
-			expectedMapped:   502,
-		},
-		{
-			name:             "map int value to non-reserved code",
-			statusCode:       429,
-			statusCodeConfig: `{"429":502}`,
-			expectedMapped:   502,
-		},
-		{
-			// 审查 B6：503 是模型面「没有可用渠道」的保留码，禁止被渠道映射占用。
-			name:             "refuse mapping to reserved 503 (string)",
-			statusCode:       429,
-			statusCodeConfig: `{"429":"503"}`,
-			expectedMapped:   0,
-		},
-		{
-			name:             "refuse mapping to reserved 503 (int)",
-			statusCode:       500,
-			statusCodeConfig: `{"500":503}`,
-			expectedMapped:   0,
-		},
-		{
-			name:             "skip invalid string value",
-			statusCode:       429,
-			statusCodeConfig: `{"429":"bad-code"}`,
-			expectedMapped:   0,
-		},
-		{
-			name:             "skip status code 200",
-			statusCode:       200,
-			statusCodeConfig: `{"200":502}`,
-			expectedMapped:   0,
-		},
-		{
-			// ADR 0013：2xx 一律不是合法目标码。
-			name:             "refuse mapping to 2xx",
-			statusCode:       429,
-			statusCodeConfig: `{"429":"200"}`,
-			expectedMapped:   0,
-		},
+	newAPIError := &types.NewAPIError{
+		StatusCode:       429,
+		MappedStatusCode: 502,
 	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			newAPIError := &types.NewAPIError{
-				StatusCode: tc.statusCode,
-			}
-			ResetStatusCode(newAPIError, tc.statusCodeConfig)
-			require.Equal(t, tc.statusCode, newAPIError.StatusCode,
-				"映射不得改写原始状态码：分类/冷却/熔断依赖它")
-			require.Equal(t, tc.expectedMapped, newAPIError.MappedStatusCode)
-			if tc.expectedMapped > 0 {
-				require.Equal(t, tc.expectedMapped, newAPIError.ClientStatusCode())
-			} else {
-				require.Equal(t, tc.statusCode, newAPIError.ClientStatusCode())
-			}
-		})
-	}
+	ResetStatusCode(newAPIError, `{"429":"502"}`)
+	require.Equal(t, 429, newAPIError.StatusCode,
+		"ADR 0016：映射不得改写原始状态码")
+	require.Equal(t, 429, newAPIError.ClientStatusCode(),
+		"ADR 0016：渠道级 status_code_mapping 不再影响对外状态码")
 }
 
 func TestValidateStatusCodeMapping(t *testing.T) {

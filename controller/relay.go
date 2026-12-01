@@ -13,6 +13,7 @@ import (
 
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/constant"
+	"github.com/zzyyyds88/PowerBarRations/internal/gateway"
 	"github.com/zzyyyds88/PowerBarRations/internal/metrics"
 	pbrroute "github.com/zzyyyds88/PowerBarRations/internal/route"
 	"github.com/zzyyyds88/PowerBarRations/logger"
@@ -218,35 +219,30 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 				logger.LogError(c, fmt.Sprintf("relay error after response committed: %s", common.MaskedLogPreview(newAPIError.Error())))
 				return
 			}
-			if pbrroute.IsNoAvailable(newAPIError) {
-				// 成员链耗尽的固定 body（routing-spec §4.2）：下游 fallback 分类依赖它，
-				// 因此不走通用错误序列化，也不加请求 id 后缀。
-				pbrroute.WriteNoAvailableChannel(c, common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+			// 对外错误只有一个投影出口（ADR 0016 D2）：分类读原始错误，
+			// 状态码、错误码与文案由 gateway.Project 决定。
+			kind := pbrroute.Classify(newAPIError)
+			clientError := gateway.Project(kind, newAPIError)
+			if !clientError.IsWriteable() {
+				// 客户端已断开：不写响应、不写 499，只留日志（ADR 0016）。
+				logger.LogError(c, fmt.Sprintf("relay canceled: %s", common.MaskedLogPreview(newAPIError.Error())))
+				c.Abort()
 				return
 			}
 			logger.LogError(c, fmt.Sprintf("relay error: %s", common.MaskedLogPreview(newAPIError.Error())))
+			if pbrroute.IsNoAvailable(newAPIError) {
+				// 成员链耗尽的固定 body（routing-spec §4.2）：下游 fallback 分类依赖它，
+				// 因此不随入站协议改变形状，也不加请求 id 后缀。
+				pbrroute.WriteNoAvailableChannel(c, common.GetContextKeyString(c, constant.ContextKeyOriginalModel))
+				return
+			}
 			// 客户端可见文案必须脱敏：上游错误体/URL 可能回显凭据（design-v1 §8）。
-			// 这里用 MaskSensitiveError（优先 displayMessage），而不是原始 Error()。
-			newAPIError.SetMessage(maskedClientMessage(newAPIError, requestId))
-			// 客户端看到的是展示映射后的状态码（status_code_mapping，ADR 0013）；
-			// 分类与运行态判定始终使用原始 StatusCode。
-			clientStatus := newAPIError.ClientStatusCode()
-			if pbrroute.Classify(newAPIError) == pbrroute.KindCanceled {
-				clientStatus = 499
+			clientError.Message = maskedClientMessage(newAPIError, requestId)
+			if relayFormat == types.RelayFormatOpenAIRealtime {
+				helper.WssError(c, ws, gateway.OpenAIError(clientError))
+				return
 			}
-			switch relayFormat {
-			case types.RelayFormatOpenAIRealtime:
-				helper.WssError(c, ws, newAPIError.ToOpenAIError())
-			case types.RelayFormatClaude:
-				c.JSON(clientStatus, gin.H{
-					"type":  "error",
-					"error": newAPIError.ToClaudeError(),
-				})
-			default:
-				c.JSON(clientStatus, gin.H{
-					"error": newAPIError.ToOpenAIError(),
-				})
-			}
+			gateway.Write(c, relayFormat, clientError)
 		}
 	}()
 

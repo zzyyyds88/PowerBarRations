@@ -46,6 +46,7 @@ const (
 	ErrorCodeInvalidApiType     ErrorCode = "invalid_api_type"
 	ErrorCodeJsonMarshalFailed  ErrorCode = "json_marshal_failed"
 	ErrorCodeDoRequestFailed    ErrorCode = "do_request_failed"
+	ErrorCodeClientCanceled     ErrorCode = "client_canceled"
 	ErrorCodeGetChannelFailed   ErrorCode = "get_channel_failed"
 	ErrorCodeGenRelayInfoFailed ErrorCode = "gen_relay_info_failed"
 
@@ -166,15 +167,11 @@ func (e *NewAPIError) GetErrorType() ErrorType {
 
 // ClientStatusCode 返回写给客户端的 HTTP 状态码。
 //
-// MappedStatusCode 非零时优先（渠道级 status_code_mapping 的展示映射，ADR 0013）；
-// 映射只允许 400–599，因此这里再做一次防御性范围检查，异常值回落到原始状态码。
-// 错误分类（internal/route.Classify）始终读 StatusCode，不读本方法。
+// ADR 0016 起对外状态码只由网关统一投影决定；渠道级 status_code_mapping
+// 已删除，本方法不再读取 MappedStatusCode。
 func (e *NewAPIError) ClientStatusCode() int {
 	if e == nil {
 		return 0
-	}
-	if e.MappedStatusCode >= 400 && e.MappedStatusCode <= 599 {
-		return e.MappedStatusCode
 	}
 	return e.StatusCode
 }
