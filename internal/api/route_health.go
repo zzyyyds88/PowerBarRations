@@ -335,8 +335,14 @@ func TestChannel(c *gin.Context) {
 	result.finish()
 	if result.OK {
 		cleared := route.Default.ClearChannelModelPenaltyAtGenerations(channel.Id, upstreamModel, generations)
+		// api-spec §6.4：lanes 是数组（无清理时 []），不是 null；nil slice 会序列化成
+		// null，前端按数组消费时会坏掉。
+		lanes := cleared.Lanes
+		if lanes == nil {
+			lanes = []string{}
+		}
 		result.PenaltyCleared = &PenaltyCleared{
-			Lanes:          cleared.Lanes,
+			Lanes:          lanes,
 			Members:        cleared.Members,
 			ProbeBusyLanes: cleared.ProbeBusyLanes,
 		}
@@ -373,6 +379,14 @@ func writeProbeRecord(channel *model.Channel, result ProbeMember) {
 // 1 个 token 内连推理都放不下，上游会直接回 502 之类错误，把健康的渠道探成
 // soft_transient 误报。128 足够容纳"推理 + 一两个输出 token"，同时保持探活
 // 成本可忽略。
+//
+// probeRequestTimeout 单次探活的上游等待上限。15s 对真实的大模型（尤其是
+// reasoning/长上下文渠道）过短：2026-12-01 实测同一健康渠道有小请求 5.7s 成功、
+// 也有连续 15s 超时的时段；15s 会把“慢但可用”误判成失败，而失败又不会清惩罚态，
+// 导致熔断永远无法通过控制台探活恢复。探活是人工动作，允许比 15s 更宽的等待，
+// 但仍必须有界（design-v1 §16.6）。
+const probeRequestTimeout = 60 * time.Second
+
 func probeChannel(ctx context.Context, channel *model.Channel, upstreamModel string) ProbeMember {
 	result := ProbeMember{Channel: channel.Name, UpstreamModel: upstreamModel}
 	if isProbeUnsupported(channel.Type) {
@@ -400,7 +414,7 @@ func probeChannel(ctx context.Context, channel *model.Channel, upstreamModel str
 		`,"messages":[{"role":"user","content":"ping"}],"max_tokens":128,"stream":false}`
 	requestURL := probeRequestURL(channel, baseURL, upstreamModel)
 
-	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, probeRequestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodPost, requestURL, strings.NewReader(payload))
 	if err != nil {

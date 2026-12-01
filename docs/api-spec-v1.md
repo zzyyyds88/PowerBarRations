@@ -462,7 +462,7 @@
 | GET | `/api/channels/status` | **全部渠道的状态汇总**（只读）：`?window=24h` 或 `7d`（默认 `24h`）。形状与口径见 §6.12；控制台「渠道状态」页用它一次取全量。任一统计/引用查询失败 → `503 stats_unavailable`（不得用全 0 冒充"没有请求"） |
 | GET | `/api/channel-speed` | **按渠道聚合的实时速度**（只读）：`?from=&to=`（省略 = 最近 15 分钟）。按渠道返回请求数、成功率、延迟分位、输出速度（干净样本 tps）与 Token；只返回配置的渠道，空闲渠道也出现并带零值。形状与口径见 §6.14 |
 | GET | `/api/channels/{name}/status` | **单渠道状态详情**（只读）：配置摘要 + 车道引用 + 成员运行态（冷却/熔断）+ 窗口统计与逐日序列 + 最近失败 + 探活历史 + 上游模型变动提示。形状与口径见 §6.12；任一项统计/引用/日志查询失败 → `503 stats_unavailable`，不返回全 0 的假状态 |
-| POST | `/api/channels/{name}/test` | 单渠道探活；**每次探活写一条探活记录**（`pbr_probe_logs`，见 §6.11），供渠道状态页的"探活历史"。响应形状不变，另新增 `penalty_cleared`（`{lanes, members}`）：探活成功时清除该成员在**所有车道**的冷却与熔断（routing-spec §5.4）。可选 `?model=` 指定探活模型，缺省取渠道声明清单的第一个 |
+| POST | `/api/channels/{name}/test` | 单渠道探活；**每次探活写一条探活记录**（`pbr_probe_logs`，见 §6.11），供渠道状态页的"探活历史"。响应形状不变，另新增 `penalty_cleared`（`{lanes, members}`）：探活成功时清除该成员在**所有车道**的冷却与熔断（routing-spec §5.4）。可选 `?model=` 指定探活模型，缺省取渠道声明清单的第一个。**管理面渠道页的直连/批量模型测试走既有测试入口，成功时同样按本语义清惩罚态；它不写探活历史**（历史只由本端点落库），避免两个测试入口给出相反的恢复结论 |
 | POST | `/api/channels/{name}/sync-models` | 从上游拉取模型清单并回写 `models`（`?dry_run=` 只返回差异）。**上游返回空清单时默认拒绝清空**（需 `?force=1`）；被移除模型仍被车道/成员组引用则 409，车道名在 `referenced_by`、成员组名在 `groups`。`?force=1` 只清理散成员（从命中车道移除本渠道的**被移除模型**成员，空车道删除）；**成员组引用一律阻断**。响应附带 `cleaned_lanes` / `deleted_lanes` / `groups` |
 
 ### 5.3.1 渠道批量运维
@@ -931,6 +931,7 @@ curl -s -X POST $PBR/api/lanes/lane-alpha/probe \
 
 - **判定按真实响应**（ADR 0013 第 5 条）：`200 + {"error":...}` 必须判失败（`error_kind=upstream_reject`）；2xx 但没有 completion choices 判 `bad_response`；失败分类与转发共用 `route.Classify`（401/403→`hard_auth`、402→`hard_quota`、429→`soft_rate_limit`、5xx→`soft_transient`、超时→`timeout`、连接失败→`network_error`）。原生协议渠道不支持 OpenAI Chat 探活形态时返回独立 `error_kind=unsupported`，不得伪装成 `network_error`。
 - **模型口径**：探活模型取 `?model=`（所选模型名），经渠道 `model_mapping` 换成上游真名；缺省取渠道声明清单第一个。两者都为空时返回 `error_kind=invalid_request`，**不再回落 `gpt-4o-mini`**（用未声明模型探活会把配置缺失伪装成上游结论）。Azure 渠道使用 `/openai/deployments/{deployment}/chat/completions?api-version=...`。
+- **单次上游等待有界**：单成员探活的上游等待上限为 **60s**（2026-12-01 从 15s 放宽；15s 对 reasoning/长上下文渠道过短，实测健康渠道有连续 15s 超时、5.7s 成功的时段，会把“慢但可用”误判为失败）。超时返回 `error_kind=timeout`，**不写运行态、不清惩罚态**；探活请求必须能被调用方超时/断开取消，不得无界挂起。
 
 - **探活覆盖全部成员，包括被人工停用的**（`probed` 等于成员链全长）。理由：探活不经选路——它直接按成员链逐个对上游发最小真实请求，不读冷却/熔断表、不占出站准入槽位、不计 RPM；"不参与选路"和"不许探测上游"是两件事：关掉一个成员恰恰常常是因为它可疑，此时"能不能先单独看一眼它通不通"正是运维需要的能力，跳过它等于把诊断入口一起关掉。
 - **generation 与 ProbeLease 对齐**（ADR 0014）：响应中的 `generation` 是本次探活读取的车道运行态代次。人工探活不接管业务请求的 live `ProbeLease`；若目标成员持有未过期且 generation 匹配的租约，则不清理惩罚态，并在 `penalty_cleared.probe_busy_lanes` 列出。清理前再次校验 generation；若期间发生 Reset 或迁移，则放弃本次清理，避免旧探活结论写入新状态。
@@ -978,6 +979,7 @@ curl -s $PBR/api/lanes/lane-alpha/health -H "Authorization: Bearer $ADMIN_KEY"
 - 成员 `enabled`（恒回）= 该成员是否参与选路（配置态人工停用，§4.2）；被人工停用必然 `available=false`。
 - **`paced_until`（限流减速，routing-spec §4.1.1）与 `cooldown_until`（冷却）是两个字段、两套语义**：`paced_until` 非空表示"该成员刚收到上游 429，正在放慢，本轮排到后面"，但它**仍然 `available=true`**、`circuit` 不变、`consecutive_failures` 不增加——限流不是故障。示例第二条就是这种状态：`available=true` + `paced_until` 非空 + `last_error_kind=soft_rate_limit`。
 - **`available` 的精确口径**（routing-spec §7）：未人工停用、渠道存在且启用、`config_error == null`、`override_error == null`、不在冷却、熔断非 open、且（若已到期待探测）不存在未过期且 generation 匹配的 `ProbeLease`。**限流减速不影响 `available`**（减速中的成员仍可选，只是本轮排到后面）；持有有效租约的成员 `available=false`，但其他运行态字段照常给出。manual 模式同样必须满足 `config_error/override_error == null`、渠道启用且 live `ProbeLease` 未被占用。
+- **`circuit` 是有效状态，不是存储状态（2026-12-01 修）**：`open` 的 `circuit_open_until` 到期后，即使还没有探测请求，快照也返回 `"half_open"` 且 `circuit_open_until: null`（`available` 按到期待探测口径计算）；只有截止时间未到才返回 `"open"`。这是只读投影，不改写运行态，也不发 `circuit_half_open` 事件（事件只在真实探测开始时发）。
 - **`probe_since` / `probe_lease_until` / `config_error`**：前两者分别是当前 `ProbeLease` 的取得时间与租约上界，无租约时均为 `null`；`config_error` 是无错误为 `null`、有错误为 `{code,message,path}` 的只读结构化投影，不含敏感值。Health 与 SSE 都是只读投影，不释放租约、不重置 generation、不触发上游请求。
 - **`inflight` / `queued` / `adaptive_limit`** 是出站准入运行态（routing-spec §3.2）：`inflight` = 已发给上游未结束的请求数，`queued` = 正在排队的请求数，`adaptive_limit` = 自适应模式当前学到的上限（非自适应为 `null`）。未配置 `rate_limits` 时 `inflight/queued` 均为 0。
 - **`rolling_samples`** 是滚动窗口样本数：`rolling_success_rate=0` 且 `rolling_samples=0` 表示"无样本（冷启动）"，与"最近全失败"（样本数 > 0 且成功率为 0）必须可区分。

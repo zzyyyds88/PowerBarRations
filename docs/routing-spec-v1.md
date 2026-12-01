@@ -620,6 +620,7 @@ type LaneRuntime struct {
 - **滚动窗口失败率证据**（design-v1 §7.5）：窗口内样本数 ≥ `circuit_rolling_min_samples`（默认 8）且失败率 ≥ `circuit_rolling_failure_rate`（默认 0.8）时同样打开；与累计阈值**取或**。**429 不进入滚动窗口**（不 `recordOutcome(false)`），避免"持续限流把熔断拉响"。
 - **按错误类型的连续失败次数（`circuit_allowed_fails`）**：每一类错误可单独配置"连续失败几次即打开"，默认 `hard_auth=2`、`hard_quota=2`、`soft_transient=4`、`timeout=4`、`bad_response=3`；与累计阈值、滚动失败率**取或**。**记录某一类失败时清空其他类的连续计数**（严格“连续”），成功一次即清零该类计数。默认值刻意让硬故障更快开断。**`soft_rate_limit` 不在本机制内**：429 不计熔断分、不计入 `FailsByKind`（§4.1.1），因此 `circuit_allowed_fails` 里的 `soft_rate_limit` 键仅为兼容既有配置而保留，**不生效**（写入被接受但无行为）。
 - `open`：持续 `circuit_open_seconds`（默认取该成员冷却时长）。期间该成员等价于"冷却中"，被选择算法跳过。
+- **到期未探测的投影（2026-12-01 修）**：`OpenUntil` 到期后，下一次选路才会把该成员按 `half_open` 放行探测；如果期间没有请求选中它，存储条目仍是 `State=open`。**Health/SSE 必须按时间投影为 `half_open`**（`available=true`、`circuit_open_until=null`），不得继续显示 `open`，也不得为了展示改写存储状态。`circuit` 字段表达"当前有效的熔断结论"，不是历史状态——否则高优先级成员持续成功时，低优先级成员的过期 `open` 会永久挂在控制台上，被误读成"仍在熔断"。
 - `half_open`：到期后放开**一个**探测请求（取得 `ProbeLease`，与冷却探测共用机制）。
   - **连续成功 `circuit_half_open_successes` 次（默认 2）才回到 `closed`**；单次成功只解除本次冷却，仍保持半开继续探测。这样上游抖动时不会在一次成功后就恢复全量流量、下一分钟又熔断。
   - 成功达到次数 → `closed`，写一条恢复事件日志，并解除冷却；
@@ -644,8 +645,8 @@ type LaneRuntime struct {
 
 ### 5.4 探活成功清除惩罚态（2026-11-23 立）
 
-探活（渠道测试 `POST /api/channels/{n}/test`、车道逐成员探活 `POST /api/lanes/{n}/probe`）
-**成功**时，视为一次真实的成功上游往返，对**该成员**执行与 `recordSuccess` 等价的清理：
+探活（渠道测试 `POST /api/channels/{n}/test`、管理面渠道页的测试动作、车道逐成员探活
+`POST /api/lanes/{n}/probe`）**成功**时，视为一次真实的成功上游往返，对**该成员**执行与 `recordSuccess` 等价的清理：
 
 - 删除该成员的冷却（`Cooldowns[memberKey]`）与减速（`PacedUntil[memberKey]`）；
 - 熔断条目回到 `closed`（`State`/`Score`/`ConsecutiveFailures`/`FailsByKind`/`RecentOutcomes`/`OpenUntil`/
@@ -665,6 +666,8 @@ type LaneRuntime struct {
 人工探活**不清理**该成员，返回空的 `penalty_cleared` 并给出原因——保持"单探测"不变量；
 运维可在探测结束后重试。人工探活与渠道测试不排队、不计 RPM，也不接管业务请求的 live lease；
 清理前必须重新校验 generation，避免清理期间 Reset 或迁移造成旧结论写入新状态。
+**单次探活上游等待必须有界**（2026-12-01：渠道探活 60s，见 api-spec §6.4）：超时是
+`timeout` 结论，不等于成员故障，也不清惩罚态；禁止无界等待（design-v1 §16.6）。
 
 **Health 只读**：`GET /api/lanes/{name}/health` 与 SSE 快照只投影当前状态，不释放租约、不回收过期状态、
 不重置 generation、不触发上游请求。过期租约只能由 State 的维护路径或下一次合法写操作按 generation 回收。
@@ -705,6 +708,8 @@ type LaneRuntime struct {
 - **`available` 的精确口径** = `!member.Disabled` **且** 渠道存在且启用 **且**
   `member.ConfigError == nil` **且** `member.OverrideError == nil` **且** 不在冷却
   **且** 熔断 != open **且** 若处于"到期待探测"则不存在未过期且 generation 匹配的 `ProbeLease`。
+  这里的 `open` 是**有效状态**：`open` 的退避已到期时按 `half_open` 处理（见 §5.2），
+  对外 `circuit` 投影同样是 `half_open`、`circuit_open_until=null`；Health 只读，不把投影写回运行态。
   manual 模式同样必须满足 `ConfigError/OverrideError == nil`、渠道启用且 live `ProbeLease` 未被占用。
   **限流减速不影响 `available`**（减速中的成员仍可选，只是本轮排到后面）；
   持有有效 `ProbeLease` 的成员 `available=false`（实际选路会跳过），但运行态字段照常如实给出。

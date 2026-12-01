@@ -16,6 +16,7 @@ import (
 
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/constant"
+	"github.com/zzyyyds88/PowerBarRations/internal/route"
 	"github.com/zzyyyds88/PowerBarRations/middleware"
 	"github.com/zzyyyds88/PowerBarRations/model"
 	"github.com/zzyyyds88/PowerBarRations/relay"
@@ -37,6 +38,19 @@ type testResult struct {
 	context     *gin.Context
 	localErr    error
 	newAPIError *types.NewAPIError
+	// upstreamModel 是本次测试实际发往上游的模型名（model_mapping 之后）。
+	// 手动测试成功时按它清理成员惩罚态，必须与运行态 MemberKey 的口径一致。
+	upstreamModel string
+}
+
+// clearChannelTestPenaltyOnSuccess 把一次手动渠道测试的成功折算为运行态清理：
+// 只有真正成功（无本地错误、无上游错误）且拿到了映射后的上游模型名时才清；
+// generation 基线由调用方在测试前取得，期间发生 Reset/迁移则清理自动放弃。
+func clearChannelTestPenaltyOnSuccess(channel *model.Channel, result testResult, generations map[string]uint64) route.MemberPenaltyClearResult {
+	if channel == nil || result.localErr != nil || result.newAPIError != nil || result.upstreamModel == "" {
+		return route.MemberPenaltyClearResult{}
+	}
+	return route.Default.ClearChannelModelPenaltyAtGenerations(channel.Id, result.upstreamModel, generations)
 }
 
 func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) string {
@@ -511,9 +525,10 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	// 不记录响应正文：渠道测试同样受"日志只存元数据"约束（design-v1 §8）。
 	common.SysLog(fmt.Sprintf("testing channel #%d succeeded (response_bytes=%d)", channel.Id, len(respBody)))
 	return testResult{
-		context:     c,
-		localErr:    nil,
-		newAPIError: nil,
+		context:       c,
+		localErr:      nil,
+		newAPIError:   nil,
+		upstreamModel: info.UpstreamModelName,
 	}
 }
 
@@ -828,6 +843,11 @@ func TestChannel(c *gin.Context) {
 	if c.Request != nil {
 		requestCtx = c.Request.Context()
 	}
+	// 与规范端点 POST /api/channels/{name}/test 共用同一恢复语义
+	// （routing-spec §5.4）：手动测试成功 = 一次真实上游成功往返，清除该渠道×上游
+	// 模型在所有车道的冷却/熔断。测试前取 generation 基线，期间发生 Reset/迁移
+	// 则放弃清理，避免旧测试结论写入新状态。
+	generations := route.Default.GenerationSnapshot()
 	result := testChannel(requestCtx, channel, testUserID, testModel, endpointType, isStream)
 	if result.localErr != nil {
 		// 失败测试也落一条（type=error）：统一写 request_logs（design-v1 §8），
@@ -875,6 +895,13 @@ func TestChannel(c *gin.Context) {
 		go channel.UpdateResponseTime(milliseconds)
 	}
 	consumedTime := float64(milliseconds) / 1000.0
+	cleared := clearChannelTestPenaltyOnSuccess(channel, result, generations)
+	if cleared.Members > 0 || len(cleared.Lanes) > 0 || len(cleared.ProbeBusyLanes) > 0 {
+		common.SysLog(fmt.Sprintf(
+			"channel test cleared member penalty: channel_id=%d upstream_model=%s lanes=%v members=%d probe_busy_lanes=%v",
+			channel.Id, result.upstreamModel, cleared.Lanes, cleared.Members, cleared.ProbeBusyLanes,
+		))
+	}
 	if result.newAPIError != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,

@@ -97,6 +97,45 @@ func TestHealthSnapshotAffinityObject(t *testing.T) {
 	assert.Equal(t, nowMs()+300_000, parsed.UnixMilli())
 }
 
+// 过期 open 必须投影为 half_open，而不是继续显示“熔断打开”：高优先级成员持续成功时，
+// 低优先级成员可能长时间没有探测请求，存储的 State 仍停在 open；对外该成员其实已经
+// 可按 half_open 放行一个探测。Health 只读，不得因此改写存储状态。
+func TestHealthSnapshotExpiredOpenProjectsHalfOpen(t *testing.T) {
+	clock := withFakeClock(t)
+	resolved := testRoute(t, "lane-health-expired-open", 1, 1)
+	state := NewState(resolved)
+	key := memberKeyOf(&resolved.Members[0])
+
+	state.Runtime.withLock(func() {
+		state.Runtime.Circuits[key] = &Circuit{
+			State:               CircuitOpen,
+			OpenUntil:           clock.ms + 30_000,
+			ConsecutiveFailures: 4,
+		}
+	})
+
+	active := state.Runtime.Health(resolved, CurrentCircuitSettings())
+	require.Len(t, active.Members, 1)
+	assert.Equal(t, CircuitOpen, active.Members[0].Circuit, "退避未到期时仍须显示 open")
+	require.NotNil(t, active.Members[0].CircuitOpenUntil)
+	assert.False(t, active.Members[0].Available, "退避未到期时不可选")
+
+	clock.advance(30 * time.Second)
+	expired := state.Runtime.Health(resolved, CurrentCircuitSettings())
+	require.Len(t, expired.Members, 1)
+	assert.Equal(t, CircuitHalfOpen, expired.Members[0].Circuit,
+		"退避到期后必须投影 half_open，不能继续显示 open")
+	assert.Nil(t, expired.Members[0].CircuitOpenUntil,
+		"非 open 时 circuit_open_until 必须为 null")
+	assert.True(t, expired.Members[0].Available,
+		"无冷却/无租约时应可按到期待探测口径参与选路")
+
+	state.Runtime.withLock(func() {
+		assert.Equal(t, CircuitOpen, state.Runtime.Circuits[key].State,
+			"Health 是只读投影，不得把 half_open 写回存储状态")
+	})
+}
+
 // §2.1：manual 不参与冷却/亲和，快照必须按 mode 过滤残留冷却，展示与实际选路一致。
 func TestHealthSnapshotManualFiltersCooldownAndAffinity(t *testing.T) {
 	withFakeClock(t)
