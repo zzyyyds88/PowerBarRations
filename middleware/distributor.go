@@ -22,6 +22,9 @@ import (
 type ModelRequest struct {
 	Model string `json:"model"`
 	Group string `json:"group,omitempty"`
+	// Stream 入站请求是否为流式。日志载体必须在请求开始就拿到它：失败/取消
+	// 请求往往没有 usage，不能因此把真实流式请求记成非流式。
+	Stream bool `json:"stream,omitempty"`
 }
 
 func Distribute() func(c *gin.Context) {
@@ -79,7 +82,7 @@ func getModelFromJSONBody(c *gin.Context) (*ModelRequest, error) {
 		return nil, errors.New("model must be provided once")
 	}
 
-	values := gjson.GetManyBytes(requestBody, "model", "group")
+	values := gjson.GetManyBytes(requestBody, "model", "group", "stream")
 	model, err := getJSONStringValue(values[0], "model")
 	if err != nil {
 		return nil, err
@@ -95,8 +98,9 @@ func getModelFromJSONBody(c *gin.Context) (*ModelRequest, error) {
 	c.Request.Body = io.NopCloser(storage)
 
 	return &ModelRequest{
-		Model: model,
-		Group: group,
+		Model:  model,
+		Group:  group,
+		Stream: values[2].Bool(),
 	}, nil
 }
 
@@ -177,6 +181,9 @@ func getModelRequest(c *gin.Context) (*ModelRequest, error) {
 		if modelName != "" {
 			modelRequest.Model = modelName
 		}
+		if strings.Contains(c.Request.URL.Path, ":streamGenerateContent") {
+			modelRequest.Stream = true
+		}
 		c.Set("relay_mode", relayMode)
 	} else if !strings.HasPrefix(c.Request.URL.Path, "/v1/audio/transcriptions") && !strings.Contains(c.Request.Header.Get("Content-Type"), "multipart/form-data") {
 		req, err := getModelFromRequest(c)
@@ -184,10 +191,12 @@ func getModelRequest(c *gin.Context) (*ModelRequest, error) {
 			return nil, err
 		}
 		modelRequest.Model = req.Model
+		modelRequest.Stream = req.Stream
 	}
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/realtime") {
 		//wss://api.openai.com/v1/realtime?model=gpt-4o-realtime-preview-2024-10-01
 		modelRequest.Model = c.Query("model")
+		modelRequest.Stream = true
 	}
 	if strings.HasPrefix(c.Request.URL.Path, "/v1/moderations") {
 		if modelRequest.Model == "" {

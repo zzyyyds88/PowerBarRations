@@ -110,3 +110,26 @@ func TestRecordConsumeLogStoresUsageSemantic(t *testing.T) {
 	require.NoError(t, DB.Where("member_model = ?", "semantic-model").First(&row).Error)
 	assert.Equal(t, "anthropic", row.UsageSemantic)
 }
+
+// 失败/取消请求通常没有 usage；is_stream 必须来自入站请求，不能因
+// tokenUsage 缺失而默认 false（2026-12-01 修：ZCode 流式大请求被记成非流式，
+// 误导“谁在用非流式”的排障结论）。
+func TestWritePBRLogKeepsStreamFlagWithoutUsage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	truncateTables(t)
+
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	carrier := EnsurePBRLogCarrier(c)
+	carrier.Lane = "lane-stream-fail"
+	carrier.RequestModel = "stream-model"
+	carrier.InboundFormat = "openai"
+	carrier.IsStream = true
+	carrier.Success = false
+	carrier.HTTPStatus = http.StatusTooManyRequests
+	carrier.ErrorKind = "canceled"
+	WritePBRLogWithUsage(c, nil)
+
+	var row PBRRequestLog
+	require.NoError(t, DB.Where("lane_name = ?", "lane-stream-fail").First(&row).Error)
+	assert.True(t, row.IsStream, "没有 usage 的失败流式请求也必须记 is_stream=true")
+}

@@ -63,6 +63,7 @@ func PBRServe(c *gin.Context) bool {
 	}
 	carrier.RequestModel = modelName
 	carrier.InboundFormat = inboundFormatOf(c.Request.URL.Path)
+	carrier.IsStream = modelRequest.Stream
 	carrier.RouteSource = resolved.Source
 	// 首轮选路失败（503）不会进入 controller.Relay，attachUsageMetadata 尚未运行。
 	// 这里先按 header 补齐客户端/子代理/会话归属，避免失败日志丢归因；Context 只能

@@ -76,6 +76,9 @@ type PBRLogCarrier struct {
 	RequestModel  string
 	RouteSource   string
 	InboundFormat string
+	// IsStream 入站请求是否为流式。必须在请求开始就写入；不能只依赖 usage，
+	// 否则失败/取消请求（没有 usage）会被日志记成非流式（2026-12-01 修）。
+	IsStream bool
 
 	ChannelId     int
 	ChannelName   string
@@ -302,6 +305,7 @@ func WritePBRLogWithUsage(c *gin.Context, tokenUsage *PBRTokenUsage) {
 		// 消耗（2）/错误（5）按成功与否判定，前端一个视图按类型渲染徽章。
 		Type:          LogTypeConsume,
 		InboundFormat: carrier.InboundFormat,
+		IsStream:      carrier.IsStream,
 		Success:       carrier.Success,
 		HTTPStatus:    carrier.HTTPStatus,
 		ErrorKind:     carrier.ErrorKind,
@@ -327,7 +331,9 @@ func WritePBRLogWithUsage(c *gin.Context, tokenUsage *PBRTokenUsage) {
 		entry.CacheReadTokens = tokenUsage.CacheReadTokens
 		entry.CacheWriteTokens = tokenUsage.CacheWriteTokens
 		entry.ReasoningTokens = tokenUsage.ReasoningTokens
-		entry.IsStream = tokenUsage.IsStream
+		// usage 是成功路径的二次确认；失败/取消路径没有 usage，必须保留
+		// 入站请求的流式标记（上面的 carrier.IsStream）。
+		entry.IsStream = entry.IsStream || tokenUsage.IsStream
 		entry.EstimatedCost = tokenUsage.EstimatedCost
 		// nil = 调用方未提供峰谷信息，保持兜底 -1（不能用零值判断：
 		// 0 是合法的"命中第 0 个 band"）。
