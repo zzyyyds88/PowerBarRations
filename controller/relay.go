@@ -15,6 +15,7 @@ import (
 	"github.com/zzyyyds88/PowerBarRations/constant"
 	"github.com/zzyyyds88/PowerBarRations/internal/gateway"
 	"github.com/zzyyyds88/PowerBarRations/internal/metrics"
+	"github.com/zzyyyds88/PowerBarRations/internal/privacy/redact"
 	pbrroute "github.com/zzyyyds88/PowerBarRations/internal/route"
 	"github.com/zzyyyds88/PowerBarRations/logger"
 	"github.com/zzyyyds88/PowerBarRations/middleware"
@@ -41,9 +42,11 @@ func maskedClientMessage(err *types.NewAPIError, requestID string) string {
 	return common.MessageWithRequestId(err.MaskSensitiveError(), requestID)
 }
 
-// maskedErrorSummary 生成日志/管理面错误摘要：脱敏后按统一上限做 UTF-8 安全截断。
+// maskedErrorSummary 生成日志/管理面错误摘要：先做密钥级掩码与隐私引擎的
+// secret scrubbing，再按统一上限做 UTF-8 安全截断。上游错误体可能回显凭据
+// 乃至请求片段，只做 token 掩码不足以落库（ADR 0016 D4）。
 func maskedErrorSummary(msg string) string {
-	return common.TruncateUTF8(common.MaskSensitiveInfo(msg), 2048)
+	return common.TruncateUTF8(redact.Scrub(common.MaskSensitiveInfo(msg)), 2048)
 }
 
 func relayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {

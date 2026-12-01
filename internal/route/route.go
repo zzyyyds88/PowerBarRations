@@ -23,6 +23,7 @@ import (
 
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/internal/events"
+	"github.com/zzyyyds88/PowerBarRations/internal/privacy/redact"
 	"github.com/zzyyyds88/PowerBarRations/model"
 	"github.com/zzyyyds88/PowerBarRations/relaykit/types"
 
@@ -1818,8 +1819,10 @@ func truncate(err *types.NewAPIError, max int) string {
 	if err == nil {
 		return ""
 	}
-	// 脱敏后再截断：上游错误体可能回显 Authorization/key，而 attempts 链会进日志与 API
-	msg := err.MaskSensitiveErrorWithStatusCode()
+	// 脱敏后再截断：上游错误体可能回显 Authorization/key 或请求片段，
+	// 而 attempts 链会进日志与 API。密钥级掩码 + secret scrubbing 后再落库
+	// （ADR 0016 D4）。
+	msg := redact.Scrub(err.MaskSensitiveErrorWithStatusCode())
 	return common.TruncateUTF8(msg, max)
 }
 
