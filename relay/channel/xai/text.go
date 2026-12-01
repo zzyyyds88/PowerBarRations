@@ -1,6 +1,7 @@
 package xai
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -40,14 +41,34 @@ func xAIStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	var responseTextBuilder strings.Builder
 	var toolCount int
 	var containStreamUsage bool
+	var streamErr *types.NewAPIError
 
 	helper.SetEventStreamHeaders(c)
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
+		if msg, isErr := helper.IsUpstreamErrorFrame([]byte(data)); isErr {
+			// 流内错误帧：提交前按成员级拒绝换成员；提交后必须返回错误如实
+			// 记 failed_after_commit（ADR 0016 D3、routing-spec §4.4）。
+			if helper.StreamCommitted(c) {
+				helper.MarkStreamReject(c, msg)
+				streamErr = types.NewError(fmt.Errorf("xai stream error: %s", msg), types.ErrorCodeBadResponseBody)
+			} else {
+				streamErr = helper.NewUpstreamStreamRejectError(msg)
+			}
+			sr.Stop(streamErr)
+			return
+		}
+
 		var xAIResp *dto.ChatCompletionsStreamResponse
 		if err := common.UnmarshalJsonStr(data, &xAIResp); err != nil {
 			common.SysLog("error unmarshalling stream response: " + err.Error())
-			sr.Error(err)
+			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+			sr.Stop(streamErr)
+			return
+		}
+		if xAIResp == nil {
+			streamErr = types.NewOpenAIError(fmt.Errorf("empty xai stream chunk"), types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+			sr.Stop(streamErr)
 			return
 		}
 
@@ -66,6 +87,14 @@ func xAIStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			sr.Error(err)
 		}
 	})
+
+	if streamErr != nil {
+		return nil, streamErr
+	}
+	// 非正常结束与零内容帧空流必须返回非 nil（ADR 0016 D3）。
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		return nil, outcomeErr
+	}
 
 	if !containStreamUsage {
 		usage = service.ResponseText2Usage(c, responseTextBuilder.String(), info.UpstreamModelName, info.GetEstimatePromptTokens())

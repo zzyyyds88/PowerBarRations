@@ -102,12 +102,15 @@ func ollamaStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	defer service.CloseResponseBodyGracefully(resp)
 
 	helper.SetEventStreamHeaders(c)
+	// 手写循环必须自己登记终态，收尾才能按真实原因分类（ADR 0016 D3）。
+	info.StreamStatus = relaycommon.NewStreamStatus()
 	scanner := helper.NewStreamScanner(resp.Body)
 	usage := &dto.Usage{}
 	var model = info.UpstreamModelName
 	var responseId = common.GetUUID()
 	var created = time.Now().Unix()
 	var toolCallIndex int
+	sawDone := false
 	start := helper.GenerateStartEmptyResponse(responseId, created, model, nil)
 	if data, err := common.Marshal(start); err == nil {
 		_ = helper.StringData(c, string(data))
@@ -198,10 +201,26 @@ func ollamaStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 		// send [DONE]
 		helper.Done(c)
+		sawDone = true
 		break
 	}
-	if err := scanner.Err(); err != nil && err != io.EOF {
-		logger.LogError(c, "ollama stream scan error: "+err.Error())
+	switch {
+	case c.Request.Context().Err() != nil:
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
+	case scanner.Err() != nil:
+		logger.LogError(c, "ollama stream scan error: "+scanner.Err().Error())
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, scanner.Err())
+	case sawDone:
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
+	default:
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
+	}
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		return usage, outcomeErr
+	}
+	if !sawDone {
+		// 正常 EOF 但没有 done 帧：上游提前断流，不能当成功（ADR 0016 D3）。
+		return usage, types.NewError(fmt.Errorf("ollama stream ended before done frame"), types.ErrorCodeBadResponseBody)
 	}
 	return usage, nil
 }

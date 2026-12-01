@@ -116,11 +116,29 @@ func embeddingResponseBaidu2OpenAI(response *BaiduEmbeddingResponse) *dto.OpenAI
 
 func baiduStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*types.NewAPIError, *dto.Usage) {
 	usage := &dto.Usage{}
+	var streamErr *types.NewAPIError
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		var baiduResponse BaiduChatStreamResponse
 		if err := common.Unmarshal([]byte(data), &baiduResponse); err != nil {
 			common.SysLog("error unmarshalling stream response: " + err.Error())
-			sr.Error(err)
+			streamErr = types.NewError(err, types.ErrorCodeBadResponseBody)
+			sr.Stop(streamErr)
+			return
+		}
+		if baiduResponse.ErrorCode != 0 || baiduResponse.ErrorMsg != "" {
+			// 流内错误帧：提交前按成员级拒绝换成员；提交后必须返回错误如实
+			// 记 failed_after_commit（ADR 0016 D3、routing-spec §4.4）。
+			msg := baiduResponse.ErrorMsg
+			if msg == "" {
+				msg = fmt.Sprintf("baidu error code %d", baiduResponse.ErrorCode)
+			}
+			if helper.StreamCommitted(c) {
+				helper.MarkStreamReject(c, msg)
+				streamErr = types.NewError(fmt.Errorf("baidu stream error: %s", msg), types.ErrorCodeBadResponseBody)
+			} else {
+				streamErr = helper.NewUpstreamStreamRejectError(msg)
+			}
+			sr.Stop(streamErr)
 			return
 		}
 		if baiduResponse.Usage.TotalTokens != 0 {
@@ -135,6 +153,13 @@ func baiduStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 		}
 	})
 	service.CloseResponseBodyGracefully(resp)
+	if streamErr != nil {
+		return streamErr, usage
+	}
+	// 非正常结束与零内容帧空流必须返回非 nil（ADR 0016 D3）。
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		return outcomeErr, usage
+	}
 	return nil, usage
 }
 

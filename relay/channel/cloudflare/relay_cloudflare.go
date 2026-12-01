@@ -34,9 +34,12 @@ func cfStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Res
 	scanner.Split(bufio.ScanLines)
 
 	helper.SetEventStreamHeaders(c)
+	// 手写循环必须自己登记终态，收尾才能按真实原因分类（ADR 0016 D3）。
+	info.StreamStatus = relaycommon.NewStreamStatus()
 	id := helper.GetResponseID(c)
 	var responseText string
 	isFirst := true
+	sawDone := false
 
 	for scanner.Scan() {
 		data := scanner.Text()
@@ -47,6 +50,7 @@ func cfStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Res
 		data = strings.TrimSuffix(data, "\r")
 
 		if data == "[DONE]" {
+			sawDone = true
 			break
 		}
 
@@ -72,10 +76,26 @@ func cfStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Res
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
+	switch {
+	case sawDone:
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonDone, nil)
+	case scanner.Err() != nil:
+		err := scanner.Err()
 		logger.LogError(c, "error_scanning_stream_response: "+err.Error())
+		if c.Request.Context().Err() != nil {
+			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
+		} else {
+			info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonScannerErr, err)
+		}
+	default:
+		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonEOF, nil)
 	}
+
 	usage := service.ResponseText2Usage(c, responseText, info.UpstreamModelName, info.GetEstimatePromptTokens())
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		service.CloseResponseBodyGracefully(resp)
+		return outcomeErr, usage
+	}
 	if info.ShouldIncludeUsage {
 		response := helper.GenerateFinalUsageResponse(id, info.StartTime.Unix(), info.UpstreamModelName, *usage)
 		err := helper.ObjectData(c, response)

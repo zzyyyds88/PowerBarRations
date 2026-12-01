@@ -100,14 +100,24 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 	usage := &dto.Usage{}
 	var lastStreamData []byte
 	var completedImages int64
+	var streamErr *types.NewAPIError
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		raw := common.StringToByteSlice(data)
 		lastStreamData = raw
 		if isOpenAIImageStreamErrorEvent(raw) {
-			// Record the error as a soft error; the scanner drives the final
-			// EndReason. HasErrors() flags the failure for logging/handling.
-			sr.Error(fmt.Errorf("%s", extractOpenAIImageStreamErrorMessage(raw)))
+			msg := extractOpenAIImageStreamErrorMessage(raw)
+			if !helper.StreamCommitted(c) {
+				// 提交前：不转发错误帧，按成员级拒绝交车道换成员（§4.4）。
+				streamErr = helper.NewUpstreamStreamRejectError(msg)
+				sr.Stop(streamErr)
+				return
+			}
+			// 提交后：内容已交付，如实留痕；本次尝试仍然失败，必须以非 nil
+			// 错误收尾（ADR 0016 D3）。
+			helper.MarkStreamReject(c, msg)
+			sr.Error(fmt.Errorf("%s", msg))
+			streamErr = types.NewOpenAIError(fmt.Errorf("%s", msg), types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 		}
 		var chunk struct {
 			Type  string    `json:"type"`
@@ -127,12 +137,6 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 		}
 	})
 
-	// StreamScannerHandler consumes the upstream [DONE]; re-emit it so the
-	// client still receives a terminal data: [DONE].
-	if info.StreamStatus != nil && info.StreamStatus.EndReason == relaycommon.StreamEndReasonDone {
-		helper.Done(c)
-	}
-
 	applyUsagePostProcessing(info, usage, lastStreamData)
 	// Only trust completedImages when upstream finished the stream (done/eof).
 	// On client-side aborts (client_gone, or handler_stop from a failed client
@@ -147,6 +151,21 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 		if upstreamFinished || completedImages > int64(info.RequestedImageCount()) {
 			info.UpdateImageCount(completedImages)
 		}
+	}
+
+	if streamErr != nil {
+		return usage, streamErr
+	}
+	// 上游超时/断连/读流失败与零内容帧空流必须返回非 nil，不能记成功
+	// （ADR 0016 D3）。
+	if outcomeErr := helper.StreamOutcomeError(c, info); outcomeErr != nil {
+		return usage, outcomeErr
+	}
+
+	// StreamScannerHandler consumes the upstream [DONE]; re-emit it so the
+	// client still receives a terminal data: [DONE].
+	if info.StreamStatus != nil && info.StreamStatus.EndReason == relaycommon.StreamEndReasonDone {
+		helper.Done(c)
 	}
 	return usage, nil
 }

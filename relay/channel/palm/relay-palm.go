@@ -52,14 +52,17 @@ func streamResponsePaLM2OpenAI(palmResponse *PaLMChatResponse) *dto.ChatCompleti
 
 func palmStreamHandler(c *gin.Context, resp *http.Response) (*types.NewAPIError, string) {
 	responseText := ""
+	var streamErr error
 	responseId := helper.GetResponseID(c)
 	createdTime := common.GetTimestamp()
 	dataChan := make(chan string)
 	stopChan := make(chan bool)
+	errChan := make(chan error, 1)
 	go func() {
 		responseBody, err := io.ReadAll(resp.Body)
 		if err != nil {
 			common.SysLog("error reading stream response: " + err.Error())
+			errChan <- err
 			stopChan <- true
 			return
 		}
@@ -68,6 +71,7 @@ func palmStreamHandler(c *gin.Context, resp *http.Response) (*types.NewAPIError,
 		err = json.Unmarshal(responseBody, &palmResponse)
 		if err != nil {
 			common.SysLog("error unmarshalling stream response: " + err.Error())
+			errChan <- err
 			stopChan <- true
 			return
 		}
@@ -80,6 +84,7 @@ func palmStreamHandler(c *gin.Context, resp *http.Response) (*types.NewAPIError,
 		jsonResponse, err := json.Marshal(fullTextResponse)
 		if err != nil {
 			common.SysLog("error marshalling stream response: " + err.Error())
+			errChan <- err
 			stopChan <- true
 			return
 		}
@@ -94,12 +99,22 @@ func palmStreamHandler(c *gin.Context, resp *http.Response) (*types.NewAPIError,
 			helper.MarkStreamCommitted(c)
 			return true
 		case <-stopChan:
+			// 上游读流/解析失败不能补 [DONE] 伪装成成功（ADR 0016 D3）。
+			select {
+			case readErr := <-errChan:
+				streamErr = readErr
+				return false
+			default:
+			}
 			c.Render(-1, common.CustomEvent{Data: "data: [DONE]"})
 			helper.MarkStreamCommitted(c)
 			return false
 		}
 	})
 	service.CloseResponseBodyGracefully(resp)
+	if streamErr != nil {
+		return types.NewError(streamErr, types.ErrorCodeBadResponseBody), responseText
+	}
 	return nil, responseText
 }
 
