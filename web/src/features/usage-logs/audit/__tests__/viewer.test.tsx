@@ -529,7 +529,6 @@ it.each([10, 100])(
       id: 1,
       username: 'admin',
       role,
-      permissions: { admin_permissions: { audit: { read: role === 10 } } },
     })
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       data: { items: [], total: 0 },
@@ -586,7 +585,6 @@ it('clears cached records and open details when the admin audit endpoint denies 
     id: 1,
     username: 'admin',
     role: 10,
-    permissions: { admin_permissions: { audit: { read: true } } },
   }
   useAuthStore.getState().auth.setUser(admin)
   const client = new QueryClient({

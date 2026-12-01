@@ -44,7 +44,7 @@ import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { createServerError } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
-import { getApiKeys, searchApiKeys } from '../api'
+import { getApiKeysPage, searchApiKeys } from '../api'
 import {
   API_KEY_STATUS,
   API_KEY_STATUS_OPTIONS,
@@ -268,7 +268,7 @@ export function ApiKeysTable() {
             p: pagination.pageIndex + 1,
             size: pagination.pageSize,
           })
-        : await getApiKeys({
+        : await getApiKeysPage({
             p: pagination.pageIndex + 1,
             size: pagination.pageSize,
           })

@@ -128,15 +128,18 @@ export function UsageInsightsCard(props: { range: PBRResolvedTimeRange }) {
       getPBRStats({ granularity: 'day', from, to, groupBy: 'client' }),
     staleTime: STALE_TIME_MS,
   })
-  const now = props.range.to
-  const heatFrom = now - HEATMAP_DAYS * 86400
+  // 用量日历固定「最近 53 周」（ui-spec §6 概览），不跟随顶部时间区间：
+  // 24h/7d/自定义切换只影响上面的缓存命中率与客户端分布，不把日历整体平移。
+  // 挂载时锚定一次当前时刻，避免每次渲染都换 queryKey。
+  const [heatAnchor] = useState(() => Math.floor(Date.now() / 1000))
+  const heatFrom = heatAnchor - HEATMAP_DAYS * 86400
   const heatQuery = useQuery({
-    queryKey: ['pbr-usage-heatmap', now],
+    queryKey: ['pbr-usage-heatmap', heatAnchor],
     queryFn: () =>
       getPBRStats({
         granularity: 'day',
         from: heatFrom,
-        to: now,
+        to: heatAnchor,
         groupBy: 'lane',
       }),
     staleTime: STALE_TIME_MS,
@@ -190,7 +193,7 @@ export function UsageInsightsCard(props: { range: PBRResolvedTimeRange }) {
       const value = heatValue(bucket, metric)
       days.set(key, (days.get(key) ?? 0) + value)
     }
-    const today = new Date()
+    const today = new Date(heatAnchor * 1000)
     today.setHours(0, 0, 0, 0)
     const start = new Date(today)
     start.setDate(start.getDate() - (HEATMAP_DAYS - 1))
@@ -217,7 +220,7 @@ export function UsageInsightsCard(props: { range: PBRResolvedTimeRange }) {
       weeks.push(column)
     }
     return { weeks, monthLabels, max }
-  }, [heatQuery.data, metric])
+  }, [heatQuery.data, metric, heatAnchor])
 
   const loading =
     windowQuery.isLoading || clientQuery.isLoading || heatQuery.isLoading

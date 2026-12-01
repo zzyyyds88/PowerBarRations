@@ -41,6 +41,8 @@ import { ProgressRing } from '@/components/charts'
 import { ErrorState } from '@/components/error-state'
 import { formatCostYuan } from '@/features/keys/lib/cost'
 import { getSuccessRateColor } from '@/features/performance-metrics/lib/format'
+import { EMPTY_VALUE, formatTokenRate } from '@/lib/format'
+import { getServerErrorDescription } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import {
@@ -76,18 +78,10 @@ const WINDOW_GROUP_BY: PBRStatsGroupBy = 'model'
 const ROW_GRID =
   'grid grid-cols-2 items-center gap-x-3 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_5rem_8rem_7rem_7rem_7rem]'
 
-/** 每秒 token 数的统一显示；无样本返回 null。 */
-function formatRate(perSecond: number): string | null {
-  if (!Number.isFinite(perSecond) || perSecond <= 0) return null
-  if (perSecond >= 1000) return `${(perSecond / 1000).toFixed(1)}k tok/s`
-  if (perSecond >= 10) return `${perSecond.toFixed(1)} tok/s`
-  if (perSecond < 0.01) return '<0.01 tok/s'
-  return `${perSecond.toFixed(2)} tok/s`
-}
-
 /** 近 15 分钟总 token 速度：窗口内 tokens_total / 900，单位 tok/s。 */
-function formatTokenRate(tokensTotal: number): string | null {
-  return formatRate(tokensTotal / THROUGHPUT_WINDOW_SECONDS)
+function formatWindowTokenRate(tokensTotal: number): string | null {
+  const rate = formatTokenRate(tokensTotal / THROUGHPUT_WINDOW_SECONDS)
+  return rate === EMPTY_VALUE ? null : rate
 }
 
 function SummaryStat(props: {
@@ -268,9 +262,10 @@ export function ModelHealthPanel(props: { range: PBRResolvedTimeRange }) {
       </div>
       <ul className='divide-border divide-y' aria-label={t('Model health')}>
         {rows.map((item) => {
-          const outputSpeed = formatRate(item.output_tokens_per_second) ?? '—'
+          const outputSpeed = formatTokenRate(item.output_tokens_per_second)
           const liveThroughput =
-            formatTokenRate(throughputByModel.get(item.model) ?? 0) ?? '—'
+            formatWindowTokenRate(throughputByModel.get(item.model) ?? 0) ??
+            EMPTY_VALUE
           return (
             <li key={item.model} className={cn(ROW_GRID, 'py-2')}>
               <span
@@ -315,6 +310,7 @@ export function ModelHealthPanel(props: { range: PBRResolvedTimeRange }) {
       <ErrorState
         className='min-h-[200px]'
         title={t('Failed to load')}
+        description={getServerErrorDescription(statusQuery.error)}
         onRetry={() => void statusQuery.refetch()}
       />
     )

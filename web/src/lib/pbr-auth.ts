@@ -36,13 +36,16 @@ auth store 的 user/accessToken/session 字段）无需改动即可工作。
 access token（仅用于满足前端类型与请求头）与会话描述。真正的鉴权由 Cookie 承载。
 */
 
+import { t } from 'i18next'
+
 import type { AuthBundle, AuthUser } from '@/stores/auth-store'
 
-/** PBR 是单用户网关：合成一个"管理员"身份，权限为最高。 */
+/** PBR 是单用户网关：只合成一个身份标识，不再伪造多用户显示名与资料。 */
 export const PBR_ADMIN_USER: AuthUser = {
   id: 1,
   username: 'admin',
-  display_name: '管理员',
+  // 单用户网关只有一个身份；保留 role 供「全部/仅自己」等视图门控使用，
+  // 后端仍是唯一的权限边界。
   role: 100, // ROLE.SUPER_ADMIN，见 src/lib/roles.ts
 }
 
@@ -87,7 +90,9 @@ export async function getPBRSetupStatus(): Promise<PBRSetupStatus> {
     credentials: 'same-origin',
     cache: 'no-store',
   })
-  if (!res.ok) throw new Error(`setup status request failed: ${res.status}`)
+  if (!res.ok) {
+    throw new Error(`${t('Request failed')} (${res.status})`)
+  }
   return (await res.json()) as PBRSetupStatus
 }
 
@@ -106,7 +111,9 @@ export async function submitPBRSetup(
     error?: { message?: string }
   }
   if (!res.ok) {
-    throw new Error(body.error?.message || `setup failed: ${res.status}`)
+    throw new Error(
+      body.error?.message || `${t('Setup failed')} (${res.status})`
+    )
   }
   return body
 }
@@ -174,7 +181,7 @@ export async function pbrLogin(password: string): Promise<AuthBundle> {
     error?: { message?: string }
   }
   if (!res.ok) {
-    throw new Error(body.error?.message || '登录失败')
+    throw new Error(body.error?.message || t('Login failed'))
   }
   return buildPBRBundle()
 }

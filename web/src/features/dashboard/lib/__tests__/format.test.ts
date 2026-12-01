@@ -48,7 +48,7 @@ describe('formatModelThroughput', () => {
 
   it('keeps the raw formatter behavior for callers that already gate samples', () => {
     expect(formatThroughputTps(41.2)).toBe('41.2 tok/s')
-    expect(formatThroughputTps(0)).toBe('-')
+    expect(formatThroughputTps(0)).toBe('—')
   })
 })
 

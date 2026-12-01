@@ -36,10 +36,6 @@ export function resolveLogsViewAccess(
 }
 
 interface UsageLogsContextValue {
-  selectedUserId: number | null
-  setSelectedUserId: (userId: number | null) => void
-  userInfoDialogOpen: boolean
-  setUserInfoDialogOpen: (open: boolean) => void
   sensitiveVisible: boolean
   setSensitiveVisible: (visible: boolean) => void
   viewScope: LogsViewScope
@@ -53,8 +49,6 @@ const UsageLogsContext = createContext<UsageLogsContextValue | undefined>(
 )
 
 export function UsageLogsProvider({ children }: { children: ReactNode }) {
-  const [selectedUserId, setSelectedUserId] = useState<number | null>(null)
-  const [userInfoDialogOpen, setUserInfoDialogOpen] = useState(false)
   const [sensitiveVisible, setSensitiveVisible] = useState(true)
   const [viewScope, setViewScope] = useState<LogsViewScope>('all')
   // ui-spec §6 日志：tail defaults to Off and survives filter/pagination changes
@@ -64,10 +58,6 @@ export function UsageLogsProvider({ children }: { children: ReactNode }) {
   return (
     <UsageLogsContext.Provider
       value={{
-        selectedUserId,
-        setSelectedUserId,
-        userInfoDialogOpen,
-        setUserInfoDialogOpen,
         sensitiveVisible,
         setSensitiveVisible,
         viewScope,

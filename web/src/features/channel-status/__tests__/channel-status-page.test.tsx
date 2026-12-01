@@ -221,9 +221,54 @@ describe('渠道状态页', () => {
     expect(screen.getAllByText(/620ms/).length).toBeGreaterThan(0)
     expect(screen.getByText('41.2 tok/s')).toBeInTheDocument()
 
-    // 无样本模型不显示 0%。
+    // 无样本模型不显示 0%，统一用 em dash 占位。
     expect(screen.getByText('model-beta')).toBeInTheDocument()
-    expect(screen.getAllByText('-').length).toBeGreaterThanOrEqual(3)
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('derives health from backend runtime fields, not a frontend success-rate threshold', async () => {
+    // 运行态全部可用、后端 degraded=false，只是窗口成功率偏低（0.5）：
+    // 状态必须是 Serving —— 健康结论由后端给，前端不再用成功率阈值自行标黄。
+    stubPage({
+      items: [
+        {
+          ...STATUS_ITEMS[0],
+          requests: 100,
+          failures: 50,
+          success_rate: 0.5,
+        },
+      ],
+    })
+    renderPage()
+
+    expect(await screen.findByText('channel-a')).toBeInTheDocument()
+    expect(screen.getByText('Serving')).toBeInTheDocument()
+    expect(screen.queryByText('Degraded')).not.toBeInTheDocument()
+    // 成功率仍作为独立指标展示（50.00%），只是不参与健康判定。
+    expect(screen.getAllByText('50.00%').length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('does not fetch per-channel details until a row is expanded', async () => {
+    stubPage()
+    renderPage()
+
+    await screen.findByText('channel-a')
+    // 未展开时不请求单渠道详情，避免 N+1。
+    const detailCalls = () =>
+      mockedGet.mock.calls.filter(
+        ([url]) =>
+          typeof url === 'string' &&
+          url.startsWith('/api/channels/') &&
+          url !== STATUS_LIST_URL &&
+          url.endsWith('/status')
+      )
+    expect(detailCalls()).toHaveLength(0)
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: /channel-a/i }))
+    await screen.findByText('model-alpha')
+    expect(detailCalls()).toHaveLength(1)
   })
 
   it('refetches the channels with the newly selected window', async () => {

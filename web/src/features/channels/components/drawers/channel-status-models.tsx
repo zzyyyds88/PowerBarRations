@@ -22,7 +22,7 @@ For commercial licensing, please contact support@quantumnous.com
 
 这是渠道状态的主内容：抽屉里作为独立一块（当前状态之后、窗口概览之前），
 状态页里作为行内可展开表复用同一实现。无样本（`requests = 0`）与 `output_tps = 0`
-一律显示 `-`，不显示 0 误导——"还没数据"和"速度是 0"是两回事。
+一律显示 `—`，不显示 0 误导——"还没数据"和"速度是 0"是两回事。
 */
 import { Gauge } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -88,9 +88,7 @@ export function ChannelStatusModelsTable(props: {
               {formatModelSuccessRate(model)}
             </TableCell>
             <TableCell className='whitespace-nowrap tabular-nums'>
-              {model.p50_total_ms > 0
-                ? formatDurationMs(model.p50_total_ms)
-                : '-'}
+              {formatDurationMs(model.p50_total_ms)}
             </TableCell>
             <TableCell className='whitespace-nowrap tabular-nums'>
               {formatDurationMs(model.avg_ttft_ms)}

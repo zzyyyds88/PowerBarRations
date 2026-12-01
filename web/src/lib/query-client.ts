@@ -19,7 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 
 import { handleServerError } from './handle-server-error'
-import { getServerErrorStatus } from './server-error-message'
+import {
+  getServerErrorStatus,
+  isServerErrorCancelled,
+} from './server-error-message'
 
 interface ErrorNotificationMeta extends Record<string, unknown> {
   /** Disable automatic notifications when a caller presents the failure itself. */
@@ -40,8 +43,15 @@ export function createAppQueryClient(
     defaultOptions: {
       queries: {
         retry: (failureCount, error) => {
-          if (import.meta.env.DEV || failureCount > 3) return false
-          return ![401, 403].includes(getServerErrorStatus(error) ?? 0)
+          // 开发环境保持快速失败；最多重试 3 次。
+          if (import.meta.env.DEV || failureCount >= 3) return false
+          // 主动取消不是失败，不应重试。
+          if (isServerErrorCancelled(error)) return false
+          const status = getServerErrorStatus(error)
+          // 无 HTTP 状态码：网络错误、超时、连接被拒等暂态失败，值得重试。
+          if (status == null) return true
+          // 5xx 与 429（限流）可恢复；其余 4xx 是确定性失败，立即交给调用方。
+          return status >= 500 || status === 429
         },
         refetchOnWindowFocus: false,
         staleTime: 10 * 1000,

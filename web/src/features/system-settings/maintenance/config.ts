@@ -53,6 +53,9 @@ export const HEADER_NAV_DEFAULT: HeaderNavModulesConfig = {
   about: true,
 }
 
+// 只保留当前 IA 真实存在的区块与模块（ui-spec v2）：chat / console / admin。
+// 已否定方向的模块（topup、redemption、user、subscription、personal.security）
+// 不再出现在默认配置里，避免渲染出并不存在的开关。
 export const SIDEBAR_MODULES_DEFAULT: SidebarModulesAdminConfig = {
   chat: {
     enabled: true,
@@ -67,20 +70,11 @@ export const SIDEBAR_MODULES_DEFAULT: SidebarModulesAdminConfig = {
     audit: true,
     task: true,
   },
-  personal: {
-    enabled: true,
-    topup: true,
-    personal: true,
-    security: true,
-  },
   admin: {
     enabled: true,
     channel: true,
     models: true,
-    redemption: true,
-    user: true,
     setting: true,
-    subscription: true,
   },
 }
 

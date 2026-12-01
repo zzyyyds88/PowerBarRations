@@ -21,47 +21,33 @@ import { useTranslation } from 'react-i18next'
 import { WorkspacePage } from '@/components/workspace-page'
 import { usePageUrlState } from '@/hooks/use-page-url-state'
 
-import { UserInfoDialog } from './components/dialogs/user-info-dialog'
 import { RequestLogsExportMenu } from './components/request-logs-export-menu'
 import { RequestLogsTailSelect } from './components/request-logs-tail-select'
-import {
-  UsageLogsProvider,
-  useUsageLogsContext,
-} from './components/usage-logs-provider'
+import { UsageLogsProvider } from './components/usage-logs-provider'
 import { UsageLogsTable } from './components/usage-logs-table'
 
 function UsageLogsContent() {
   const { t } = useTranslation()
   const { search } = usePageUrlState()
-  const { selectedUserId, userInfoDialogOpen, setUserInfoDialogOpen } =
-    useUsageLogsContext()
 
   return (
-    <>
-      <WorkspacePage
-        title={t('Request logs')}
-        description={t('Every model-face request, including attempt chains.')}
-        actions={
-          <div className='flex flex-wrap items-center justify-end gap-2'>
-            <RequestLogsTailSelect />
-            <RequestLogsExportMenu search={search} />
-          </div>
-        }
-        fixedContent
-      >
-        <div className='flex h-full min-h-0 flex-col'>
-          <div className='min-h-0 flex-1'>
-            <UsageLogsTable logCategory='pbr' />
-          </div>
+    <WorkspacePage
+      title={t('Request logs')}
+      description={t('Every model-face request, including attempt chains.')}
+      actions={
+        <div className='flex flex-wrap items-center justify-end gap-2'>
+          <RequestLogsTailSelect />
+          <RequestLogsExportMenu search={search} />
         </div>
-      </WorkspacePage>
-
-      <UserInfoDialog
-        userId={selectedUserId}
-        open={userInfoDialogOpen}
-        onOpenChange={setUserInfoDialogOpen}
-      />
-    </>
+      }
+      fixedContent
+    >
+      <div className='flex h-full min-h-0 flex-col'>
+        <div className='min-h-0 flex-1'>
+          <UsageLogsTable logCategory='pbr' />
+        </div>
+      </div>
+    </WorkspacePage>
   )
 }
 

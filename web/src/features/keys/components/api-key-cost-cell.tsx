@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import { EMPTY_VALUE } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { formatCostYuan } from '../lib/cost'
@@ -35,13 +36,13 @@ type ApiKeyCostCellProps = {
 export function ApiKeyCostCell(props: ApiKeyCostCellProps) {
   const { t } = useTranslation()
   const available = props.apiKey.cost_available !== false
-  const formatted = available ? formatCostYuan(props.apiKey.cost) : '-'
+  const formatted = available ? formatCostYuan(props.apiKey.cost) : EMPTY_VALUE
   const title = available ? formatted : t('Unavailable')
 
   if (props.variant === 'card') {
     return (
       <div className='flex min-w-0 items-center justify-between gap-2 text-xs'>
-        <span className='text-muted-foreground'>{t('Consumed')} (¥)</span>
+        <span className='text-muted-foreground'>{t('Consumed')}</span>
         <span
           data-slot='api-key-cost'
           className='min-w-0 truncate text-right tabular-nums'

@@ -109,8 +109,9 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
     {
       id: 'cost',
       accessorKey: 'cost',
-      // 消耗 = 该令牌的上游折算花费（元）；列头固定 ¥，后端 cost 即以元计。
-      header: `${t('Cost')} (¥)`,
+      // 消耗 = 该令牌的上游折算花费（元）；金额格式化统一在 `@/lib/format`，
+      // 列头不再硬编码货币符号（值本身已带 ¥ 或占位符）。
+      header: t('Cost'),
       cell: ({ row }) => <ApiKeyCostCell apiKey={row.original} />,
       size: 90,
       minSize: 90,

@@ -19,14 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 /**
  * Utility functions for usage logs feature
  */
-import { getAllLogs, getUserLogs } from '../api'
 import {
   LOG_TYPES,
   DISPLAYABLE_LOG_TYPES,
   TIMING_LOG_TYPES,
 } from '../constants'
 import { listPBRRequestLogsPaged } from '../pbr/pbr-logs-api'
-import type { GetLogsParams, GetLogsResponse, FetchLogsConfig } from '../types'
+import type { GetLogsResponse, FetchLogsConfig } from '../types'
 import { mapPBRLogsResponse } from './pbr-mapper'
 
 export { buildQueryParams } from './query-params'
@@ -110,88 +109,6 @@ function buildTimeRangeParams(
   }
 }
 
-/**
- * Build API params from search params and column filters (for common logs)
- */
-export function buildApiParams(config: {
-  page: number
-  pageSize: number
-  searchParams: Record<string, unknown>
-  columnFilters?: Array<{ id: string; value: unknown }>
-  isAdmin: boolean
-}): GetLogsParams {
-  const { page, pageSize, searchParams, columnFilters = [], isAdmin } = config
-
-  // Helper to process type parameter (single value from array)
-  const processType = (value: unknown): number | undefined => {
-    const parseType = (raw: unknown): number | undefined => {
-      const type = Number(raw)
-      return Number.isFinite(type) ? type : undefined
-    }
-
-    if (Array.isArray(value) && value.length === 1) {
-      return parseType(value[0])
-    }
-    if (typeof value === 'string' && value !== '') {
-      return parseType(value)
-    }
-    return undefined
-  }
-
-  // Build base params from search params
-  const params: GetLogsParams = {
-    p: page,
-    page_size: pageSize,
-    ...(searchParams.type ? { type: processType(searchParams.type) } : {}),
-    ...(searchParams.model ? { model_name: String(searchParams.model) } : {}),
-    ...(searchParams.token ? { token_name: String(searchParams.token) } : {}),
-    ...(searchParams.group ? { group: String(searchParams.group) } : {}),
-    ...(isAdmin && searchParams.channel
-      ? { channel: Number(searchParams.channel) || 0 }
-      : {}),
-    ...(isAdmin && searchParams.username
-      ? { username: String(searchParams.username) }
-      : {}),
-    ...(searchParams.requestId
-      ? { request_id: String(searchParams.requestId) }
-      : {}),
-    ...(searchParams.upstreamRequestId
-      ? { upstream_request_id: String(searchParams.upstreamRequestId) }
-      : {}),
-    ...buildTimeRangeParams(searchParams, false),
-  }
-
-  // Override with column filters if present
-  if (columnFilters.length > 0) {
-    columnFilters.forEach(({ id, value }) => {
-      if (value === undefined || value === null || value === '') return
-
-      switch (id) {
-        case 'type':
-          params.type = processType(value)
-          break
-        case 'model_name':
-          params.model_name = String(value)
-          break
-        case 'token_name':
-          params.token_name = String(value)
-          break
-        case 'group':
-          params.group = String(value)
-          break
-        case 'channel':
-          if (isAdmin) params.channel = Number(value) || 0
-          break
-        case 'username':
-          if (isAdmin) params.username = String(value)
-          break
-      }
-    })
-  }
-
-  return params
-}
-
 // ============================================================================
 // Data Fetching
 // ============================================================================
@@ -202,60 +119,40 @@ export function buildApiParams(config: {
 export async function fetchLogsByCategory(
   config: FetchLogsConfig
 ): Promise<GetLogsResponse> {
-  const { logCategory, isAdmin, page, pageSize, searchParams, columnFilters } =
-    config
+  const { logCategory, page, pageSize, searchParams } = config
 
   // PBR 统一日志表（ui-spec §6.6）：经 mapPBRLogToUsageLog 塑成 UsageLog 形状，
   // 复用 common-logs-columns。筛选维度是车道/渠道(名)/令牌/模型/成功与否 + 时间范围。
-  if (logCategory === 'pbr') {
-    const timeRange = buildTimeRangeParams(searchParams, false)
-    let success: boolean | undefined
-    if (searchParams.success === 'true') {
-      success = true
-    } else if (searchParams.success === 'false') {
-      success = false
-    }
-    let masked: boolean | undefined
-    if (searchParams.masked === 'true') {
-      masked = true
-    } else if (searchParams.masked === 'false') {
-      masked = false
-    }
-    const res = await listPBRRequestLogsPaged({
-      page,
-      page_size: pageSize,
-      lane: String(searchParams.lane ?? ''),
-      channel: String(searchParams.channel ?? ''),
-      key: String(searchParams.key ?? ''),
-      model: String(searchParams.model ?? ''),
-      client: String(searchParams.client ?? ''),
-      session: String(searchParams.session ?? ''),
-      success,
-      masked,
-      since: timeRange.start_timestamp,
-      until: timeRange.end_timestamp,
-    })
-    return mapPBRLogsResponse(res)
+  // `common`（基座旧 logs 表）与计费面一起删除：该表已停写，旧读端点不再有数据源。
+  if (logCategory !== 'pbr') {
+    throw new Error('unsupported log category')
   }
-
-  if (logCategory === 'common') {
-    const params = buildApiParams({
-      page,
-      pageSize,
-      searchParams,
-      columnFilters,
-      isAdmin,
-    })
-    return isAdmin ? await getAllLogs(params) : await getUserLogs(params)
+  const timeRange = buildTimeRangeParams(searchParams, false)
+  let success: boolean | undefined
+  if (searchParams.success === 'true') {
+    success = true
+  } else if (searchParams.success === 'false') {
+    success = false
   }
-
-  // 兜底（当前 PBR 是唯一分节，common 无数据源）。
-  const params = buildApiParams({
+  let masked: boolean | undefined
+  if (searchParams.masked === 'true') {
+    masked = true
+  } else if (searchParams.masked === 'false') {
+    masked = false
+  }
+  const res = await listPBRRequestLogsPaged({
     page,
-    pageSize,
-    searchParams,
-    columnFilters,
-    isAdmin,
+    page_size: pageSize,
+    lane: String(searchParams.lane ?? ''),
+    channel: String(searchParams.channel ?? ''),
+    key: String(searchParams.key ?? ''),
+    model: String(searchParams.model ?? ''),
+    client: String(searchParams.client ?? ''),
+    session: String(searchParams.session ?? ''),
+    success,
+    masked,
+    since: timeRange.start_timestamp,
+    until: timeRange.end_timestamp,
   })
-  return isAdmin ? await getAllLogs(params) : await getUserLogs(params)
+  return mapPBRLogsResponse(res)
 }

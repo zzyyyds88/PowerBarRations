@@ -18,8 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { AuthUser } from '@/stores/auth-store'
 
-import { ROLE } from './roles'
-
 export type AdminPermissionMatrix = Record<string, Record<string, boolean>>
 export type AdminCapabilities = AdminPermissionMatrix
 
@@ -73,14 +71,16 @@ export const EMPTY_PERMISSION_CATALOG: PermissionCatalog = {
   roles: [],
 }
 
+/**
+ * PBR 只有单一管理身份：持有会话即可执行管理动作，不再按多用户角色/权限矩阵判定。
+ * 保留 `(user, resource, action)` 形状，供现有调用点与权限编辑器继续复用。
+ */
 export function hasPermission(
   user: AuthUser | null | undefined,
-  resource: string,
-  action: string
+  _resource: string,
+  _action: string
 ): boolean {
-  if (!user) return false
-  if (user.role === ROLE.SUPER_ADMIN) return true
-  return user.permissions?.admin_permissions?.[resource]?.[action] === true
+  return Boolean(user)
 }
 
 // roleGrants returns the baseline grant matrix for the given role key.
