@@ -600,6 +600,9 @@ type pbrAttemptTimeout struct {
 	// 解除（见 sseFirstEventDetector），非首字节。
 	stopOnFirstRead bool
 	stopped         bool
+	// budgetLimited 标记本次等待被请求级预算截断（而不是成员配置超时）。
+	// 触发后按 request_timeout 收尾，而不是成员级 upstream_timeout（ADR 0016 D5）。
+	budgetLimited bool
 	// fired 标记"超时时钟已到"。用它把底层 context.Canceled 翻译成 DeadlineExceeded，
 	// 否则我方超时与"客户端取消"在错误层完全同形，会被判成 canceled（不换人、不冷却）。
 	fired atomic.Bool
@@ -610,15 +613,28 @@ func startPBRAttemptTimeout(c *gin.Context, req *http.Request, isStream bool) (*
 	if isStream {
 		seconds = common2.GetContextKeyInt(c, rootconstant.ContextKeyPBRStreamFirstEventTimeout)
 	}
-	if seconds <= 0 {
+	duration := time.Duration(seconds) * time.Second
+	budgetLimited := false
+	if deadlineMs := common2.GetContextKeyInt(c, rootconstant.ContextKeyPBRRequestDeadlineMs); deadlineMs > 0 {
+		remaining := time.Until(time.UnixMilli(int64(deadlineMs)))
+		if remaining <= 0 {
+			remaining = time.Millisecond
+		}
+		if duration <= 0 || remaining < duration {
+			duration = remaining
+			budgetLimited = true
+		}
+	}
+	if duration <= 0 {
 		return req, nil
 	}
 	ctx, cancel := context.WithCancel(req.Context())
 	timeout := &pbrAttemptTimeout{
 		cancel:          cancel,
 		stopOnFirstRead: isStream,
+		budgetLimited:   budgetLimited,
 	}
-	timeout.timer = time.AfterFunc(time.Duration(seconds)*time.Second, func() {
+	timeout.timer = time.AfterFunc(duration, func() {
 		timeout.fired.Store(true)
 		cancel()
 	})
@@ -640,6 +656,13 @@ func (t *pbrAttemptTimeout) wrap(err error) error {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	if t.budgetLimited {
+		// 请求级预算截断了本次等待：这是网关预算到期，不是成员慢。
+		// 直接返回带 504 + request_timeout 的结构化错误，Classify 归
+		// KindRequestTimeout，不冷却/不熔断任何成员（ADR 0016 D5）。
+		return types.NewErrorWithStatusCode(context.DeadlineExceeded,
+			types.ErrorCodeRequestTimeout, http.StatusGatewayTimeout, types.ErrOptionWithSkipRetry())
 	}
 	// 双 %w：既让上层按超时分类（Classify 识别 LocalAttemptTimeout marker），
 	// 又保留底层原因供日志/attempts 链排障。

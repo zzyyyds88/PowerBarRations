@@ -46,6 +46,9 @@ const (
 	ContextKeyPBRNonStreamTimeout ContextKey = "pbr_non_stream_timeout"
 	// ContextKeyPBRStreamFirstEventTimeout 本次尝试的流式首事件超时（秒），0 = 不设。
 	ContextKeyPBRStreamFirstEventTimeout ContextKey = "pbr_stream_first_event_timeout"
+	// ContextKeyPBRRequestDeadlineMs 请求级选路预算截止（Unix ms，0/缺省 = 不设）。
+	// 单次上游等待必须取 min(成员配置, 剩余预算)，超预算按请求超时收尾（ADR 0016 D5）。
+	ContextKeyPBRRequestDeadlineMs ContextKey = "pbr_request_deadline_ms"
 	// ContextKeyPBRKeyId / ContextKeyPBRKeyName 模型面本次使用的客户端密钥身份（分账与日志归属）。
 	ContextKeyPBRKeyId   ContextKey = "pbr_key_id"
 	ContextKeyPBRKeyName ContextKey = "pbr_key_name"

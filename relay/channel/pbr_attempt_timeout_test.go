@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zzyyyds88/PowerBarRations/common"
 	rootconstant "github.com/zzyyyds88/PowerBarRations/constant"
+	"github.com/zzyyyds88/PowerBarRations/relaykit/types"
 )
 
 // PBR 每成员超时必须区分"我方计时器触发"与"客户端断开"（routing-spec §8）：
@@ -74,5 +75,35 @@ func TestStartPBRAttemptTimeoutUsesStreamKeyAndFires(t *testing.T) {
 		assert.ErrorIs(t, timeout.wrap(req.Context().Err()), context.DeadlineExceeded)
 	case <-time.After(3 * time.Second):
 		t.Fatal("流式首事件超时未在预期时间内触发")
+	}
+}
+
+// 请求级预算小于成员超时配置时，单次等待必须被截断，并按 request_timeout
+// 收尾（而不是成员级 upstream_timeout）。ADR 0016 D5。
+func TestAttemptTimeoutClampedByRequestBudget(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	base := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	c.Request = base
+	common.SetContextKey(c, rootconstant.ContextKeyPBRNonStreamTimeout, 60)
+	common.SetContextKey(c, rootconstant.ContextKeyPBRRequestDeadlineMs,
+		int(time.Now().Add(20*time.Millisecond).UnixMilli()))
+
+	req, timeout := startPBRAttemptTimeout(c, base, false)
+	require.NotNil(t, timeout)
+	defer timeout.close()
+	require.True(t, timeout.budgetLimited, "成员超时 60s 必须被预算截断")
+
+	select {
+	case <-req.Context().Done():
+		assert.True(t, timeout.fired.Load())
+		wrapped := timeout.wrap(req.Context().Err())
+		var apiErr *types.NewAPIError
+		require.ErrorAs(t, wrapped, &apiErr)
+		assert.Equal(t, types.ErrorCodeRequestTimeout, apiErr.GetErrorCode())
+		assert.Equal(t, http.StatusGatewayTimeout, apiErr.StatusCode)
+	case <-time.After(3 * time.Second):
+		t.Fatal("请求预算未截断成员超时")
 	}
 }
