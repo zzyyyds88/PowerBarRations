@@ -62,7 +62,8 @@ func GetChannelSpeed(c *gin.Context) {
 	}
 	items, err := channelSpeedRows(from, to)
 	if err != nil {
-		writeAPIError(c, err)
+		// 查询失败必须是显式 503，不能把数据库故障渲染成"各渠道速度为零"。
+		writeStatsUnavailable(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"from": from, "to": to, "items": items})
@@ -76,7 +77,10 @@ func channelSpeedRows(from, until int64) ([]channelSpeedItem, error) {
 	if model.DB == nil {
 		return []channelSpeedItem{}, nil
 	}
-	metrics := groupedMetricRows(from, until, "member_channel_name")
+	metrics, err := groupedMetricRows(from, until, "member_channel_name")
+	if err != nil {
+		return nil, err
+	}
 	byChannel := make(map[string]groupedMetricRow, len(metrics))
 	for _, metric := range metrics {
 		byChannel[metric.Key] = metric
