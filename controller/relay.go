@@ -552,10 +552,23 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, pbrState *pbrroute.
 // 原样透传（车道没有停摆，不登记 lane_unavailable）；否则按 §4.2 合成 503
 // 并登记车道级停摆事件。
 func noChannelError(info *relaycommon.RelayInfo, state *pbrroute.State) *types.NewAPIError {
-	// routing-spec §4.2 例外：最后一次尝试是 upstream_reject（每条试过的腿都拒绝了
-	// 这份请求）时，把该上游错误**原样返回客户端**，不合成 503——语义如实，
-	// 且下游按"不可重试"立刻降级，不会为必然失败的请求反复重打整条成员链。
-	if info.LastError != nil && pbrroute.Classify(info.LastError) == pbrroute.KindUpstreamReject {
+	// routing-spec §4.2：只有"真正发起过尝试 + 所有尝试都是 upstream_reject +
+	// 没有成员因运行态被跳过"时，才把最后一次上游错误原样返回客户端。
+	// 只看 LastError 会把"成员超时/冷却/跳过后的兜底成员 400"误报成请求不合法，
+	// 客户端据此 retryable=false 直接放弃（2026-12-01 实证）。
+	if state != nil {
+		exhaustion := state.Exhaustion()
+		if exhaustion.BudgetExhausted {
+			return pbrroute.GatewayBudgetError(info.OriginModelName)
+		}
+		if exhaustion.Attempted && exhaustion.RejectOnly && !exhaustion.TransientSkipped &&
+			info.LastError != nil &&
+			pbrroute.Classify(info.LastError) == pbrroute.KindUpstreamReject {
+			return info.LastError
+		}
+	} else if info.LastError != nil &&
+		pbrroute.Classify(info.LastError) == pbrroute.KindUpstreamReject {
+		// 无请求态（兼容测试/内部入口）：退回旧口径。
 		return info.LastError
 	}
 	// 真正的车道不可用：登记一次车道级事件（同一停摆期只发一次，routing-spec §7）。

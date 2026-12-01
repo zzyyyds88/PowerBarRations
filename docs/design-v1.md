@@ -370,6 +370,11 @@ type LaneRelayConfig struct {
   期间该成员仍 `available=true`、只在本轮排到后面。`Retry-After` 超过 60s 时不等待：
   原样透传该 429 与 `Retry-After` 头，不换成员、不合成 503。关键词命中欠费/额度的 429 归
   `hard_quota`，仍走长冷却（账号状态，与并发无关）。
+- **成员配置不匹配写冷却**（2026-12-01 立，routing-spec §4.1.4）：上游明确说"套餐里没有这个模型"
+  时归 `config_invalid`，写 `reject_cooldown_seconds` 冷却并记录冷却原因；panic 不得覆写，
+  也不得成为请求级 400 透传的依据。
+- **请求级选路预算**（2026-12-01 立，routing-spec §8）：入口起 240s 总预算只约束首个内容帧提交前的
+  成员切换/重试；到期返回 504 `request_timeout`，避免多个 120s 成员超时串行叠成客户端超时。
 - 切换成功后按 `AffinitySeconds` 粘住当前成员，避免抖动；成员失败立即结束亲和。
 - 进程内保存；重启清空属可接受语义，README 写明。
 
@@ -466,7 +471,10 @@ routing-spec §3.2）。要点：
   标记为已提交失败（记失败、不重试、不二次写）。
 - **自动禁用按分类白名单**：只有 `hard_auth` / `hard_quota` 可触发，且状态码范围禁止 429/5xx；
   该判定必须先于 `IsChannelError`/`channel:` 前缀匹配，`timeout`（`channel:response_time_exceeded`）
-  与 5xx/429 一律不得自动禁用渠道。
+  与 5xx/429 一律不得自动禁用渠道。`config_invalid` 同样不得触发自动禁用——它是车道成员映射问题。
+- **耗尽收尾看证据，不看"最后一次"**（2026-12-01 立，routing-spec §4.2）：只有所有真正发起过的尝试
+  都是 `upstream_reject` 且没有成员因运行态被跳过时，才透传上游 400；否则 503。
+  请求级预算到期返回 504 `request_timeout`。禁止把成员级 400 当作整个请求的结论。
 
 ---
 

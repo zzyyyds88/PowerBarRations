@@ -103,6 +103,10 @@ const (
 	KindTimeout   ErrorKind = "timeout"
 	KindHardAuth  ErrorKind = "hard_auth"
 	KindHardQuota ErrorKind = "hard_quota"
+	// KindConfigInvalid 成员映射与上游套餐/模型清单不匹配（routing-spec §4.1.4）：
+	// 400/403/404 且报文明确说"没有这个模型"。换成员、写 reject_cooldown_seconds
+	// 冷却（原因 config_invalid），不计熔断分/连续拒绝，永不作为请求级透传。
+	KindConfigInvalid ErrorKind = "config_invalid"
 	// KindUpstreamReject 上游对"该成员"的拒绝（routing-spec §4.1/§4.4）：400/422，
 	// 或提交前的流内 error 帧。确定性错误（同一份请求体再打仍是拒绝），
 	// 但换一条腿可能就过——所以换成员、同一成员不重试；成员本身无过错——
@@ -115,6 +119,9 @@ const (
 	// **只用于请求日志**：不是成员失败分类，不写冷却、不计熔断，成员
 	// last_error_kind 不出现该值。
 	KindLocalThrottle ErrorKind = "local_throttle"
+	// KindRequestTimeout 请求级选路预算到期（routing-spec §8）。HTTP 504，
+	// 只用于请求日志；不写成员运行态、不登记 lane_unavailable。
+	KindRequestTimeout ErrorKind = "request_timeout"
 )
 
 // quotaKeywordMatcher 由外部注入的"欠费/额度"关键词判定（deployment 私有条目）。
@@ -137,6 +144,16 @@ var builtInQuotaPatterns = []string{
 	"quota exceeded",
 	"insufficient quota",
 	"quota exceeded for",
+	// 中文上游常用自然语言报告额度耗尽（2026-12-01 生产实证：429 +
+	// "您的额度已用完，启用API消费或升级订阅可获得更高使用额度"被误判成
+	// soft_rate_limit，继续按 3s 节奏撞同一个已欠费账号）。
+	"额度已用完",
+	"额度不足",
+	"余额不足",
+	"账户欠费",
+	"欠费",
+	"配额已用尽",
+	"配额不足",
 }
 
 func isBuiltInQuotaMessage(message string) bool {
@@ -146,6 +163,48 @@ func isBuiltInQuotaMessage(message string) bool {
 	lower := strings.ToLower(message)
 	for _, pattern := range builtInQuotaPatterns {
 		if strings.Contains(lower, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
+// configInvalidMarkers 是"成员映射的模型不在上游套餐/模型清单里"的明确标记
+// （routing-spec §4.1.4）。只认 400/403/404 + 这些标记，避免把普通参数错误
+// 误判成配置问题；403 的标记优先于 hard_auth（换 key 也不会让套餐多出模型）。
+var configInvalidMarkers = []string{
+	"isn't included in",
+	"is not included in",
+	"not included in",
+	"isn't available in",
+	"is not available in",
+	"model not found",
+	"model_not_found",
+	"no such model",
+	"does not have access to model",
+	"doesn't have access to model",
+	"unsupported model",
+	"model is not supported",
+	"not supported by this model",
+	"not supported by the model",
+	"模型不存在",
+	"不支持该模型",
+	"未开通该模型",
+	"未包含该模型",
+}
+
+func isConfigInvalidMessage(err *types.NewAPIError) bool {
+	if err == nil {
+		return false
+	}
+	switch err.StatusCode {
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound:
+	default:
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range configInvalidMarkers {
+		if strings.Contains(msg, marker) {
 			return true
 		}
 	}
@@ -180,6 +239,15 @@ func Classify(err *types.NewAPIError) ErrorKind {
 	// 报文里带这类字样时同样进长冷却。
 	if isBuiltInQuotaMessage(err.Error()) {
 		return KindHardQuota
+	}
+	if err.GetErrorCode() == CodeRequestTimeout {
+		// 请求级选路预算到期（routing-spec §8）：网关级收尾，不是成员失败。
+		return KindRequestTimeout
+	}
+	if isConfigInvalidMessage(err) {
+		// 成员映射的模型不在上游套餐/清单里（routing-spec §4.1.4）：换成员并冷却该成员，
+		// 但这不是"这份请求被拒绝"，不得成为最终 400 透传的依据。
+		return KindConfigInvalid
 	}
 	if err.GetErrorCode() == ErrorCodeNoAvailableChannel {
 		// 成员耗尽：语义上是"服务不可用"而非"请求不合法"，日志里不能记成 client_error。
@@ -319,7 +387,7 @@ func isUpstreamErrorObject(relayError any) bool {
 // ShouldSwitchMember 该错误是否应换下一个成员（routing-spec §4.1 最后一列）。
 func ShouldSwitchMember(kind ErrorKind) bool {
 	switch kind {
-	case KindSoftRateLimit, KindSoftTransient, KindTimeout, KindHardAuth, KindHardQuota, KindBadResponse, KindUpstreamReject:
+	case KindSoftRateLimit, KindSoftTransient, KindTimeout, KindHardAuth, KindHardQuota, KindConfigInvalid, KindBadResponse, KindUpstreamReject:
 		return true
 	default:
 		return false
@@ -397,6 +465,15 @@ type State struct {
 	// 所有成员与重试共享，不能每次 PBRNextChannel 重新计时。
 	admissionDeadline    time.Time
 	admissionDeadlineSet bool
+	// 耗尽收尾证据（routing-spec §4.2）：只有"真正发起过尝试 + 全部尝试都是
+	// upstream_reject + 没有成员因运行态被跳过"时才允许透传上游 400。
+	attemptedCalls   int
+	rejectOnly       bool
+	transientSkipped bool
+	// budgetDeadlineMs 请求级选路预算截止（Unix ms）；到期后不再启动新尝试。
+	budgetDeadlineMs int64
+	// budgetAborted 预算到期确实中止了本轮选路（用于耗尽收尾判定 504）。
+	budgetAborted bool
 }
 
 func laneKeyOf(resolved *model.ResolvedRoute) string {
@@ -448,6 +525,8 @@ func NewState(resolved *model.ResolvedRoute) *State {
 		runtimeGeneration: generation,
 		current:           -1,
 		attempts:          map[int]int{},
+		rejectOnly:        true,
+		budgetDeadlineMs:  nowMs() + requestRoutingBudgetMs,
 	}
 	s.applyRouteLocked(resolved)
 	return s
@@ -601,6 +680,52 @@ func (s *State) AbortError() *types.NewAPIError {
 	return s.abortErr
 }
 
+// Exhaustion 成员链耗尽时的收尾证据（routing-spec §4.2）：调用方只能在
+// Attempted && RejectOnly && !TransientSkipped 时透传最后一次 upstream_reject；
+// BudgetExhausted 优先返回 504。其余一律 503。
+type Exhaustion struct {
+	Attempted        bool
+	RejectOnly       bool
+	TransientSkipped bool
+	BudgetExhausted  bool
+}
+
+// Exhaustion 返回当前请求的耗尽证据（只读）。
+func (s *State) Exhaustion() Exhaustion {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Exhaustion{
+		Attempted:        s.attemptedCalls > 0,
+		RejectOnly:       s.rejectOnly,
+		TransientSkipped: s.transientSkipped,
+		BudgetExhausted:  s.budgetAborted,
+	}
+}
+
+// noteAttemptedLocked 记一次真实上游尝试的分类（调用方持 s.mu）。
+// 只有全部真实尝试都是 upstream_reject 时 rejectOnly 才保持 true。
+func (s *State) noteAttemptedLocked(kind ErrorKind) {
+	s.attemptedCalls++
+	if kind != KindUpstreamReject {
+		s.rejectOnly = false
+	}
+}
+
+// budgetExpiredLocked 请求级选路预算是否已到期（调用方持 s.mu）。
+func (s *State) budgetExpiredLocked() bool {
+	return s.budgetDeadlineMs > 0 && nowMs() >= s.budgetDeadlineMs
+}
+
+// abortOnBudgetLocked 预算到期时写入 504 中止错误并返回 true（调用方持 s.mu）。
+func (s *State) abortOnBudgetLocked() bool {
+	if !s.budgetExpiredLocked() {
+		return false
+	}
+	s.budgetAborted = true
+	s.abortErr = GatewayBudgetError(s.Route.Model)
+	return true
+}
+
 // Current 返回当前成员（未选过时为 nil）。
 func (s *State) Current() *model.RouteMember {
 	s.mu.Lock()
@@ -640,7 +765,12 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 			s.history = append(s.history,
 				failedAttemptWithDuration(len(s.history)+1, memberLabel(s.currentMemberLocked()), kind, lastErr, s.elapsedMs(), s.currentWaitMs))
 			s.markAttemptedLocked(attemptedKey)
+			s.noteAttemptedLocked(kind)
 			s.Runtime.withLock(func() { s.releaseOwnedProbeLocked(attemptedKey) })
+			if kind == KindClientError {
+				// routing-spec §4.1：请求本身不合法 → 原样返回客户端，不合成 503。
+				s.abortErr = lastErr
+			}
 			return nil, 0, false
 		}
 		member := s.currentMemberLocked()
@@ -649,6 +779,7 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 		s.history = append(s.history,
 			failedAttemptWithDuration(len(s.history)+1, memberLabel(member), kind, lastErr, s.elapsedMs(), s.currentWaitMs))
 		s.markAttemptedLocked(key)
+		s.noteAttemptedLocked(kind)
 
 		memberCfg := s.configFor(s.current)
 		if kind == KindSoftRateLimit {
@@ -668,6 +799,9 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 			// 原样把该 429 交回 controller（写 Retry-After 头，不换成员、不合成 503）。
 			if lastErr.RetryAfterSeconds > rateLimitMaxPaceSeconds {
 				s.abortErr = lastErr
+				return nil, 0, false
+			}
+			if s.abortOnBudgetLocked() {
 				return nil, 0, false
 			}
 			if budgetLeft && ShouldRetrySameMember(kind) {
@@ -696,9 +830,27 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 				s.Runtime.recordReject(key, kind, s.Route.Mode != model.LaneModeManual, IsRequestScopedUpstreamReject(lastErr), CurrentCircuitSettings())
 				s.releaseOwnedProbeLocked(key)
 			})
+		} else if kind == KindConfigInvalid {
+			// 成员映射的模型不在上游套餐/清单里（routing-spec §4.1.4）：同一成员
+			// 再打仍失败，一次性耗尽本请求预算；写 reject_cooldown_seconds 冷却
+			// （原因 config_invalid），不计熔断分/连续拒绝。
+			if budgetLeft {
+				s.attempts[s.current] = s.budgetFor(s.current)
+			}
+			manual := s.Route.Mode == model.LaneModeManual
+			s.Runtime.withLock(func() {
+				if s.Runtime.generation != s.runtimeGeneration {
+					return
+				}
+				s.Runtime.recordConfigInvalid(key, !manual, CurrentCircuitSettings())
+				s.releaseOwnedProbeLocked(key)
+			})
 		} else if budgetLeft && ShouldRetrySameMember(kind) {
 			// 同成员原地重试：按 retry_interval 间隔后再打一次（§3.1）。
 			// 这仍是一轮新尝试：计数后下一轮 Next 前重读配置。
+			if s.abortOnBudgetLocked() {
+				return nil, 0, false
+			}
 			s.attempts[s.current]++
 			s.attemptStartedAt = time.Now()
 			s.currentWaitMs = 0
@@ -723,6 +875,11 @@ func (s *State) Next(lastErr *types.NewAPIError) (*model.RouteMember, time.Durat
 				s.releaseOwnedProbeLocked(key)
 			})
 		}
+	}
+
+	// 请求级选路预算（routing-spec §8）：到期后不再启动新成员/新尝试。
+	if s.abortOnBudgetLocked() {
+		return nil, 0, false
 	}
 
 	// 请求级快照不可变：新一轮仍消费 PBRServe 入口生成的同一份 Route。
@@ -791,6 +948,13 @@ func (s *State) recordSkipWithStatusLocked(key MemberKey, member, status string)
 		return
 	}
 	s.skipRecorded[key] = true
+	// 运行态回避（冷却/熔断/租约/准入）说明这条腿没有被试过，§4.2 不得据此
+	// 声称"每条腿都拒绝了这份请求"。配置态跳过（disabled/config_error/
+	// channel_disabled）不算：它们本来就不可用。
+	switch status {
+	case "cooldown", "circuit_break", "skipped", "throttled":
+		s.transientSkipped = true
+	}
 	s.history = append(s.history, Attempt{
 		AttemptNum: len(s.history) + 1,
 		Member:     member,
@@ -976,6 +1140,12 @@ func (s *State) chooseFailoverLocked() int {
 				}
 				key := memberKeyOf(&s.Route.Members[idx])
 				if s.Runtime.circuitOpen(key) {
+					continue
+				}
+				// 冷却原因不是瞬态（请求被拒/配置错误/凭据或余额失效）时不得 panic：
+				// 那不是"打个喷嚏"，强行重试只会白付一次必然失败的往返，并把成员级
+				// 400 污染成请求结论（routing-spec §4.5）。
+				if !panicMayOverrideCooldown(s.Runtime.CooldownReasons[key]) {
 					continue
 				}
 				until := s.Runtime.cooldownUntil(key)
@@ -1605,6 +1775,19 @@ func NoAvailableError(modelName string) *types.NewAPIError {
 // NoAvailableMessage 是下游 fallback 分类依赖的固定文案（routing-spec §4.2）。
 func NoAvailableMessage(modelName string) string {
 	return "No available channel for model " + modelName
+}
+
+// CodeRequestTimeout 请求级选路预算到期的稳定错误码（api-spec §6.11）。
+const CodeRequestTimeout = "request_timeout"
+
+// GatewayBudgetError 请求级选路预算到期（routing-spec §8）：HTTP 504，
+// 不登记 lane_unavailable，客户端可重试。
+func GatewayBudgetError(modelName string) *types.NewAPIError {
+	return types.WithOpenAIError(types.OpenAIError{
+		Message: "Request budget exceeded for model " + modelName,
+		Type:    "gateway_timeout",
+		Code:    CodeRequestTimeout,
+	}, http.StatusGatewayTimeout, types.ErrOptionWithSkipRetry())
 }
 
 // WriteNoAvailableChannel 按固定 body 形态写出 503 并中止 gin 处理链。
