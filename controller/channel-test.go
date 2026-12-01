@@ -501,6 +501,7 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	carrier.RequestModel = info.OriginModelName
 	// 测试路径没有车道成员；计价键回退 RequestModel（estimateRequestCost 的回退链）。
 	carrier.MemberModel = info.OriginModelName
+	carrier.IsStream = info.IsStream
 	carrier.UsageSemantic = usage.UsageSemantic
 	carrier.KeyName = "模型测试"
 	carrier.UserId = testUserID
@@ -862,6 +863,7 @@ func TestChannel(c *gin.Context) {
 		carrier.ChannelName = channel.Name
 		carrier.RequestModel = logModel
 		carrier.MemberModel = logModel
+		carrier.IsStream = isStream
 		carrier.KeyName = "模型测试"
 		carrier.UserId = testUserID
 		carrier.Username = c.GetString("username")

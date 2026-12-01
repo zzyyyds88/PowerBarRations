@@ -222,3 +222,41 @@ func TestPBRNextChannelFailsClosedOnBadChannelConfig(t *testing.T) {
 	require.NotEmpty(t, attempts)
 	assert.True(t, strings.Contains(attempts[0].Msg, "config error") || strings.Contains(attempts[0].Status, "config"))
 }
+
+// 首轮 503 发生在 RelayInfo 之前，流式标记必须已从入站 body 解析并落到日志；
+// 否则失败请求会被误记成非流式（2026-12-01 修）。
+func TestPBRServeFirstSelectionFailureKeepsStreamFlag(t *testing.T) {
+	usePBRRouteTestDB(t)
+	channel := &model.Channel{Id: 1, Name: "channel-a", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled,
+		BaseURL: common.GetPointer("https://example.invalid/v1"), Key: "test-key", Models: "model-a"}
+	require.NoError(t, model.DB.Create(channel).Error)
+	lane := &model.Lane{Id: 1, Name: "lane-stream-503", Mode: model.LaneModeFailover, Enabled: true,
+		Members: []model.LaneMember{{ChannelId: channel.Id, Model: "model-a", Disabled: true}}}
+	require.NoError(t, model.DB.Create(lane).Error)
+	t.Cleanup(func() { route.Default.Remove(lane.Name) })
+
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	body := []byte(`{"model":"` + lane.Name + `","stream":true}`)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	require.True(t, PBRServe(c))
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+
+	var row model.PBRRequestLog
+	require.NoError(t, model.DB.Order("id desc").First(&row).Error)
+	assert.True(t, row.IsStream, "首轮 503 的流式标记不得丢")
+}
+
+func TestGetModelRequestParsesStream(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader([]byte(`{"model":"m","stream":true}`)))
+	c.Request.Header.Set("Content-Type", "application/json")
+	mr, err := getModelRequest(c)
+	require.NoError(t, err)
+	assert.True(t, mr.Stream, "入站 JSON 的 stream 必须解析为 true")
+}

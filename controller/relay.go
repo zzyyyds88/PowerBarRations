@@ -294,6 +294,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		newAPIError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
 		return
 	}
+	// GenRelayInfo 已按具体协议解析出权威的流式标记（Gemini URL action、
+	// Responses 等），覆盖 PBRServe 阶段从 JSON body 推断的值。
+	if carrier := model.GetPBRLogCarrier(c); carrier != nil {
+		carrier.IsStream = relayInfo.IsStream
+	}
 
 	needSensitiveCheck := setting.ShouldCheckPromptSensitive()
 	needCountToken := constant.CountToken
