@@ -30,7 +30,9 @@ func TestClassifyNewStatusCodes(t *testing.T) {
 		{http.StatusPaymentRequired, KindHardQuota},
 		{http.StatusRequestEntityTooLarge, KindClientError},
 		{http.StatusUnavailableForLegalReasons, KindUpstreamReject},
-		{499, KindCanceled},
+		// ADR 0016：上游返回的非标准 499 是坏响应，不是客户端取消；
+		// 客户端取消由错误链里的 context.Canceled 判定。
+		{499, KindBadResponse},
 	}
 	for _, tc := range cases {
 		assert.Equal(t, tc.want, Classify(apiError(tc.status, "", false)), "status=%d", tc.status)
