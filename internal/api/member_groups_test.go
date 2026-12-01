@@ -67,7 +67,12 @@ func TestMemberGroupCRUD(t *testing.T) {
 
 	rec = callAPI(t, http.MethodPost, "/api/v1/member-groups",
 		`{"name":"grp-empty","members":[]}`, CreateMemberGroup, nil)
-	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, "空成员 422")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var emptyResp struct {
+		Members []any `json:"members"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &emptyResp))
+	assert.Empty(t, emptyResp.Members, "空组合法（ADR 0009 2026-11-30 修订）")
 
 	rec = callAPI(t, http.MethodPost, "/api/v1/member-groups",
 		`{"name":"grp-dup","members":[
@@ -89,11 +94,13 @@ func TestMemberGroupCRUD(t *testing.T) {
 	assert.True(t, saved.Disabled, "组全局关生效")
 	require.Len(t, saved.Members, 2, "members 省略 = 保留组内成员")
 
-	// PUT 显式 [] → 422 group_has_no_members。
+	// PUT 显式 [] = 清空成员（空组合法）。
 	rec = callAPI(t, http.MethodPut, "/api/v1/member-groups/grp-1",
 		`{"members":[]}`, UpdateMemberGroup, gin.Params{{Key: "name", Value: "grp-1"}})
-	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-	assert.Contains(t, rec.Body.String(), "group_has_no_members")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	emptied, err := model.GetMemberGroupByName("grp-1")
+	require.NoError(t, err)
+	assert.Empty(t, emptied.Members)
 
 	// 详情 404。
 	rec = callAPI(t, http.MethodGet, "/api/v1/member-groups/no-such", "", GetMemberGroup,
@@ -196,4 +203,55 @@ func TestDeleteMemberGroupEndpoint(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	assert.True(t, resp.Deleted)
 	assert.ElementsMatch(t, []string{"dg-lane"}, resp.DeletedLanes, "链空车道整条删除")
+}
+
+// 组间排序端点：必须恰好覆盖全部组名；成功按数组顺序写 priority=N..1。
+func TestReorderMemberGroupsEndpoint(t *testing.T) {
+	setupAPITestDB(t)
+	gin.SetMode(gin.TestMode)
+	for _, name := range []string{"ro-a", "ro-b", "ro-c"} {
+		rec := callAPI(t, http.MethodPost, "/api/v1/member-groups",
+			`{"name":"`+name+`","members":[]}`, CreateMemberGroup, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	}
+
+	rec := callAPI(t, http.MethodGet, "/api/v1/member-groups", "", ListMemberGroups, nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var before struct {
+		Items []struct {
+			Name     string `json:"name"`
+			Priority int    `json:"priority"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &before))
+	require.Len(t, before.Items, 3)
+
+	rec = callAPI(t, http.MethodPut, "/api/v1/member-groups/order",
+		`{"names":["ro-c","ro-a","ro-b"]}`, ReorderMemberGroups, nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), `"changed":3`)
+
+	rec = callAPI(t, http.MethodGet, "/api/v1/member-groups", "", ListMemberGroups, nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var after struct {
+		Items []struct {
+			Name     string `json:"name"`
+			Priority int    `json:"priority"`
+		} `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &after))
+	require.Len(t, after.Items, 3)
+	assert.Equal(t, []string{"ro-c", "ro-a", "ro-b"}, []string{after.Items[0].Name, after.Items[1].Name, after.Items[2].Name})
+	assert.Equal(t, []int{3, 2, 1}, []int{after.Items[0].Priority, after.Items[1].Priority, after.Items[2].Priority})
+
+	// 缺组 / 重名 / 未知组 → 400 validation_failed，不写库。
+	for _, body := range []string{
+		`{"names":["ro-c","ro-a"]}`,
+		`{"names":["ro-c","ro-a","ro-a"]}`,
+		`{"names":["ro-c","ro-a","ro-unknown"]}`,
+	} {
+		rec = callAPI(t, http.MethodPut, "/api/v1/member-groups/order", body, ReorderMemberGroups, nil)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, body)
+		assert.Contains(t, rec.Body.String(), "validation_failed")
+	}
 }

@@ -149,14 +149,20 @@ func TestDeleteMemberGroupCascade(t *testing.T) {
 	assert.Equal(t, chOther.Id, lane.Members[0].ChannelId)
 }
 
-// 组 CRUD 校验：空成员 422 语义（ErrGroupHasNoMembers）、组内 (渠道, 模型) 唯一、
+// 组 CRUD 校验：空组合法（ADR 0009 2026-11-30 修订）、组内 (渠道, 模型) 唯一、
 // 悬空渠道拒绝。
 func TestMemberGroupValidation(t *testing.T) {
 	setupGroupTest(t)
 	ch := newTestChannel(t, "ch-v", "m-v")
 
-	err := UpsertMemberGroup(&MemberGroup{Name: "empty", Members: nil})
-	assert.ErrorIs(t, err, ErrGroupHasNoMembers)
+	require.NoError(t, UpsertMemberGroup(&MemberGroup{Name: "empty", Members: nil}),
+		"空组是合法占位配置")
+	empty, err := GetMemberGroupByName("empty")
+	require.NoError(t, err)
+	assert.Empty(t, empty.Members)
+
+	_, err = ValidateMemberGroupItems(nil)
+	require.NoError(t, err, "空成员不参与校验")
 
 	_, err = ValidateMemberGroupItems([]MemberGroupItem{
 		{ChannelId: ch.Id, Model: "m-v"}, {ChannelId: ch.Id, Model: "m-v"},
@@ -165,6 +171,49 @@ func TestMemberGroupValidation(t *testing.T) {
 
 	_, err = ValidateMemberGroupItems([]MemberGroupItem{{ChannelId: 99999, Model: "m-v"}})
 	assert.Error(t, err, "组内成员渠道不存在必须拒绝")
+}
+
+// 组间顺序：按 priority 降序、同值按名称升序；整体排序必须覆盖全部组名且写入 N..1。
+func TestMemberGroupReorder(t *testing.T) {
+	setupGroupTest(t)
+	ch := newTestChannel(t, "ch-order", "m-order")
+	for _, name := range []string{"beta", "alpha", "gamma"} {
+		require.NoError(t, UpsertMemberGroup(&MemberGroup{
+			Name: name, Members: []MemberGroupItem{{ChannelId: ch.Id, Model: "m-order"}},
+		}))
+	}
+	groups, err := ListMemberGroups()
+	require.NoError(t, err)
+	require.Len(t, groups, 3)
+	assert.Equal(t, []string{"alpha", "beta", "gamma"}, []string{groups[0].Name, groups[1].Name, groups[2].Name},
+		"priority 全为 0 时按组名升序")
+
+	changed, err := ReorderMemberGroups([]string{"gamma", "alpha", "beta"})
+	require.NoError(t, err)
+	assert.Equal(t, 3, changed)
+
+	groups, err = ListMemberGroups()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"gamma", "alpha", "beta"}, []string{groups[0].Name, groups[1].Name, groups[2].Name})
+	assert.Equal(t, 3, groups[0].Priority)
+	assert.Equal(t, 2, groups[1].Priority)
+	assert.Equal(t, 1, groups[2].Priority)
+
+	// 排序不改变组内成员顺序/内容。
+	gamma, err := GetMemberGroupByName("gamma")
+	require.NoError(t, err)
+	require.Len(t, gamma.Members, 1)
+
+	// 缺组/重名/未知组一律拒绝，且不写库。
+	_, err = ReorderMemberGroups([]string{"gamma", "alpha"})
+	assert.ErrorIs(t, err, ErrMemberGroupOrderInvalid)
+	_, err = ReorderMemberGroups([]string{"gamma", "alpha", "alpha"})
+	assert.ErrorIs(t, err, ErrMemberGroupOrderInvalid)
+	_, err = ReorderMemberGroups([]string{"gamma", "alpha", "unknown"})
+	assert.ErrorIs(t, err, ErrMemberGroupOrderInvalid)
+	groups, err = ListMemberGroups()
+	require.NoError(t, err)
+	assert.Equal(t, "gamma", groups[0].Name, "失败请求不得改变顺序")
 }
 
 // ListModelSummaries 按展开后口径计数：member_count / disabled_member_count 含组
@@ -205,4 +254,20 @@ func TestModelSummariesExpandedCount(t *testing.T) {
 	require.NotNil(t, found)
 	assert.Equal(t, 1, found.DisabledMemberCount, "组全局关计入 disabled_member_count")
 	assert.Equal(t, 0, found.AvailableMemberCount, "组关后无可用成员")
+}
+
+// 空组可以被车道引用：展开后贡献零成员，不报配置错误（运行期按无可用处理）。
+func TestEmptyGroupCanBeReferencedByLane(t *testing.T) {
+	setupGroupTest(t)
+	require.NoError(t, UpsertMemberGroup(&MemberGroup{Name: "empty-ref", Members: nil}))
+	group, err := GetMemberGroupByName("empty-ref")
+	require.NoError(t, err)
+	require.NoError(t, UpsertLane(&Lane{
+		Name: "empty-group-lane", Enabled: true, Mode: LaneModeFailover,
+		Members: []LaneMember{{GroupId: group.Id, Priority: 1}},
+	}))
+
+	resolved, err := ResolveRoute("empty-group-lane")
+	require.NoError(t, err, "空组引用不是配置错误")
+	assert.Empty(t, resolved.Members, "空组展开为零成员")
 }

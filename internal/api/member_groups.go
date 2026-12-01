@@ -71,6 +71,7 @@ func memberGroupResponse(group *model.MemberGroup) gin.H {
 	return gin.H{
 		"name":                group.Name,
 		"enabled":             !group.Disabled,
+		"priority":            group.Priority,
 		"members":             members,
 		"orphan_member_count": orphans,
 		"referenced_by":       referencedBy,
@@ -87,11 +88,11 @@ func buildMemberGroup(payload *memberGroupPayload, existing *model.MemberGroup, 
 	if name == "" {
 		return nil, &apiError{status: http.StatusBadRequest, code: apierr.CodeValidationFailed, message: "member group name is required"}
 	}
-	// members 省略 = 保留现有成员（PUT 语义，api-spec §5.2.1）；显式 [] = 422。
+	// members 省略 = 保留现有成员（PUT 语义，api-spec §5.2.1）；显式 [] = 清空，
+	// 空组合法（ADR 0009 2026-11-30 修订）。
 	if payload.Members == nil {
 		if existing == nil {
-			return nil, &apiError{status: http.StatusUnprocessableEntity, code: apierr.CodeGroupHasNoMembers,
-				message: "member group must have at least one member"}
+			return &model.MemberGroup{Name: name, Disabled: payload.Enabled != nil && !*payload.Enabled}, nil
 		}
 		kept := *existing
 		if payload.Enabled != nil {
@@ -100,13 +101,13 @@ func buildMemberGroup(payload *memberGroupPayload, existing *model.MemberGroup, 
 		kept.Name = name
 		return &kept, nil
 	}
-	if len(*payload.Members) == 0 {
-		return nil, &apiError{status: http.StatusUnprocessableEntity, code: apierr.CodeGroupHasNoMembers,
-			message: "member group must have at least one member"}
-	}
 	group := &model.MemberGroup{Name: name, Disabled: false}
 	if payload.Enabled != nil {
 		group.Disabled = !*payload.Enabled
+	}
+	if existing != nil {
+		// 组间顺序只由 PUT /member-groups/order 管理；普通组编辑不得重置。
+		group.Priority = existing.Priority
 	}
 	seen := map[string]bool{}
 	seenAliases := map[string]bool{}
@@ -278,7 +279,7 @@ func CreateMemberGroup(c *gin.Context) {
 }
 
 // UpdateMemberGroup PUT /api/member-groups/{name}：全量 upsert（members 省略=保留，
-// 显式 [] → 422 group_has_no_members）。组配置改动对引用它的车道立即生效。
+// 显式 [] = 清空成员，空组合法）。组配置改动对引用它的车道立即生效。
 func UpdateMemberGroup(c *gin.Context) {
 	name := strings.TrimSpace(c.Param("name"))
 	existing, err := model.GetMemberGroupByName(name)
@@ -333,6 +334,41 @@ func UpdateMemberGroup(c *gin.Context) {
 	response["manual_lanes_cleared"] = manualLanesCleared
 	writeAudit(c, "update", "member_group", name, response)
 	c.JSON(http.StatusOK, response)
+}
+
+// ReorderMemberGroups PUT /api/member-groups/order：整体重排组间展示顺序
+// （api-spec §5.2.1）。body 必须恰好包含全部组名各一次，按数组顺序写 priority=N..1。
+func ReorderMemberGroups(c *gin.Context) {
+	var payload struct {
+		Names []string `json:"names"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		apierr.BadRequest(c, "invalid json body")
+		return
+	}
+	if err := model.ValidateMemberGroupOrder(payload.Names); err != nil {
+		if errors.Is(err, model.ErrMemberGroupOrderInvalid) {
+			apierr.Validation(c, "names must list every member group exactly once")
+			return
+		}
+		writeAPIError(c, err)
+		return
+	}
+	if dryRun(c) {
+		dryRunResult(c, "member_groups", "update", "order")
+		return
+	}
+	changed, err := model.ReorderMemberGroups(payload.Names)
+	if err != nil {
+		if errors.Is(err, model.ErrMemberGroupOrderInvalid) {
+			apierr.Validation(c, "names must list every member group exactly once")
+			return
+		}
+		writeAPIError(c, err)
+		return
+	}
+	writeAudit(c, "update", "member_group", "order", gin.H{"changed": changed})
+	c.JSON(http.StatusOK, gin.H{"changed": changed})
 }
 
 // DeleteMemberGroup DELETE /api/member-groups/{name}：级联删除所有车道上的组引用；

@@ -25,6 +25,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronDown,
+  GripVertical,
   Layers,
   Loader2,
   Pencil,
@@ -43,6 +44,7 @@ import { cn } from '@/lib/utils'
 import {
   deletePBRMemberGroup,
   listPBRMemberGroups,
+  reorderPBRMemberGroups,
   updatePBRMemberGroup,
   type PBRMemberGroup,
 } from '../api'
@@ -61,6 +63,12 @@ export function MemberGroupPanel(props: {
   const [editorOpen, setEditorOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<PBRMemberGroup | null>(
     null
+  )
+  // 组卡片拖拽排序（原生 HTML5，不引入 dnd 依赖）：落库走整体 order 端点。
+  const [draggedGroup, setDraggedGroup] = useState('')
+  const [dragOverGroup, setDragOverGroup] = useState('')
+  const [dragOverPosition, setDragOverPosition] = useState<'before' | 'after'>(
+    'before'
   )
 
   const groupsQuery = useQuery({
@@ -97,6 +105,56 @@ export function MemberGroupPanel(props: {
       toast.error(error instanceof Error ? error.message : String(error))
     },
   })
+
+  const reorder = useMutation({
+    mutationFn: (names: string[]) => reorderPBRMemberGroups(names),
+    onMutate: async (names) => {
+      await queryClient.cancelQueries({ queryKey: ['pbr-member-groups'] })
+      const previous = queryClient.getQueryData<PBRMemberGroup[]>([
+        'pbr-member-groups',
+      ])
+      if (previous) {
+        const byName = new Map(previous.map((group) => [group.name, group]))
+        const next = names
+          .map((name) => byName.get(name))
+          .filter((group): group is PBRMemberGroup => Boolean(group))
+        if (next.length === names.length) {
+          queryClient.setQueryData(['pbr-member-groups'], next)
+        }
+      }
+      return { previous }
+    },
+    onError: (error: unknown, _names, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['pbr-member-groups'], context.previous)
+      }
+      toast.error(error instanceof Error ? error.message : String(error))
+    },
+    onSettled: () => invalidate(),
+  })
+
+  const moveGroup = (target: string, position: 'before' | 'after') => {
+    const dragged = draggedGroup || ''
+    if (!dragged || dragged === target) return
+    const names = groups.map((group) => group.name)
+    const from = names.indexOf(dragged)
+    if (from < 0) return
+    names.splice(from, 1)
+    const targetIndex = names.indexOf(target)
+    if (targetIndex < 0) return
+    names.splice(
+      position === 'after' ? targetIndex + 1 : targetIndex,
+      0,
+      dragged
+    )
+    reorder.mutate(names)
+  }
+
+  const resetDrag = () => {
+    setDraggedGroup('')
+    setDragOverGroup('')
+    setDragOverPosition('before')
+  }
 
   const remove = useMutation({
     mutationFn: (name: string) => deletePBRMemberGroup(name),
@@ -179,11 +237,51 @@ export function MemberGroupPanel(props: {
           <li
             key={group.name}
             className={cn(
-              'rounded-md border p-2',
-              !group.enabled && 'bg-muted/40'
+              'rounded-md border p-2 transition-colors',
+              !group.enabled && 'bg-muted/40',
+              draggedGroup === group.name && 'opacity-50',
+              dragOverGroup === group.name &&
+                draggedGroup !== group.name &&
+                (dragOverPosition === 'before'
+                  ? 'border-t-primary border-t-2'
+                  : 'border-b-primary border-b-2')
             )}
+            onDragOver={(event) => {
+              if (!draggedGroup || draggedGroup === group.name) return
+              event.preventDefault()
+              event.dataTransfer.dropEffect = 'move'
+              const rect = event.currentTarget.getBoundingClientRect()
+              const after = event.clientY > rect.top + rect.height / 2
+              setDragOverGroup(group.name)
+              setDragOverPosition(after ? 'after' : 'before')
+            }}
+            onDragLeave={() => {
+              if (dragOverGroup === group.name) {
+                setDragOverGroup('')
+              }
+            }}
+            onDrop={(event) => {
+              event.preventDefault()
+              moveGroup(group.name, dragOverPosition)
+              resetDrag()
+            }}
           >
             <div className='flex items-center gap-1.5'>
+              <button
+                type='button'
+                draggable
+                className='text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing'
+                aria-label={t('Drag to reorder')}
+                title={t('Drag to reorder')}
+                onDragStart={(event) => {
+                  setDraggedGroup(group.name)
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', group.name)
+                }}
+                onDragEnd={resetDrag}
+              >
+                <GripVertical className='size-3.5' />
+              </button>
               <Switch
                 size='sm'
                 checked={group.enabled}

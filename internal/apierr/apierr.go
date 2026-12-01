@@ -37,10 +37,9 @@ const (
 	CodeDuplicateMember      = "duplicate_member"
 	CodeInvalidMode          = "invalid_mode"
 	CodeInvalidActiveMember  = "invalid_active_member"
-	// 成员组（ADR 0009）：车道链引用不存在的组 / 组端点按名未找到 / 组不允许空成员。
+	// 成员组（ADR 0009）：车道链引用不存在的组 / 组端点按名未找到。
 	CodeUnknownMemberGroup    = "unknown_member_group"
 	CodeMemberGroupNotFound   = "member_group_not_found"
-	CodeGroupHasNoMembers     = "group_has_no_members"
 	CodeUpstreamError         = "upstream_error"
 	CodeNoAvailableMember     = "no_available_member"
 	CodeWebhookTargetNotFound = "webhook_target_not_found"

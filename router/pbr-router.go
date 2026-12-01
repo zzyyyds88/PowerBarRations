@@ -131,6 +131,7 @@ func registerPBRAPIRoutes(group *gin.RouterGroup) {
 		api.RegisterDryRun(http.MethodPost, "/api/v1/stats/rebuild", api.DryRunPreview,
 			"将重建的聚合行数与成本合计差异（before/after）")
 		api.RegisterDryRun(http.MethodPost, "/api/v1/member-groups", api.DryRunPreview, "diff.member_groups")
+		api.RegisterDryRun(http.MethodPut, "/api/v1/member-groups/order", api.DryRunPreview, "只校验组名全集与顺序，不落库")
 		api.RegisterDryRun(http.MethodPut, "/api/v1/member-groups/:name", api.DryRunPreview, "diff.member_groups")
 		api.RegisterDryRun(http.MethodDelete, "/api/v1/member-groups/:name", api.DryRunPreview,
 			"diff.member_groups + diff.lanes（级联清理组引用）")
@@ -216,6 +217,7 @@ func registerPBRAPIRoutes(group *gin.RouterGroup) {
 		authed.GET("/member-groups", api.ListMemberGroups)
 		authed.GET("/member-groups/:name", api.GetMemberGroup)
 		authed.POST("/member-groups", api.CreateMemberGroup)
+		authed.PUT("/member-groups/order", api.ReorderMemberGroups)
 		authed.PUT("/member-groups/:name", api.UpdateMemberGroup)
 		authed.DELETE("/member-groups/:name", api.DeleteMemberGroup)
 

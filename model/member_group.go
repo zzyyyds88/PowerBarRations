@@ -28,7 +28,11 @@ type MemberGroup struct {
 	// Disabled 反向命名（零值 = 启用），与 LaneMember.Disabled 同一约束：禁止
 	// gorm default、禁止 *bool——理由见 routing-spec §1.2（正向字段会让存量行
 	// 迁移后全为 false，等于整组被静默停用）。
-	Disabled  bool              `json:"disabled"`
+	Disabled bool `json:"disabled"`
+	// Priority 组间展示顺序（数字大者靠前，同值按组名升序）。只影响管理面列表与
+	// 选料器，不参与选路（ADR 0009 2026-11-30 修订）；由
+	// PUT /api/member-groups/order 整体重排（N..1），新建组默认 0。
+	Priority  int               `json:"priority"`
 	CreatedAt int64             `json:"created_at" gorm:"bigint"`
 	UpdatedAt int64             `json:"updated_at" gorm:"bigint"`
 	Members   []MemberGroupItem `json:"members,omitempty" gorm:"foreignKey:GroupId;constraint:OnDelete:CASCADE"`
@@ -54,16 +58,17 @@ type MemberGroupItem struct {
 	Overrides string `json:"overrides" gorm:"type:text"`
 }
 
-// ErrGroupHasNoMembers 组不允许空成员（空组没有存在意义，删组即可）。
-var ErrGroupHasNoMembers = errors.New("member group must have at least one member")
-
 // ErrMemberGroupNotFound 按名未找到成员组。
 var ErrMemberGroupNotFound = errors.New("member group not found")
 
-// ListMemberGroups 全部成员组（组内成员按 priority 降序），并统计引用它的车道名。
+// ErrMemberGroupOrderInvalid 整体排序未覆盖全部组名（缺组、重名或未知组）。
+var ErrMemberGroupOrderInvalid = errors.New("member group order must list every group exactly once")
+
+// ListMemberGroups 全部成员组（组间按 priority 降序、同值按组名升序；组内成员按
+// priority 降序），并统计引用它的车道名。
 func ListMemberGroups() ([]MemberGroup, error) {
 	var groups []MemberGroup
-	if err := DB.Order("name asc").Find(&groups).Error; err != nil {
+	if err := DB.Order("priority desc, name asc").Find(&groups).Error; err != nil {
 		return nil, err
 	}
 	for i := range groups {
@@ -123,9 +128,8 @@ func GroupsReferencedBy(groupId int) ([]string, error) {
 	return out, nil
 }
 
-// UpsertMemberGroup 全量写：先写组与成员（成员整体替换，同 UpsertLane 模式），
-// 调用方负责 members 非空校验（ErrGroupHasNoMembers）。组配置改动对引用它的
-// 车道立即生效——解析层展开无缓存重存（routing-spec §1.4）。
+// UpsertMemberGroup 全量写：先写组与成员（成员整体替换，同 UpsertLane 模式）。
+// 组配置改动对引用它的车道立即生效——解析层展开无缓存重存（routing-spec §1.4）。
 func UpsertMemberGroup(group *MemberGroup) error {
 	return UpsertMemberGroupTx(DB, group)
 }
@@ -137,9 +141,6 @@ func UpsertMemberGroupTx(tx *gorm.DB, group *MemberGroup) error {
 	}
 	if strings.TrimSpace(group.Name) == "" {
 		return errors.New("member group name is required")
-	}
-	if len(group.Members) == 0 {
-		return ErrGroupHasNoMembers
 	}
 	now := common.GetTimestamp()
 	{
@@ -161,6 +162,7 @@ func UpsertMemberGroupTx(tx *gorm.DB, group *MemberGroup) error {
 			group.UpdatedAt = now
 			if err := tx.Model(&MemberGroup{}).Where("id = ?", group.Id).Updates(map[string]any{
 				"disabled":   group.Disabled,
+				"priority":   group.Priority,
 				"updated_at": now,
 			}).Error; err != nil {
 				return err
@@ -173,8 +175,88 @@ func UpsertMemberGroupTx(tx *gorm.DB, group *MemberGroup) error {
 			group.Members[i].Id = 0
 			group.Members[i].GroupId = group.Id
 		}
+		if len(group.Members) == 0 {
+			return nil
+		}
 		return tx.Create(&group.Members).Error
 	}
+}
+
+// ReorderMemberGroups 按 names 的顺序整体重排组间展示顺序：第一个 priority=N，
+// 依次递减到 1。names 必须恰好包含全部组名各一次（缺组/重名/未知组 →
+// ErrMemberGroupOrderInvalid），避免拖拽落库出现中间态。
+func ReorderMemberGroups(names []string) (int, error) {
+	var changed int
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var txErr error
+		changed, txErr = ReorderMemberGroupsTx(tx, names)
+		return txErr
+	})
+	return changed, err
+}
+
+// ReorderMemberGroupsTx 在调用方事务内重排组顺序。
+func ReorderMemberGroupsTx(tx *gorm.DB, names []string) (int, error) {
+	if tx == nil {
+		tx = DB
+	}
+	normalized, err := normalizeMemberGroupOrder(tx, names)
+	if err != nil {
+		return 0, err
+	}
+	changed := 0
+	for index, name := range normalized {
+		priority := len(normalized) - index
+		var group MemberGroup
+		if err := tx.Where("name = ?", name).First(&group).Error; err != nil {
+			return 0, err
+		}
+		if group.Priority == priority {
+			continue
+		}
+		if err := tx.Model(&MemberGroup{}).Where("id = ?", group.Id).
+			UpdateColumn("priority", priority).Error; err != nil {
+			return 0, err
+		}
+		changed++
+	}
+	return changed, nil
+}
+
+// ValidateMemberGroupOrder 只校验 names 是否恰好覆盖全部组名（不写库），供 dry-run 使用。
+func ValidateMemberGroupOrder(names []string) error {
+	_, err := normalizeMemberGroupOrder(DB, names)
+	return err
+}
+
+func normalizeMemberGroupOrder(tx *gorm.DB, names []string) ([]string, error) {
+	normalized := make([]string, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			return nil, ErrMemberGroupOrderInvalid
+		}
+		seen[name] = true
+		normalized = append(normalized, name)
+	}
+	var current []string
+	if err := tx.Model(&MemberGroup{}).Pluck("name", &current).Error; err != nil {
+		return nil, err
+	}
+	if len(normalized) != len(current) {
+		return nil, ErrMemberGroupOrderInvalid
+	}
+	existing := make(map[string]bool, len(current))
+	for _, name := range current {
+		existing[name] = true
+	}
+	for _, name := range normalized {
+		if !existing[name] {
+			return nil, ErrMemberGroupOrderInvalid
+		}
+	}
+	return normalized, nil
 }
 
 // DeleteMemberGroupByName 删除组并级联清理：移除所有车道链上的该组引用；链因此
@@ -281,10 +363,10 @@ func MemberGroupNames() ([]string, error) {
 }
 
 // ValidateMemberGroupItems 校验组内成员：渠道存在且无重名歧义、(渠道, 所选模型)
-// 组内唯一。返回带渠道 id 的成员切片（保持传入顺序与 priority）。
+// 组内唯一。空成员合法（空组是占位配置，ADR 0009 2026-11-30 修订）。
 func ValidateMemberGroupItems(items []MemberGroupItem) ([]MemberGroupItem, error) {
 	if len(items) == 0 {
-		return nil, ErrGroupHasNoMembers
+		return items, nil
 	}
 	seen := map[string]bool{}
 	for i := range items {

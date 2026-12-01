@@ -23,7 +23,14 @@ For commercial licensing, please contact support@quantumnous.com
 复用渠道目录选择器）。删除走 destructive 确认并展示 referenced_by。
 */
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, Layers, Loader2, X } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowUp,
+  GripVertical,
+  Layers,
+  Loader2,
+  X,
+} from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -234,6 +241,13 @@ function GroupEditor(props: {
     }))
   )
 
+  // 组内成员拖拽排序（原生 HTML5；与上移/下移按钮共用同一份数组）。
+  const [draggedMemberId, setDraggedMemberId] = useState('')
+  const [dragOverMemberId, setDragOverMemberId] = useState('')
+  const [dragOverMemberPosition, setDragOverMemberPosition] = useState<
+    'before' | 'after'
+  >('before')
+
   const snapshot = (value: {
     name: string
     enabled: boolean
@@ -331,6 +345,24 @@ function GroupEditor(props: {
     setMembers(next)
   }
 
+  const moveMember = (
+    targetId: string,
+    position: 'before' | 'after',
+    draggedId: string
+  ) => {
+    if (!draggedId || draggedId === targetId) return
+    setMembers((prev) => {
+      const from = prev.findIndex((member) => member.id === draggedId)
+      if (from < 0) return prev
+      const next = [...prev]
+      const [item] = next.splice(from, 1)
+      const targetIndex = next.findIndex((member) => member.id === targetId)
+      if (targetIndex < 0) return prev
+      next.splice(position === 'after' ? targetIndex + 1 : targetIndex, 0, item)
+      return next
+    })
+  }
+
   return (
     <div className='flex min-h-0 flex-1 flex-col gap-3'>
       <div className='flex shrink-0 items-end gap-2'>
@@ -419,9 +451,58 @@ function GroupEditor(props: {
                     key={member.id}
                     className={cn(
                       'flex items-center gap-2 rounded-md border p-2',
-                      !member.enabled && 'bg-muted/40'
+                      !member.enabled && 'bg-muted/40',
+                      draggedMemberId === member.id && 'opacity-50',
+                      dragOverMemberId === member.id &&
+                        draggedMemberId !== member.id &&
+                        (dragOverMemberPosition === 'before'
+                          ? 'border-t-primary border-t-2'
+                          : 'border-b-primary border-b-2')
                     )}
+                    onDragOver={(event) => {
+                      if (!draggedMemberId || draggedMemberId === member.id) {
+                        return
+                      }
+                      event.preventDefault()
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      const after = event.clientY > rect.top + rect.height / 2
+                      setDragOverMemberId(member.id)
+                      setDragOverMemberPosition(after ? 'after' : 'before')
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverMemberId === member.id) {
+                        setDragOverMemberId('')
+                      }
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault()
+                      moveMember(
+                        member.id,
+                        dragOverMemberPosition,
+                        draggedMemberId
+                      )
+                      setDraggedMemberId('')
+                      setDragOverMemberId('')
+                    }}
                   >
+                    <button
+                      type='button'
+                      draggable
+                      className='text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing'
+                      aria-label={t('Drag to reorder')}
+                      title={t('Drag to reorder')}
+                      onDragStart={(event) => {
+                        setDraggedMemberId(member.id)
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('text/plain', member.id)
+                      }}
+                      onDragEnd={() => {
+                        setDraggedMemberId('')
+                        setDragOverMemberId('')
+                      }}
+                    >
+                      <GripVertical className='size-3.5' />
+                    </button>
                     <span className='text-muted-foreground w-5 shrink-0 text-center text-xs'>
                       {index + 1}
                     </span>
@@ -500,7 +581,7 @@ function GroupEditor(props: {
         </Button>
         <Button
           size='sm'
-          disabled={!name.trim() || members.length === 0 || save.isPending}
+          disabled={!name.trim() || save.isPending}
           onClick={() => save.mutate()}
         >
           {save.isPending && <Loader2 className='size-4 animate-spin' />}
