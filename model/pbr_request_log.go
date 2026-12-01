@@ -134,15 +134,18 @@ type PBRLogCarrier struct {
 
 // PBRRequestLog 单表元数据日志。
 type PBRRequestLog struct {
-	Id int   `json:"id" gorm:"primaryKey"`
-	Ts int64 `json:"ts" gorm:"bigint;index:idx_pbr_log_ts;index:idx_pbr_log_session_ts,priority:2;index:idx_pbr_log_client_ts,priority:2"`
+	Id int `json:"id" gorm:"primaryKey"`
+	// Ts 参与多条复合索引（按时间窗口过滤的高频查询列组合，design-v1 §16.5）。
+	Ts int64 `json:"ts" gorm:"bigint;index:idx_pbr_log_ts;index:idx_pbr_log_session_ts,priority:2;index:idx_pbr_log_client_ts,priority:2;index:idx_pbr_log_channel_ts,priority:2;index:idx_pbr_log_error_kind_ts,priority:2;index:idx_pbr_log_masked_count_ts,priority:2"`
 
 	LaneName     string `json:"lane" gorm:"type:varchar(191);index"`
 	RequestModel string `json:"request_model" gorm:"type:varchar(191);index"`
 	RouteSource  string `json:"route_source" gorm:"type:varchar(16)"`
 
-	MemberChannelId   int    `json:"channel_id" gorm:"index"`
-	MemberChannelName string `json:"channel" gorm:"type:varchar(191)"`
+	MemberChannelId int `json:"channel_id" gorm:"index"`
+	// MemberChannelName 是渠道健康/日志列表的高频过滤列；复合 ts 让
+	// "渠道 + 时间窗口"查询走索引而不是全表扫（index 名与 Ts 上的伙伴声明对应）。
+	MemberChannelName string `json:"channel" gorm:"type:varchar(191);index:idx_pbr_log_channel_ts,priority:1"`
 	UpstreamModel     string `json:"upstream_model" gorm:"type:varchar(191)"`
 	// MemberModel 成员所选模型（计价键，design §16.9#7）；历史行为空——
 	// stats/rebuild 重折算时空值回退 upstream_model。
@@ -166,8 +169,10 @@ type PBRRequestLog struct {
 	InboundFormat string `json:"inbound_format" gorm:"type:varchar(32)"`
 	Success       bool   `json:"success" gorm:"index"`
 	HTTPStatus    int    `json:"http_status"`
-	ErrorKind     string `json:"error_kind,omitempty" gorm:"type:varchar(32)"`
-	ErrorSummary  string `json:"error_summary,omitempty" gorm:"type:text"`
+	// ErrorKind 支持 /api/logs?error_kind= 与 has_error 过滤；复合 ts 覆盖
+	// "某类错误 + 时间窗口"的排障查询。
+	ErrorKind    string `json:"error_kind,omitempty" gorm:"type:varchar(32);index:idx_pbr_log_error_kind_ts,priority:1"`
+	ErrorSummary string `json:"error_summary,omitempty" gorm:"type:text"`
 
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
@@ -200,7 +205,8 @@ type PBRRequestLog struct {
 	ContextCounted  bool   `json:"context_counted"`
 	ContextStatus   string `json:"context_status" gorm:"type:varchar(16)"`
 
-	MaskedCount int    `json:"masked_count"`
+	// MaskedCount 支撑 /logs?masked=1/0 与脱敏页签；复合 ts 覆盖时间窗口过滤。
+	MaskedCount int    `json:"masked_count" gorm:"index:idx_pbr_log_masked_count_ts,priority:1"`
 	MaskBlocked bool   `json:"mask_blocked"`
 	MaskStatus  string `json:"mask_status" gorm:"type:varchar(24)"`
 	MaskHits    string `json:"mask_hits,omitempty" gorm:"type:text"`
@@ -821,90 +827,6 @@ type PBRStatBucket struct {
 	ClientName  string `json:"client_name,omitempty"`
 }
 
-// AggregatePBRStats 按时间粒度与维度聚合（group_by ∈ lane|channel|key|model）。
-//
-// ⚠️ 这里读的是**明细表**：`POST /logs/prune` 删掉明细后，历史统计会一起消失。
-// 对外 `/api/stats` 必须用 AggregatePBRStatsFromHourly 读聚合表；本函数只用于
-// 明细与聚合不一致时的对账/排障。
-func AggregatePBRStats(from, until int64, granularity, groupBy string) ([]PBRStatBucket, error) {
-	groupColumn := map[string]string{
-		"lane":    "lane_name",
-		"channel": "member_channel_name",
-		"key":     "token_name",
-		"model":   "request_model",
-		"client":  "client",
-	}[strings.ToLower(groupBy)]
-	if groupColumn == "" {
-		groupColumn = "lane_name"
-	}
-	// SQLite：按小时/天取整。
-	var bucketExpr string
-	if strings.EqualFold(granularity, "day") {
-		bucketExpr = "(ts / 86400) * 86400"
-	} else {
-		bucketExpr = "(ts / 3600) * 3600"
-	}
-
-	type row struct {
-		BucketTs         int64
-		GroupKey         string
-		Requests         int64
-		Successes        int64
-		PromptTokens     int64
-		CompletionTokens int64
-		EstimatedCost    float64
-		InputTokens      int64
-		CacheReadTokens  int64
-		CacheWriteTokens int64
-		ReasoningTokens  int64
-		TTFTMsSum        int64
-		TTFTSamples      int64
-	}
-	var rows []row
-	query := DB.Model(&PBRRequestLog{}).
-		Select(bucketExpr + " AS bucket_ts, " + groupColumn + " AS group_key, COUNT(*) AS requests, " +
-			"SUM(CASE WHEN success THEN 1 ELSE 0 END) AS successes, " +
-			"SUM(prompt_tokens) AS prompt_tokens, SUM(completion_tokens) AS completion_tokens, " +
-			"SUM(estimated_cost) AS estimated_cost, " +
-			"SUM(prompt_tokens + CASE WHEN LOWER(COALESCE(usage_semantic, '')) = 'anthropic' " +
-			"THEN cache_read_tokens + cache_write_tokens ELSE 0 END) AS input_tokens, " +
-			"SUM(cache_read_tokens) AS cache_read_tokens, SUM(cache_write_tokens) AS cache_write_tokens, " +
-			"SUM(reasoning_tokens) AS reasoning_tokens, " +
-			"SUM(CASE WHEN ttft_ms > 0 THEN ttft_ms ELSE 0 END) AS ttft_ms_sum, " +
-			"SUM(CASE WHEN ttft_ms > 0 THEN 1 ELSE 0 END) AS ttft_samples").
-		Group(bucketExpr + ", " + groupColumn).
-		Order("bucket_ts desc")
-	if from > 0 {
-		query = query.Where("ts >= ?", from)
-	}
-	if until > 0 {
-		query = query.Where("ts <= ?", until)
-	}
-	if err := query.Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	out := make([]PBRStatBucket, 0, len(rows))
-	for _, item := range rows {
-		out = append(out, PBRStatBucket{
-			BucketTs:         item.BucketTs,
-			GroupKey:         item.GroupKey,
-			Requests:         item.Requests,
-			Successes:        item.Successes,
-			PromptTokens:     item.PromptTokens,
-			CompletionTokens: item.CompletionTokens,
-			EstimatedCost:    item.EstimatedCost,
-			InputTokens:      item.InputTokens,
-			CacheReadTokens:  item.CacheReadTokens,
-			CacheWriteTokens: item.CacheWriteTokens,
-			ReasoningTokens:  item.ReasoningTokens,
-			TTFTMsSum:        item.TTFTMsSum,
-			TTFTSamples:      item.TTFTSamples,
-		})
-	}
-	decorateClientBuckets(out, strings.ToLower(groupBy))
-	return out, nil
-}
-
 // decorateClientBuckets adds the presentation fields the client dimension
 // carries. They are not storage keys: the stored client stays AgentOf's
 // result (a library keeps its own name).
@@ -920,9 +842,9 @@ func decorateClientBuckets(rows []PBRStatBucket, groupKind string) {
 
 // AggregatePBRStatsFromHourly 从**小时聚合表**汇总统计（`GET /api/stats` 的唯一数据源）。
 //
-// 为什么必须读聚合表：`POST /logs/prune` 会删除明细（design-v1 §16.5 要求明细按策略清理、
-// 聚合长期保留）。若 /stats 读明细，一次清理就会让看板与历史统计凭空消失——聚合表
-// 只写不读也会变成死数据。
+// 为什么必须读聚合表：`POST /logs/prune` 与每日 log_cleanup 会压缩明细细节
+// （design-v1 §16.5 要求明细按策略清理、聚合长期保留）。若 /stats 读明细，
+// 一次清理就会让看板与历史统计凭空消失——聚合表只写不读也会变成死数据。
 //
 // 粒度：`hour` 直读小时桶；`day` 由小时桶上卷（bucket_ts/86400*86400）。
 // 时间过滤按"**桶与 [from, until] 相交**"判定：一个桶代表 [bucket_ts, bucket_ts+窗长)
@@ -1001,13 +923,24 @@ func aggregatePBRStatsFromHourly(from, until int64, granularity, groupBy, groupK
 	return rows, nil
 }
 
+// channelLatencySampleCap 是分位样本的硬上限。
+//
+// p50/p95 需要在内存里排序，绝不能把整个窗口的成功样本 Pluck 进来（大表下会
+// 一次扫描数十万行，既吃内存又长时间占用唯一 SQLite 读连接）。这里只取
+// **最近** Cap 条成功样本：窗口越近越能代表当前渠道质量，且内存与排序开销
+// 有确定上界。样本数不足 5 时仍按原口径返回 0。
+const channelLatencySampleCap = 5000
+
 // ChannelLatencyStats 渠道在 [from, until) 内的延迟分位与平均首字耗时（毫秒）。
 //
 // 口径（api-spec §6.12，2026-10-25 起）：p50/p95 只统计**成功请求**的 total_ms
 // （total_ms 是含重试链的端到端累计时长，均值会被失败/多尝试请求拉到失真）；
 // 成功样本 <5 时分位为 0。数据源是**明细日志**（聚合表不存耗时——不为此引入
-// 第二份耗时常量表，是刻意的取舍，api-spec §6.12 已明示）：`POST /logs/prune`
-// 清理后这些值回落 0。ttft 只对流式请求有样本，无样本时返回 0。
+// 第二份耗时常量表，是刻意的取舍，api-spec §6.12 已明示）。`POST /logs/prune`
+// 只压缩 attempts/error_summary/mask_hits 并保留汇总列，因此不会改变这里的
+// 结果；只有整行被删除（例如手工清理）才会让样本减少。分位样本有硬上限
+// channelLatencySampleCap，超出的更早样本不参与计算。ttft 只对流式请求有
+// 样本，无样本时返回 0（SQL AVG 聚合，不把样本拉进内存）。
 func ChannelLatencyStats(channelName string, from, until int64) (p50Ms, p95Ms, avgTTFTMs float64, err error) {
 	if DB == nil || strings.TrimSpace(channelName) == "" {
 		return 0, 0, 0, nil
@@ -1021,6 +954,9 @@ func ChannelLatencyStats(channelName string, from, until int64) (p50Ms, p95Ms, a
 	if until > 0 {
 		query = query.Where("ts < ?", until)
 	}
+	// 有界样本：只取最近 channelLatencySampleCap 条（按 id 倒序），分位在内存里
+	// 对固定上限的切片排序，不随窗口内行数增长。
+	query = query.Order("id desc").Limit(channelLatencySampleCap)
 	var totals []int64
 	if err := query.Pluck("total_ms", &totals).Error; err != nil {
 		return 0, 0, 0, err

@@ -1,6 +1,8 @@
 package model
 
 import (
+	"context"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -95,9 +97,23 @@ func GetPerfMetricsSummaryBucketsAll(startTs int64, endTs int64, groups []string
 	return summaries, err
 }
 
-func DeletePerfMetricsBefore(cutoffTs int64) error {
+// DeletePerfMetricsBatchBefore 有界删除一批过期性能桶，返回删除行数。
+//
+// perf_metrics 由后台 flush 循环清理；SQLite 只有一个写连接，整段删除可能
+// 长时间持锁并让请求路径的写入 busy。按批删除把每次持锁压到几十行。
+func DeletePerfMetricsBatchBefore(ctx context.Context, cutoffTs int64, limit int) (int64, error) {
 	if cutoffTs <= 0 {
-		return nil
+		return 0, nil
 	}
-	return DB.Where("bucket_ts < ?", cutoffTs).Delete(&PerfMetric{}).Error
+	if limit <= 0 {
+		limit = 500
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	result := DB.WithContext(ctx).Exec(
+		"DELETE FROM perf_metrics WHERE id IN ("+
+			"SELECT id FROM perf_metrics WHERE bucket_ts < ? ORDER BY bucket_ts ASC LIMIT ?)",
+		cutoffTs, limit)
+	return result.RowsAffected, result.Error
 }

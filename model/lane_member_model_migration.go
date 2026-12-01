@@ -27,9 +27,10 @@ import (
 //
 // `lanes.active_member` 同步重写：旧标签是 `channel/真名`，新标签是 `channel/模型`。
 //
-// 幂等：列已改名为 `model` 时直接返回。失败只记日志、不阻塞启动
-// （与 migrateDropAbilitiesTable 的容错口径一致）——迁移失败时成员仍能读到旧值，
-// 但真名推导会退化为"用旧真名当模型名"，需在日志里显式提示人工检查。
+// 幂等：列已改名为 `model` 时直接返回。SQLite < 3.35 不支持 DROP COLUMN 时
+// 明确跳过并记日志（旧列残留、新列已回填，行为不受影响）；**支持但改名/回填/
+// 删列失败必须上抛**，由启动流程中止——静默继续会让"看起来迁移成功、实际语义
+// 没换"。
 func migrateLaneMemberModelSemantics(db *gorm.DB) error {
 	if db == nil {
 		return nil
@@ -66,11 +67,20 @@ func migrateLaneMemberModelSemantics(db *gorm.DB) error {
 		}
 		// 用原始 SQL 删列：`Migrator().DropColumn(&LaneMember{}, "upstream_model")` 同样受
 		// 结构体 tag 影响（结构体已无该字段，GORM 会认为"列不存在"而静默跳过，实测踩到）。
-		if err := db.Exec("ALTER TABLE lane_members DROP COLUMN upstream_model").Error; err != nil {
-			common.SysError("pbr: drop lane_members.upstream_model failed: " + err.Error())
+		// 先确认当前 SQLite 支持 DROP COLUMN；不支持时保留旧列（无害），支持则失败必须上抛。
+		supported, version, err := sqliteDropColumnSupport(db)
+		if err != nil {
 			return err
 		}
-		common.SysLog("pbr: consolidated lane_members.upstream_model into model")
+		if !supported {
+			common.SysLog("pbr: skip dropping lane_members.upstream_model: SQLite " + version +
+				" < 3.35 has no ALTER TABLE DROP COLUMN; legacy column kept")
+		} else if err := db.Exec("ALTER TABLE lane_members DROP COLUMN upstream_model").Error; err != nil {
+			common.SysError("pbr: drop lane_members.upstream_model failed: " + err.Error())
+			return err
+		} else {
+			common.SysLog("pbr: consolidated lane_members.upstream_model into model")
+		}
 	}
 
 	// 逐车道回填：需要该车道的路由键（规则 3）与每个成员的渠道映射（规则 1/2）。

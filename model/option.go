@@ -35,7 +35,8 @@ func InitOptionMap() {
 	// 添加原有的系统配置
 	common.OptionMap["AutomaticDisableChannelEnabled"] = strconv.FormatBool(common.AutomaticDisableChannelEnabled)
 	common.OptionMap["AutomaticEnableChannelEnabled"] = strconv.FormatBool(common.AutomaticEnableChannelEnabled)
-	// 明细日志保留天数（design-v1 §16.5，默认 30）；实际清理由 POST /logs/prune 触发。
+	// 明细日志保留天数（design-v1 §16.5，默认 30）；每日 log_cleanup 与
+	// POST /logs/prune 都按它推算清理边界。
 	common.OptionMap["PBRLogRetentionDays"] = strconv.Itoa(30)
 	// 探活并发上限（design-v1 §16.6，默认 4）。
 	common.OptionMap["PBRProbeConcurrency"] = strconv.Itoa(4)

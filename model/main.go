@@ -161,10 +161,10 @@ func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error)
 			common.SysLog("using PostgreSQL as database")
 			// 同时关闭 pgx 隐式与 GORM 显式预处理语句:命名 prepared statement 与
 			// 事务池代理(PgBouncer/Neon/Supabase)不兼容,会触发 FATAL 08P01/42P05。
-			db, err := gorm.Open(postgresMigrationDialector{postgres.Dialector{Config: &postgres.Config{
+			db, err := gorm.Open(postgres.New(postgres.Config{
 				DSN:                  dsn,
 				PreferSimpleProtocol: true,
-			}}}, newGormConfig(false))
+			}), newGormConfig(false))
 			return db, common.DatabaseTypePostgreSQL, err
 		}
 		if strings.HasPrefix(dsn, "local") {
@@ -183,7 +183,7 @@ func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error)
 				dsn += "?parseTime=true"
 			}
 		}
-		db, err := gorm.Open(mysqlMigrationDialector{mysql.Dialector{Config: &mysql.Config{DSN: dsn}}}, newGormConfig(true))
+		db, err := gorm.Open(mysql.Open(dsn), newGormConfig(true))
 		return db, common.DatabaseTypeMySQL, err
 	}
 	// Use SQLite
@@ -329,19 +329,17 @@ func InitLogDB() (err error) {
 }
 
 func migrateDB() error {
-	if err := migratePrefillGroupUniqueness(DB); err != nil {
-		return err
-	}
 	if err := migrateOptionPrimaryKey(DB); err != nil {
 		common.SysError("failed to migrate options primary key: " + err.Error())
 	}
-	// 渠道 priority/weight 列已废弃（路由顺序只在车道上）：删列失败不阻塞启动。
+	// 渠道 priority/weight 列已废弃（路由顺序只在车道上）。SQLite >= 3.35 时
+	// 删列失败必须中止启动；旧版本会显式跳过（列残留无害）。
 	if err := migrateDropChannelPriorityWeight(DB); err != nil {
-		common.SysError("failed to drop legacy channel priority/weight columns: " + err.Error())
+		return err
 	}
-	// 模型 vendor_id 列随 Vendors 功能物理删除：删列失败不阻塞启动。
+	// 模型 vendor_id 列随 Vendors 功能物理删除。
 	if err := migrateDropModelVendorID(DB); err != nil {
-		common.SysError("failed to drop legacy models.vendor_id column: " + err.Error())
+		return err
 	}
 
 	// tasks / task_plugins 表随任务插件子系统物理删除：删表失败不阻塞启动。
@@ -359,10 +357,9 @@ func migrateDB() error {
 		common.SysError("failed to drop legacy abilities table: " + err.Error())
 	}
 
-	// User 表配额/邀请列（quota/used_quota/aff_code）随纯锚点化物理删除（design-v1 §3.4）：
-	// 删列失败不阻塞启动。
+	// User 表配额/邀请列（quota/used_quota/aff_code）随纯锚点化物理删除（design-v1 §3.4）。
 	if err := migrateDropUserQuotaColumns(DB); err != nil {
-		common.SysError("failed to drop legacy user quota columns: " + err.Error())
+		return err
 	}
 
 	// 渠道亲和选项行随基座"渠道亲和"机制物理删除（只有车道级亲和）：删除失败不阻塞启动。
@@ -374,7 +371,7 @@ func migrateDB() error {
 	// 把"解析后的真名"回填成"所选模型"。**必须在 AutoMigrate 之前**——AutoMigrate 会
 	// 按新结构加 `model` 列，若不先重命名，旧列的数据会留在 upstream_model 里成为孤儿列。
 	if err := migrateLaneMemberModelSemantics(DB); err != nil {
-		common.SysError("failed to migrate lane member model semantics: " + err.Error())
+		return err
 	}
 
 	// 峰谷计价列（design-v1 §16.9#7）：pbr_request_logs.price_band 必须在
@@ -412,6 +409,7 @@ func migrateDB() error {
 		&PBRRequestContext{},
 		&PBRStatsHourly{},
 		&PBRStatsOutbox{},
+		&PBRStatsRebuildCheckpoint{},
 		&PBRProbeLog{},
 		&WebhookDelivery{},
 		&User{},

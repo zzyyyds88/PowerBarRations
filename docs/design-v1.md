@@ -711,12 +711,12 @@ Hermes 专用数据面、运维 API 和假上游验收见 [`hermes-spec-v1.md`](
 **配置**（system/options 键 `PBRWebhookTargets`，JSON 数组）：`[{name, url, secret, enabled, events[]}]`；`events` 为事件类型白名单（空 = 全部）。管理面读配置时 `secret` 只回显掩码。
 
 **投递语义**：
-- 请求体 JSON：`{"type":"pbr","text":"<人类可读摘要>","event":{ts,type,lane,member,detail}}`——带 `text` 字段使"只展示文本"的消费方（通知中心红色档）零改造接入。
+- 请求体 JSON：`{"type":"pbr","text":"<人类可读摘要>","event_id":"<幂等键>","event":{ts,type,lane,member,detail}}`——带 `text` 字段使"只展示文本"的消费方（通知中心红色档）零改造接入；`event_id` 在同一事件的所有重试中不变（同时以 `X-Webhook-Id` 头下发），供接收方去重。
 - 签名采用**通用 HMAC-SHA256 方案**：头 `X-Webhook-Timestamp`（Unix 秒）+ `X-Webhook-Signature-V2`（`HMAC-SHA256(secret, "{ts}.{raw_body}")`，hex）。验签步骤与偏差窗口写入 api-spec §5.8 与 /doc 手册，消费方照文档实现即可，不依赖任何具体接收端。
-- 单次投递超时 8s；失败按 5s/30s/120s 退避重试 3 次，耗尽记入投递日志（`webhook_deliveries` 表：ts、target、event、status、http_status、error、attempt）。**投递含重试按 (target, event) 各自独立进行**——一个不可达目标的重试不阻塞其他目标或其他事件的投递。
-- **防风暴**：同一 (target, lane, member, event) 在 60s 窗口内只发一条（合并计数），避免抖动上游刷屏。
+- 单次投递超时 8s；**网络错误与 5xx** 按 5s/30s/120s 退避重试 3 次，**4xx/3xx 是确定性拒绝、不重试**；耗尽记入投递日志（`webhook_deliveries` 表：ts、target、event、status、http_status、error、attempt）。**投递含重试按 (target, event) 各自独立进行**——一个不可达目标的重试不阻塞其他目标或其他事件的投递。
+- **防风暴**：同一 (target, lane, member, event) 在 10 分钟窗口内只发一条（合并计数），避免抖动上游刷屏。
 - **观测**：事件缓冲满被丢弃的累计计数经 `GET /api/webhooks/deliveries` 响应外层 `dropped_events` 暴露（进程重启清零）。
-- 投递日志随 `PBRLogRetentionDays` 由 prune 一并清理。
+- 投递日志随 `PBRLogRetentionDays` 由每日 `log_cleanup` 与 `POST /api/logs/prune` 一并按批清理（SQLite 单写者下按批删除，避免长时间持锁）。
 
 **部署注意（容器化）**：webhook 投递从 PBR 进程所在网络发起——容器化部署时，目标 URL 里的 `127.0.0.1` 指**容器自身**而非宿主机；推给宿主机上的接收端须写宿主可达地址（docker 网关 IP 或宿主 LAN IP），且接收端须监听非 loopback 接口。
 

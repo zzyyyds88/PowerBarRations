@@ -39,6 +39,9 @@ func TestMain(m *testing.M) {
 		&model.Channel{},
 		&model.SystemTask{},
 		&model.SystemTaskLock{},
+		&model.PBRRequestLog{},
+		&model.PBRRequestContext{},
+		&model.WebhookDelivery{},
 	); err != nil {
 		panic("failed to migrate: " + err.Error())
 	}
@@ -54,5 +57,8 @@ func truncate(t *testing.T) {
 		model.DB.Exec("DELETE FROM channels")
 		model.DB.Exec("DELETE FROM system_task_locks")
 		model.DB.Exec("DELETE FROM system_tasks")
+		model.DB.Exec("DELETE FROM pbr_request_logs")
+		model.DB.Exec("DELETE FROM pbr_request_contexts")
+		model.DB.Exec("DELETE FROM webhook_deliveries")
 	})
 }

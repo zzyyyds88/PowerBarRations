@@ -13,7 +13,10 @@ var perfMetricsSetting = PerfMetricsSetting{
 	Enabled:       true,
 	FlushInterval: 5,
 	BucketTime:    "hour",
-	RetentionDays: 0,
+	// RetentionDays 默认 30 天：perf_metrics 是按模型 × 分组 × 桶的聚合，
+	// 不设上限会永久增长（0 表示永久保留，只应作为显式运维选择）。默认值
+	// 与明细日志的保留期口径一致，由 pkg/perf_metrics 的 flush 循环按批清理。
+	RetentionDays: 30,
 }
 
 func init() {

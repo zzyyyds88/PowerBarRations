@@ -1,12 +1,6 @@
 package model
 
-import (
-	"strings"
-
-	"github.com/zzyyyds88/PowerBarRations/common"
-
-	"gorm.io/gorm"
-)
+import "gorm.io/gorm"
 
 // User 表配额 / 邀请列的物理删除迁移。
 //
@@ -17,9 +11,8 @@ import (
 // 一并删掉，避免"结构体没有但库里有"的长期漂移。request_count 不在禁令清单内，
 // 保守保留。
 //
-// 幂等：列不存在直接返回；失败只记日志、不阻塞启动（与 migrateDropChannelPriorityWeight
-// 的容错口径一致）——旧列残留不会影响任何行为，因为代码已不再读写它们。
-// SQLite 需 3.35+ 才支持 DROP COLUMN，更旧的版本会在这里报错留档，列残留无害。
+// 幂等：列不存在直接返回。SQLite < 3.35 不支持 DROP COLUMN 时明确跳过并记
+// 日志（列残留无害）；**支持但删除失败必须上抛**，不能再只 SysError 后继续。
 func migrateDropUserQuotaColumns(db *gorm.DB) error {
 	if db == nil {
 		return nil
@@ -28,19 +21,9 @@ func migrateDropUserQuotaColumns(db *gorm.DB) error {
 		return nil
 	}
 	for _, column := range []string{"quota", "used_quota", "aff_code"} {
-		if !db.Migrator().HasColumn(&User{}, column) {
-			continue
+		if err := dropLegacyColumn(db, &User{}, "users", column); err != nil {
+			return err
 		}
-		if err := db.Migrator().DropColumn(&User{}, column); err != nil {
-			// SQLite 旧版本可能不支持 DROP COLUMN；此时保留列不影响运行（代码不再读写）。
-			if strings.Contains(strings.ToLower(err.Error()), "drop column") {
-				common.SysError("pbr: drop users." + column + " skipped: " + err.Error())
-				continue
-			}
-			common.SysError("pbr: drop users." + column + " failed: " + err.Error())
-			continue
-		}
-		common.SysLog("pbr: dropped legacy users." + column + " column")
 	}
 	return nil
 }

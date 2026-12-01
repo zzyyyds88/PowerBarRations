@@ -1,6 +1,7 @@
 package perfmetrics
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -87,7 +88,15 @@ func cleanupExpiredMetrics(retentionDays int) {
 		return
 	}
 	cutoff := time.Now().Add(-time.Duration(retentionDays) * 24 * time.Hour).Unix()
-	if err := model.DeletePerfMetricsBefore(cutoff); err != nil {
-		common.SysError("failed to cleanup expired perf metrics: " + err.Error())
+	// 按批删除：SQLite 唯一写连接不能被一次大 DELETE 长时间占住。
+	for {
+		deleted, err := model.DeletePerfMetricsBatchBefore(context.Background(), cutoff, 500)
+		if err != nil {
+			common.SysError("failed to cleanup expired perf metrics: " + err.Error())
+			return
+		}
+		if deleted == 0 {
+			return
+		}
 	}
 }

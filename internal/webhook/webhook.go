@@ -323,8 +323,9 @@ func enqueueEvent(ev events.Event) {
 	if !allowedEventTypes[ev.Type] {
 		return
 	}
-	// 过程信号只留在 health/events 排障面：cooldown / half_open / skip
+	// 过程信号只留在 health/events 排障面：half_open / skip / member_paced
 	// 每个退避周期都会重复，推送出去只会稀释真正的告警（api-spec §5.8）。
+	// cooldown / member_recovered 是配对通知（⚠ 进入冷却 → ✅ 成员恢复），不过滤。
 	if isDiagnosticEvent(ev.Type) {
 		return
 	}
@@ -422,7 +423,8 @@ func memberNotifyKey(target string, ev events.Event) string {
 }
 
 // allowNotify 统一的门禁：排障事件直接拒绝；circuit_open 做 30 分钟滞回；
-// circuit_closed 只在对应 open 曾被通知时放行；其余事件按 10 分钟窗口合并。
+// circuit_closed 只在对应 open 曾被通知时放行；其余事件（含 cooldown /
+// member_recovered 的配对通知）按 10 分钟窗口合并。
 func allowNotify(key, target string, ev events.Event, now time.Time) bool {
 	if isDiagnosticEvent(ev.Type) {
 		return false

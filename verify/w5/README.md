@@ -57,8 +57,9 @@ bash verify/w5/smoke.sh          # 独立端口 6795 + 独立 SQLite + 内置假
 - **小时聚合表的读取**：**已修复**（代码审查 F5，2026-09-16）——`/stats` 过去直接对
   `pbr_request_logs` 按需聚合，而 `POST /logs/prune` 删的正是它：跑一次保留策略清理，
   看板与历史统计就凭空消失，聚合表只写不读成了死数据。现在 `/api/stats` 读
-  `pbr_stats_hourly`（hour 直读、day 上卷；时间窗按"桶与窗口相交"判定），
-  `model.AggregatePBRStats` 保留给明细/聚合对账。回归见下方"审查整改"。
+  `pbr_stats_hourly`（hour 直读、day 上卷；时间窗按"桶与窗口相交"判定）。
+  明细口径的 `model.AggregatePBRStats` 因口径错误且无调用者，已在 M5（2026-12-01）
+  物理删除；对账请直接查明细行或小时聚合表。回归见下方"审查整改"。
 - **限流** `rate_limit_rpm` / `max_concurrency`：仍在 W3 遗留项中，未在本波接入。
 
 ## 审查整改（代码审查 F5，2026-09-16）

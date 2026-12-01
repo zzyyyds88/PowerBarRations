@@ -1,9 +1,12 @@
 package model
 
+import "context"
+
 // Webhook 投递日志（design-v1 §16.10，api-spec §5.8）。
 //
 // 每次投递（含重试的最终结果与死信）写一行，供 GET /api/webhooks/deliveries
-// 排障。随明细日志一起由 POST /logs/prune 按 PBRLogRetentionDays 清理。
+// 排障。随明细日志一起由每日 log_cleanup 与 POST /logs/prune 按
+// PBRLogRetentionDays 清理（它是运维流水，不是需要长期保留的请求汇总行）。
 
 // WebhookDelivery 单次投递的最终结果。
 type WebhookDelivery struct {
@@ -61,5 +64,22 @@ func CountWebhookDeliveriesBefore(before int64) (int64, error) {
 // PruneWebhookDeliveriesBefore 删除 before 之前的投递记录，返回删除条数。
 func PruneWebhookDeliveriesBefore(before int64) (int64, error) {
 	result := DB.Where("ts < ?", before).Delete(&WebhookDelivery{})
+	return result.RowsAffected, result.Error
+}
+
+// PruneWebhookDeliveriesBatchBefore 有界删除一批超期投递记录（每日 log_cleanup
+// 用）。SQLite 只有一个写连接：一次删掉整月流水会长时间持锁并让请求日志写入
+// busy 超时，所以按 limit 分批、每批一个短事务。
+func PruneWebhookDeliveriesBatchBefore(ctx context.Context, before int64, limit int) (int64, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	result := DB.WithContext(ctx).Exec(
+		"DELETE FROM webhook_deliveries WHERE id IN ("+
+			"SELECT id FROM webhook_deliveries WHERE ts < ? ORDER BY ts ASC LIMIT ?)",
+		before, limit)
 	return result.RowsAffected, result.Error
 }
