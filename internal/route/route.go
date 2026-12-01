@@ -695,6 +695,19 @@ type Exhaustion struct {
 	BudgetExhausted  bool
 }
 
+// BudgetDeadline 返回请求级预算截止（零值 = 未设置）。
+func (s *State) BudgetDeadline() time.Time {
+	if s == nil {
+		return time.Time{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.budgetDeadlineMs <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(s.budgetDeadlineMs)
+}
+
 // Exhaustion 返回当前请求的耗尽证据（只读）。
 func (s *State) Exhaustion() Exhaustion {
 	s.mu.Lock()
@@ -703,7 +716,7 @@ func (s *State) Exhaustion() Exhaustion {
 		Attempted:        s.attemptedCalls > 0,
 		RejectOnly:       s.rejectOnly,
 		TransientSkipped: s.transientSkipped,
-		BudgetExhausted:  s.budgetAborted,
+		BudgetExhausted:  s.budgetAborted && s.hasEligibleAttemptLeftLocked(),
 	}
 }
 
@@ -721,14 +734,37 @@ func (s *State) budgetExpiredLocked() bool {
 	return s.budgetDeadlineMs > 0 && nowMs() >= s.budgetDeadlineMs
 }
 
-// abortOnBudgetLocked 预算到期时写入 504 中止错误并返回 true（调用方持 s.mu）。
+// abortOnBudgetLocked 预算到期且仍有"本可尝试但尚未尝试"的成员时，
+// 写入 504 中止错误并返回 true（调用方持 s.mu）。
+//
+// 若所有可尝试成员都已真实尝试过（其余被运行态跳过），预算到期不应把
+// 结论改成 504：交给耗尽判定收敛为 503，避免 1 成员与多成员车道在
+// 同一"上游全挂"故障下给出不同状态码（ADR 0016 D5）。
 func (s *State) abortOnBudgetLocked() bool {
 	if !s.budgetExpiredLocked() {
+		return false
+	}
+	if !s.hasEligibleAttemptLeftLocked() {
 		return false
 	}
 	s.budgetAborted = true
 	s.abortErr = GatewayBudgetError(s.Route.Model)
 	return true
+}
+
+// hasEligibleAttemptLeftLocked 是否还有"尝试次数未耗尽"的成员。
+// 预算到期只有在仍存在这种成员时才算"预算截断了本可进行的尝试"（504）；
+// 全部成员都已耗尽尝试次数时交给耗尽判定收敛 503（ADR 0016 D5）。
+//
+// 注意：不能复用 skipRecorded 判断"未被尝试"——该集合同时记录已尝试成员，
+// 用它会把真实尝试过的成员误排除。
+func (s *State) hasEligibleAttemptLeftLocked() bool {
+	for _, idx := range s.order {
+		if s.attempts[idx] < s.budgetFor(idx) {
+			return true
+		}
+	}
+	return false
 }
 
 // RecordFinalFailure 收尾补记当前这次上游尝试的失败（routing-spec §9）。
@@ -1664,9 +1700,24 @@ func (s *State) Close() {
 
 // WaitRetry 等待同成员重试间隔。等待期间客户端取消时，必须归还本请求
 // 可能持有的唯一探测槽，否则该车道后续所有半开探测都会永久阻塞。
+//
+// 等待时长按请求级预算截断：预算不足以覆盖完整间隔时只等到预算截止，
+// 到期即写入 504 中止错误并返回 false（ADR 0016 D5）。
 func (s *State) WaitRetry(ctx context.Context, delay time.Duration) bool {
 	if s == nil || delay <= 0 {
 		return true
+	}
+	if deadlineMs := s.budgetDeadlineMs; deadlineMs > 0 {
+		remaining := time.Until(time.UnixMilli(deadlineMs))
+		if remaining <= 0 {
+			s.mu.Lock()
+			s.abortOnBudgetLocked()
+			s.mu.Unlock()
+			return false
+		}
+		if delay > remaining {
+			delay = remaining
+		}
 	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
