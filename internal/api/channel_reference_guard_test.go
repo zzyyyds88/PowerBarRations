@@ -64,26 +64,45 @@ func TestPutChannelModelRemovalBlockedByMemberGroup(t *testing.T) {
 	setupAPITestDB(t)
 	channel, group, _ := setupGroupReferencedLane(t)
 
-	// 即使带 ?force=1 也不能静默改组，必须要求用户编辑成员组。
+	// 未确认时返回引用清单，供控制台弹确认框（与渠道退役同口径）。
 	recorder := callAPI(t, http.MethodPut,
-		"/api/v1/channels/"+channel.Name+"?force=1",
+		"/api/v1/channels/"+channel.Name,
 		`{"models":["m-2"]}`, PutChannel,
 		gin.Params{{Key: "name", Value: channel.Name}})
 	require.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
 
-	var body struct {
+	var blocked struct {
 		Error struct {
 			Details struct {
 				Groups []string `json:"groups"`
 			} `json:"details"`
 		} `json:"error"`
 	}
-	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-	assert.Contains(t, body.Error.Details.Groups, group.Name)
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &blocked))
+	assert.Contains(t, blocked.Error.Details.Groups, group.Name)
+
+	// ?force=1 = 已确认：按退役同口径摘除成员组条目并落库。
+	recorder = callAPI(t, http.MethodPut,
+		"/api/v1/channels/"+channel.Name+"?force=1",
+		`{"models":["m-2"]}`, PutChannel,
+		gin.Params{{Key: "name", Value: channel.Name}})
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+	var okBody struct {
+		GroupsAffected []string `json:"groups_affected"`
+		GroupsEmptied  []string `json:"groups_emptied"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &okBody))
+	assert.Contains(t, okBody.GroupsAffected, group.Name)
 
 	saved, err := model.GetChannelByName(channel.Name)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"m-1", "m-2"}, saved.GetModels(), "被拒绝时不得落库")
+	assert.Equal(t, []string{"m-2"}, saved.GetModels(), "确认后模型收窄落库")
+
+	var items int64
+	require.NoError(t, model.DB.Model(&model.MemberGroupItem{}).Where("group_id = ?", group.Id).Count(&items).Error)
+	assert.Zero(t, items, "被移除模型的组条目应被摘除")
+	assert.Contains(t, okBody.GroupsEmptied, group.Name)
 }
 
 func TestCleanupLaneMembersKeepsEmptiedGroupAndLane(t *testing.T) {

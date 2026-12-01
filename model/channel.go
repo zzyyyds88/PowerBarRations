@@ -898,35 +898,50 @@ func (channel *Channel) Update() error {
 	return channel.update(nil)
 }
 
-// UpdateWithLaneCleanup 在同一个事务里完成渠道写入、改名标签重写与“被移除模型”
-// 的散车道成员清理；任一步失败整体回滚。返回被清理但保留的车道与整条删除的车道。
-// 成员组引用仍由调用方在写入前硬拦，这里不会碰组。
-func (channel *Channel) UpdateWithLaneCleanup(removedModels, approvedLanes []string, force bool) (cleaned, deleted []string, err error) {
-	err = channel.update(func(tx *gorm.DB) error {
+// UpdateWithReferenceCleanup 在同一个事务里完成渠道写入、改名标签重写与“被移除模型”
+// 的引用清理（散成员 + 成员组条目 + 空车道），与渠道退役的解除引用步骤同口径
+// （design-v1 §7.9）。任一步失败整体回滚。
+//
+// force=false 时只要有引用就拒绝；force=true 时清理调用方已确认的引用，
+// 但仍拒绝“检查后新出现、未在确认清单里”的车道/组成员。
+func (channel *Channel) UpdateWithReferenceCleanup(removedModels, approvedLanes, approvedGroups []string, force bool) (*RemovedModelCleanup, error) {
+	var result *RemovedModelCleanup
+	err := channel.update(func(tx *gorm.DB) error {
 		refs, refErr := RemovedModelReferencesTx(tx, channel.Id, removedModels)
 		if refErr != nil {
 			return refErr
 		}
-		approved := make(map[string]bool, len(approvedLanes))
+		approvedLane := make(map[string]bool, len(approvedLanes))
 		for _, lane := range approvedLanes {
-			approved[lane] = true
+			approvedLane[lane] = true
+		}
+		approvedGroup := make(map[string]bool, len(approvedGroups))
+		for _, group := range approvedGroups {
+			approvedGroup[group] = true
 		}
 		newLanes := make([]string, 0)
 		for _, lane := range refs.Lanes {
-			if !approved[lane] {
+			if !approvedLane[lane] {
 				newLanes = append(newLanes, lane)
 			}
 		}
-		if len(refs.Groups) > 0 || (len(refs.Lanes) > 0 && !force) || len(newLanes) > 0 {
+		newGroups := make([]string, 0)
+		for _, group := range refs.Groups {
+			if !approvedGroup[group] {
+				newGroups = append(newGroups, group)
+			}
+		}
+		if len(newLanes) > 0 || len(newGroups) > 0 ||
+			(!force && (len(refs.Lanes) > 0 || len(refs.Groups) > 0)) {
 			return &LaneReferencesChangedError{
 				Lanes: refs.Lanes, Groups: refs.Groups, NewLanes: newLanes,
 			}
 		}
-		c, d, cleanupErr := CleanupLanesForRemovedModelsTx(tx, channel.Id, removedModels)
-		cleaned, deleted = c, d
+		cleaned, cleanupErr := CleanupReferencesForRemovedModelsTx(tx, channel.Id, removedModels)
+		result = cleaned
 		return cleanupErr
 	})
-	return
+	return result, err
 }
 
 func (channel *Channel) update(after func(tx *gorm.DB) error) error {

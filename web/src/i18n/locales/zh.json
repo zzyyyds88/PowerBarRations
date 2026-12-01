@@ -2886,9 +2886,6 @@
     "View details about the actor associated with this log entry.": "查看与此日志关联的操作者信息。",
     "Removed this channel from {{cleaned}} lane(s); deleted {{deleted}} empty lane(s). Those models are no longer callable.": "已从 {{cleaned}} 条车道移除此渠道成员；删除了 {{deleted}} 条空车道。这些模型将变为不可调用。",
     "Draft cleared. Save the channel to apply the change.": "草稿已清空。保存渠道后才会生效。",
-    "Models still referenced by lanes": "部分模型仍被车道引用",
-    "These models are still referenced by the following lanes:": "以下车道仍引用这些模型：",
-    "If you continue, this channel will be removed from those lanes and empty lanes will be deleted. Those models become uncallable until a new lane member is configured.": "继续后将从这些车道移除此渠道成员，成员清空的空车道会被删除；这些模型在重新配置车道成员前将不可调用。",
     "Remove and save": "移除并保存",
     "Clear all models?": "清空全部模型？",
     "This only clears the draft model list. The channel is not updated until you save.": "仅清空草稿中的模型列表，保存渠道后才会生效。",
@@ -2934,7 +2931,6 @@
     "Clean up orphan members": "清理悬空成员",
     "Clean up orphan members?": "清理悬空成员？",
     "Clean up": "清理",
-    "This model is still used by member groups: {{groups}}. Edit those groups first.": "该模型仍被成员组使用：{{groups}}。请先编辑这些成员组。",
     "{{count}} lane(s) have members whose channel no longer exists.": "有 {{count}} 条车道的成员指向已不存在的渠道。",
     "Members whose channel no longer exists are removed from their lanes; lanes left without members are deleted. Those models stop being callable.": "渠道已不存在的成员会从车道移除；成员清空的车道会被删除，这些模型将不再可调用。",
     "Members whose channel no longer exists are removed from lanes and member groups; lanes or groups left without members are deleted. Those models stop being callable.": "渠道已不存在的成员会从车道和成员组中移除；成员清空的车道或成员组会被删除，这些模型将不再可调用。",
@@ -3145,7 +3141,6 @@
     "The selected active member is no longer in the chain. Pick another one.": "当前点名成员已不在成员链里，请重新选择。",
     "Manual lanes now need an active member: {{lanes}}.": "以下手动车道需要重新选择点名成员：{{lanes}}。",
     "These models are still used by member groups. Edit those groups first:": "这些模型仍被以下成员组使用，请先编辑这些组：",
-    "These models are still used by member groups: {{groups}}. Edit those groups first.": "这些模型仍被成员组使用：{{groups}}。请先编辑这些组。",
     "Remove from these lanes and delete": "从这些车道移除并删除",
     "Lane saved and re-enabled": "车道已保存并重新启用",
     "This lane is currently disabled. Saving will re-enable it and traffic will resume.": "该车道当前已停用。保存后会重新启用并恢复流量。",
@@ -3563,6 +3558,12 @@
     "Compact logs": "压缩日志",
     "This will remove context details and clear attempts/error summaries for log entries created before {{date}}. Summary rows are retained.": "将删除 {{date}} 之前日志的上下文明细，并清空 attempts/错误摘要；汇总行保留。",
     "This will remove context details and clear attempts/error summaries for log entries before the selected timestamp. Summary rows are retained.": "将删除所选时间戳之前日志的上下文明细，并清空 attempts/错误摘要；汇总行保留。",
-    "{{count}} log entries processed.": "已处理 {{count}} 条日志。"
+    "{{count}} log entries processed.": "已处理 {{count}} 条日志。",
+    "Models still referenced by lanes or member groups": "部分模型仍被车道或成员组引用",
+    "These models are still referenced by the following lanes and member groups:": "以下车道与成员组仍引用这些模型：",
+    "If you continue, this channel will be removed from those lanes and member groups. Groups stay reusable (emptied ones are kept empty); empty lanes will be deleted. Those models become uncallable until a new member is configured.": "继续后将从这些车道和成员组中移除此渠道命中成员。成员组保持可复用（被清空的组保留为空）；成员清空的空车道会被删除；这些模型在重新配置成员前将不可调用。",
+    "Emptied: {{groups}}.": "已清空：{{groups}}。",
+    "Lane or member-group references changed while saving. Refresh and try again.": "保存期间车道或成员组引用发生变化，请刷新后重试。",
+    "Removed matching entries from member groups: {{groups}}. Groups stay reusable; emptied ones are kept empty.": "已从成员组摘除命中条目：{{groups}}。组保持可复用；被清空的组保留为空。{{emptied}}"
   }
 }

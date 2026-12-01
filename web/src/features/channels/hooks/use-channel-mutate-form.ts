@@ -41,18 +41,24 @@ import {
 } from '../lib/channel-reference-conflict'
 import type { Channel } from '../types'
 
+/** 引用确认框需要的明细：车道与成员组分开列出（api-spec §3 details）。 */
+export interface ReferencedModelsDetail {
+  lanes: string[]
+  groups: string[]
+}
+
 type UseChannelMutateFormParams = {
   currentRow?: Channel | null
   isEditing: boolean
   isMultiKeyChannel: boolean
   onSuccess: () => void
   /**
-   * 更新时若移除了仍被车道引用的模型，后端回 409 conflict（稳定面）或
+   * 更新时若移除了仍被车道或成员组引用的模型，后端回 409 conflict（稳定面）或
    * code=models_referenced_by_lanes（基座面）。调用方（channel-mutate-dialog）
-   * 据此弹出确认框；resolve true 表示用户确认"同时从这些车道移除本渠道成员"，
-   * 此时以 cleanup_models:true 重试。
+   * 据此弹出确认框；resolve true 表示用户确认"同时从这些车道/成员组摘除本渠道
+   * 命中成员"，此时以 cleanup_models:true 重试（与渠道退役同口径，2026-12-01）。
    */
-  onReferencedModels?: (lanes: string[]) => Promise<boolean>
+  onReferencedModels?: (refs: ReferencedModelsDetail) => Promise<boolean>
 }
 
 /** mutateAsync 的结果：cancelled 表示用户在确认框里取消，调用方应保留草稿。 */
@@ -63,6 +69,8 @@ export type ChannelMutateOutcome =
       cleanedLanes?: string[]
       deletedLanes?: string[]
       manualLanesCleared?: string[]
+      groupsAffected?: string[]
+      groupsEmptied?: string[]
     }
   | { status: 'cancelled' }
 
@@ -105,7 +113,7 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
         // 单 key 语义：保存新 key 即整体替换，不再发送 key_mode / multi_key_mode。
         const updatePayload = payload
 
-        // 失败一律走 axios 拒绝：先从错误包络里取车道引用明细，命中则确认后重试。
+        // 失败一律走 axios 拒绝：先从错误包络里取引用明细，命中则确认后重试。
         try {
           const response = await updateChannel(currentRow.id, updatePayload)
           return {
@@ -114,6 +122,8 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
             cleanedLanes: response.cleaned_lanes ?? [],
             deletedLanes: response.deleted_lanes ?? [],
             manualLanesCleared: response.manual_lanes_cleared ?? [],
+            groupsAffected: response.groups_affected ?? [],
+            groupsEmptied: response.groups_emptied ?? [],
           }
         } catch (error) {
           // details 是权威来源（api-spec §3）：conflict / models_referenced_by_lanes。
@@ -121,21 +131,20 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
             throw error
           }
           const conflict = parseChannelReferenceConflict(error)
-          const groups =
-            conflict.groups.length > 0
-              ? conflict.groups
-              : Object.values(conflict.blockedGroups).flat()
-          if (groups.length > 0) {
-            throw new Error(
-              t(
-                'This model is still used by member groups: {{groups}}. Edit those groups first.',
-                { groups: groups.join(', ') }
-              )
-            )
+          // 车道与成员组一起进确认框：两者都按渠道退役同口径清理（摘除命中成员、
+          // 成员组保留，变空的组留空待用户复用）。
+          const refs: ReferencedModelsDetail = {
+            lanes: conflict.lanes,
+            groups:
+              conflict.groups.length > 0
+                ? conflict.groups
+                : Object.values(conflict.blockedGroups).flat(),
           }
-          const { lanes } = conflict
+          if (refs.lanes.length === 0 && refs.groups.length === 0) {
+            throw error
+          }
           const confirmed = props.onReferencedModels
-            ? await props.onReferencedModels(lanes)
+            ? await props.onReferencedModels(refs)
             : false
           if (!confirmed) {
             // 用户取消：不报错、不保存，保留草稿与保存对话框。
@@ -151,6 +160,8 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
             cleanedLanes: cleaned.cleaned_lanes ?? [],
             deletedLanes: cleaned.deleted_lanes ?? [],
             manualLanesCleared: cleaned.manual_lanes_cleared ?? [],
+            groupsAffected: cleaned.groups_affected ?? [],
+            groupsEmptied: cleaned.groups_emptied ?? [],
           }
         }
       }
@@ -165,6 +176,8 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
       const cleanedCount = outcome.cleanedLanes?.length ?? 0
       const deletedCount = outcome.deletedLanes?.length ?? 0
       const manualLanes = outcome.manualLanesCleared ?? []
+      const groupsAffected = outcome.groupsAffected ?? []
+      const groupsEmptied = outcome.groupsEmptied ?? []
       const details: string[] = []
       if (cleanedCount > 0 || deletedCount > 0) {
         details.push(
@@ -172,6 +185,19 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
             'Removed this channel from {{cleaned}} lane(s); deleted {{deleted}} empty lane(s). Those models are no longer callable.',
             { cleaned: cleanedCount, deleted: deletedCount }
           )
+        )
+      }
+      if (groupsAffected.length > 0) {
+        details.push(
+          t(
+            'Removed matching entries from member groups: {{groups}}. Groups stay reusable; emptied ones are kept empty.',
+            { groups: groupsAffected.join(', ') }
+          )
+        )
+      }
+      if (groupsEmptied.length > 0) {
+        details.push(
+          t('Emptied: {{groups}}.', { groups: groupsEmptied.join(', ') })
         )
       }
       if (manualLanes.length > 0) {

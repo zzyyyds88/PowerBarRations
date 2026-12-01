@@ -485,14 +485,14 @@
 |---|---|---|
 | GET | `/api/channels` | 列表 |
 | GET | `/api/channels/{name}` | 详情 |
-| PUT | `/api/channels/{name}` | 全量 upsert（`key` 只写不读）；`model_mapping` 为"路由键 → 上游真名"的 JSON dict。**收窄 `models` 时按成员所选模型判定**：被移除模型仍被车道/成员组引用则 409 `conflict`，**车道名在 `error.details.lanes`、成员组名在 `error.details.groups`**（机器可判定，不要解析 message）。`?force=1` 只允许清理散成员（从命中车道移除本渠道的**被移除模型**成员，成员清空的空车道整条删除）；**成员组引用一律阻断，必须先编辑组**。发生清理时响应附带 `cleaned_lanes` / `deleted_lanes` |
+| PUT | `/api/channels/{name}` | 全量 upsert（`key` 只写不读）；`model_mapping` 为"路由键 → 上游真名"的 JSON dict。**收窄 `models` 时按成员所选模型判定**：被移除模型仍被车道/成员组引用则 409 `conflict`，**车道名在 `error.details.lanes`、成员组名在 `error.details.groups`**（机器可判定，不要解析 message）。`?force=1` 表示调用方已确认引用清单，按**渠道退役同口径**清理（2026-12-01）：从命中车道移除本渠道**被移除模型**的散成员、从命中成员组摘除条目（**组保留**，变空组列在 `groups_emptied`）；成员清空的空车道整条删除。发生清理时响应附带 `cleaned_lanes` / `deleted_lanes` / `groups_affected` / `groups_emptied` |
 | DELETE | `/api/channels/{name}` | 删除；被车道或成员组引用时 409 `conflict`，引用它的车道名在 `error.details.lanes`、成员组名在 `error.details.groups`。**严格语义不变**；控制台"删除"入口走下面的 retire |
 | POST | `/api/channels/{name}/retire?dry_run=` | **退役编排**（design-v1 §7.9）：事务内 停用 → 移除全部散成员（成员清空的车道整条删除）→ 从成员组移除条目（**组保留**；变空组列在 `groups_emptied`，空组继续作为合法占位）→ 因组变空而失去全部有效成员的车道一并删除 → 删除渠道 → 历史标记（`pbr_request_logs` 按 `member_channel_id`、`pbr_stats_hourly` 的 `channel`/`channel_model` 组键改写为 `原名（已退役 YYYY-MM-DD HH:MM）`）。成功返回 `{"retired":true,"name",lanes_cleaned,lanes_deleted,groups_affected,groups_emptied,manual_lanes_cleared,logs_renamed,stats_rows_renamed,pending_async_objects}`。`dry_run=true` 返回 `{dry_run:true,plan:{...}}`（逐项预览，不落库）；`dry_run` 类别 preview |
 | GET | `/api/channels/status` | **全部渠道的状态汇总**（只读）：`?window=24h` 或 `7d`（默认 `24h`）。形状与口径见 §6.12；控制台「渠道状态」页用它一次取全量。任一统计/引用查询失败 → `503 stats_unavailable`（不得用全 0 冒充"没有请求"） |
 | GET | `/api/channel-speed` | **按渠道聚合的实时速度**（只读）：`?from=&to=`（省略 = 最近 15 分钟）。按渠道返回请求数、成功率、延迟分位、输出速度（干净样本 tps）与 Token；只返回配置的渠道，空闲渠道也出现并带零值。形状与口径见 §6.14 |
 | GET | `/api/channels/{name}/status` | **单渠道状态详情**（只读）：配置摘要 + 车道引用 + 成员运行态（冷却/熔断）+ 窗口统计与逐日序列 + 最近失败 + 探活历史 + 上游模型变动提示。形状与口径见 §6.12；任一项统计/引用/日志查询失败 → `503 stats_unavailable`，不返回全 0 的假状态 |
 | POST | `/api/channels/{name}/test` | 单渠道探活；**每次探活写一条探活记录**（`pbr_probe_logs`，见 §6.11），供渠道状态页的"探活历史"。响应形状不变，另新增 `penalty_cleared`（`{lanes, members}`）：探活成功时清除该成员在**所有车道**的冷却与熔断（routing-spec §5.4）。可选 `?model=` 指定探活模型，缺省取渠道声明清单的第一个。**管理面渠道页的直连/批量模型测试走既有测试入口，成功时同样按本语义清惩罚态；它不写探活历史**（历史只由本端点落库），避免两个测试入口给出相反的恢复结论 |
-| POST | `/api/channels/{name}/sync-models` | 从上游拉取模型清单并回写 `models`（`?dry_run=` 只返回差异）。**上游返回空清单时默认拒绝清空**（需 `?force=1`）；被移除模型仍被车道/成员组引用则 409，车道名在 `referenced_by`、成员组名在 `groups`。`?force=1` 只清理散成员（从命中车道移除本渠道的**被移除模型**成员，空车道删除）；**成员组引用一律阻断**。响应附带 `cleaned_lanes` / `deleted_lanes` / `groups` |
+| POST | `/api/channels/{name}/sync-models` | 从上游拉取模型清单并回写 `models`（`?dry_run=` 只返回差异）。**上游返回空清单时默认拒绝清空**（需 `?force=1`）；被移除模型仍被车道/成员组引用则 409，车道名在 `referenced_by`、成员组名在 `groups`。`?force=1` 表示已确认引用清单，按**渠道退役同口径**清理散成员与成员组条目（组保留，变空组列在 `groups_emptied`），空车道删除。响应附带 `cleaned_lanes` / `deleted_lanes` / `groups` / `groups_affected` / `groups_emptied` |
 
 ### 5.3.1 渠道批量运维
 
@@ -514,7 +514,7 @@
 | GET | `/api/channels/{name}/key` | 读取渠道上游密钥明文（运维排障）；成功 `{"key":"..."}` |
 | POST | `/api/channels/{name}/multi-keys` | 多密钥管理：body `{action, key_index?, page?, page_size?, status?}`；`get_key_status` 成功为分页对象（`keys/total/page/page_size/total_pages/enabled_count/manual_disabled_count/auto_disabled_count`），其余动作成功 `{"applied":true,"message":".."}`；非多密钥渠道 → 409 |
 | POST | `/api/channels/{name}/upstream-updates/detect` | 探测该渠道的上游模型变更；成功 `{channel_id, channel_name, add_models, remove_models, last_check_time, auto_added_models}` |
-| POST | `/api/channels/{name}/upstream-updates/apply` | 应用该渠道的上游模型变更（车道引用守卫 + `force`）；成功 `{id, added_models, removed_models, ignored_models, remaining_models, remaining_remove_models, models, settings}`；被引用 → 409 + `details.blocked` |
+| POST | `/api/channels/{name}/upstream-updates/apply` | 应用该渠道的上游模型变更（车道/成员组引用守卫 + `force`）；成功 `{id, added_models, removed_models, ignored_models, remaining_models, remaining_remove_models, models, settings, cleaned_lanes, deleted_lanes, groups_affected, groups_emptied, manual_lanes_cleared}`；`force=0` 被引用 → 409 + `details.blocked`/`details.groups`，`force=1` 按渠道退役同口径清理引用 |
 | POST | `/api/channels/{name}/codex/refresh` | 刷新 Codex 凭据；成功 `{expires_at, last_refresh, account_id, email, channel_id, channel_type, channel_name}`；刷新失败 → 502 |
 | GET | `/api/channels/{name}/codex/usage` | Codex 用量；成功 `{"upstream_status":n,"body":<上游 JSON>}`；上游非 2xx → 502 `upstream_error` |
 | GET | `/api/channels/{name}/codex/reset-credits` | Codex 限额重置额度；成功/失败同上 |

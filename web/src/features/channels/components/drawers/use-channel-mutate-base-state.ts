@@ -95,6 +95,9 @@ export function useChannelMutateBaseState(props: ChannelMutateDialogProps) {
   const [referencedModelsLanes, setReferencedModelsLanes] = useState<string[]>(
     []
   )
+  const [referencedModelsGroups, setReferencedModelsGroups] = useState<
+    string[]
+  >([])
   const referencedModelsResolveRef = useRef<
     ((confirmed: boolean) => void) | null
   >(null)
@@ -378,6 +381,8 @@ export function useChannelMutateBaseState(props: ChannelMutateDialogProps) {
     setReferencedModelsDialogOpen,
     referencedModelsLanes,
     setReferencedModelsLanes,
+    referencedModelsGroups,
+    setReferencedModelsGroups,
     referencedModelsResolveRef,
     clearModelsConfirmOpen,
     setClearModelsConfirmOpen,

@@ -2886,9 +2886,6 @@
     "View details about the actor associated with this log entry.": "Afficher les détails de l’acteur associé à cette entrée de journal.",
     "Removed this channel from {{cleaned}} lane(s); deleted {{deleted}} empty lane(s). Those models are no longer callable.": "Ce canal a été retiré de {{cleaned}} voie(s) ; {{deleted}} voie(s) vide(s) supprimée(s). Ces modèles ne seront plus appelables.",
     "Draft cleared. Save the channel to apply the change.": "Brouillon effacé. La modification prend effet après l'enregistrement.",
-    "Models still referenced by lanes": "Modèles encore référencés par des voies",
-    "These models are still referenced by the following lanes:": "Ces modèles sont encore référencés par les voies suivantes :",
-    "If you continue, this channel will be removed from those lanes and empty lanes will be deleted. Those models become uncallable until a new lane member is configured.": "Si vous continuez, ce canal sera retiré de ces voies et les voies vides seront supprimées. Ces modèles ne seront plus appelables tant qu'un nouveau membre de voie n'est pas configuré.",
     "Remove and save": "Retirer et enregistrer",
     "Clear all models?": "Effacer tous les modèles ?",
     "This only clears the draft model list. The channel is not updated until you save.": "Efface uniquement la liste de modèles du brouillon. Le canal n'est mis à jour qu'après l'enregistrement.",
@@ -2934,7 +2931,6 @@
     "Clean up orphan members": "Nettoyer les membres orphelins",
     "Clean up orphan members?": "Nettoyer les membres orphelins ?",
     "Clean up": "Nettoyer",
-    "This model is still used by member groups: {{groups}}. Edit those groups first.": "Ce modèle est encore utilisé par les groupes de membres : {{groups}}. Modifiez d'abord ces groupes.",
     "{{count}} lane(s) have members whose channel no longer exists.": "{{count}} voie(s) ont des membres dont le canal n existe plus.",
     "Members whose channel no longer exists are removed from their lanes; lanes left without members are deleted. Those models stop being callable.": "Les membres dont le canal n existe plus sont retirés de leurs voies ; les voies sans membre sont supprimées. Ces modèles ne sont plus appelables.",
     "Members whose channel no longer exists are removed from lanes and member groups; lanes or groups left without members are deleted. Those models stop being callable.": "Les membres dont le canal n'existe plus sont retirés des voies et des groupes de membres ; les voies ou groupes sans membres sont supprimés. Ces modèles ne seront plus appelables.",
@@ -3145,7 +3141,6 @@
     "The selected active member is no longer in the chain. Pick another one.": "The selected active member is no longer in the chain. Pick another one.",
     "Manual lanes now need an active member: {{lanes}}.": "Manual lanes now need an active member: {{lanes}}.",
     "These models are still used by member groups. Edit those groups first:": "These models are still used by member groups. Edit those groups first:",
-    "These models are still used by member groups: {{groups}}. Edit those groups first.": "These models are still used by member groups: {{groups}}. Edit those groups first.",
     "Remove from these lanes and delete": "Remove from these lanes and delete",
     "Lane saved and re-enabled": "Lane saved and re-enabled",
     "This lane is currently disabled. Saving will re-enable it and traffic will resume.": "This lane is currently disabled. Saving will re-enable it and traffic will resume.",
@@ -3563,6 +3558,12 @@
     "Compact logs": "Compacter les journaux",
     "This will remove context details and clear attempts/error summaries for log entries created before {{date}}. Summary rows are retained.": "Cela supprimera les détails de contexte et effacera les tentatives/résumés d'erreur des journaux créés avant {{date}}. Les lignes de synthèse sont conservées.",
     "This will remove context details and clear attempts/error summaries for log entries before the selected timestamp. Summary rows are retained.": "Cela supprimera les détails de contexte et effacera les tentatives/résumés d'erreur des journaux antérieurs à l'horodatage sélectionné. Les lignes de synthèse sont conservées.",
-    "{{count}} log entries processed.": "{{count}} entrées de journal traitées."
+    "{{count}} log entries processed.": "{{count}} entrées de journal traitées.",
+    "Models still referenced by lanes or member groups": "Modèles encore référencés par des voies ou groupes de membres",
+    "These models are still referenced by the following lanes and member groups:": "Ces modèles sont encore référencés par les voies et groupes de membres suivants :",
+    "If you continue, this channel will be removed from those lanes and member groups. Groups stay reusable (emptied ones are kept empty); empty lanes will be deleted. Those models become uncallable until a new member is configured.": "Si vous continuez, ce canal sera retiré de ces voies et groupes de membres. Les groupes restent réutilisables (les groupes vidés sont conservés vides) ; les voies vidées seront supprimées. Ces modèles deviennent injoignables jusqu’à la configuration d’un nouveau membre.",
+    "Emptied: {{groups}}.": "Vidé(s) : {{groups}}.",
+    "Lane or member-group references changed while saving. Refresh and try again.": "Les références des voies ou groupes de membres ont changé pendant l’enregistrement. Actualisez puis réessayez.",
+    "Removed matching entries from member groups: {{groups}}. Groups stay reusable; emptied ones are kept empty.": "Entrées correspondantes retirées des groupes de membres : {{groups}}. Les groupes restent réutilisables ; les groupes vidés sont conservés vides. {{emptied}}"
   }
 }

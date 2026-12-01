@@ -23,10 +23,7 @@ import { toast } from 'sonner'
 import { api, type ApiRequestConfig } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 
-import {
-  isChannelReferenceConflict,
-  parseChannelReferenceConflict,
-} from '../lib/channel-reference-conflict'
+import { isChannelReferenceConflict } from '../lib/channel-reference-conflict'
 import { normalizeModelList } from '../lib/upstream-update-utils'
 
 const upstreamUpdateRequestConfig = {
@@ -126,11 +123,13 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
           removed_models?: string[]
           cleaned_lanes?: string[]
           deleted_lanes?: string[]
+          groups_affected?: string[]
+          groups_emptied?: string[]
           manual_lanes_cleared?: string[]
           settings?: unknown
         }>(
-          // force=1：用户在弹窗里已经确认了移除清单；若这些模型仍被车道使用，
-          // 允许清理本渠道在那些车道里的散成员。成员组仍由后端硬拦。
+          // force=1：用户在弹窗里已经确认了移除清单。被移除模型若仍被车道或成员组
+          // 引用，按渠道退役同口径清理（摘除命中成员、组保留、空车道删除）。
           '/api/channel/upstream_updates/apply?force=1',
           {
             id: channel.id,
@@ -145,6 +144,8 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
         const cleaned = data?.cleaned_lanes?.length ?? 0
         const deleted = data?.deleted_lanes?.length ?? 0
         const manualLanes = data?.manual_lanes_cleared ?? []
+        const groupsAffected = data?.groups_affected ?? []
+        const groupsEmptied = data?.groups_emptied ?? []
         const details: string[] = []
         if (cleaned > 0 || deleted > 0) {
           details.push(
@@ -152,6 +153,19 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
               'Removed this channel from {{cleaned}} lane(s); deleted {{deleted}} empty lane(s). Those models are no longer callable.',
               { cleaned, deleted }
             )
+          )
+        }
+        if (groupsAffected.length > 0) {
+          details.push(
+            t(
+              'Removed matching entries from member groups: {{groups}}. Groups stay reusable; emptied ones are kept empty.',
+              { groups: groupsAffected.join(', ') }
+            )
+          )
+        }
+        if (groupsEmptied.length > 0) {
+          details.push(
+            t('Emptied: {{groups}}.', { groups: groupsEmptied.join(', ') })
           )
         }
         if (manualLanes.length > 0) {
@@ -178,20 +192,14 @@ export function useChannelUpstreamUpdates(refresh: () => Promise<void>) {
         await refresh()
       } catch (e: unknown) {
         if (isChannelReferenceConflict(e)) {
-          const conflict = parseChannelReferenceConflict(e)
-          const groups =
-            conflict.groups.length > 0
-              ? conflict.groups
-              : Object.values(conflict.blockedGroups).flat()
-          if (groups.length > 0) {
-            toast.error(
-              t(
-                'These models are still used by member groups: {{groups}}. Edit those groups first.',
-                { groups: groups.join(', ') }
-              )
+          // force=1 已表达"确认移除并允许清理引用"；能走到这里说明保存期间引用面
+          // 又变了（重新确认窗口），提示刷新后重试，而不是让用户去手编成员组。
+          toast.error(
+            t(
+              'Lane or member-group references changed while saving. Refresh and try again.'
             )
-            return
-          }
+          )
+          return
         }
         handleServerError(e, t('Operation failed'))
       } finally {

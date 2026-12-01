@@ -226,7 +226,7 @@ func PutChannel(c *gin.Context) {
 	// 从渠道模型清单移除的模型，若仍被车道或成员组引用，默认拒绝（与 DELETE
 	// 渠道、sync-models 同一口径）。?force=1 只允许清理散成员；组是跨车道复用
 	// 单元，必须由用户显式编辑，不能由渠道写操作静默改组。
-	var removedModels, referencedLanes, referencedGroups, cleanedLanes, deletedLanes, manualLanesCleared []string
+	var removedModels, referencedLanes, referencedGroups, cleanedLanes, deletedLanes, manualLanesCleared, groupsAffected, groupsEmptied []string
 	force := isForce(c)
 	if !isCreate && payload.Models != nil {
 		_, removedModels = diffModels(existing.GetModels(), channel.GetModels())
@@ -236,17 +236,13 @@ func PutChannel(c *gin.Context) {
 			return
 		}
 		referencedLanes, referencedGroups = refs.Lanes, refs.Groups
-		if len(referencedGroups) > 0 {
+		// 与渠道退役同口径（ADR 0009 修订，2026-12-01）：被移除模型仍被车道或成员组
+		// 引用时，先返回完整引用清单让调用方确认；?force=1 表示已确认，按退役的
+		// 解除引用步骤在同一事务里摘除散成员与成员组条目，并删除清空后的车道。
+		if !force && (len(referencedLanes) > 0 || len(referencedGroups) > 0) {
 			apierr.WriteDetails(c, http.StatusConflict, apierr.CodeConflict,
-				"refusing to remove models still referenced by member groups: "+strings.Join(referencedGroups, ", "),
-				"edit the member groups to remove the members first",
-				gin.H{"lanes": referencedLanes, "groups": referencedGroups})
-			return
-		}
-		if len(referencedLanes) > 0 && !force {
-			apierr.WriteDetails(c, http.StatusConflict, apierr.CodeConflict,
-				"refusing to remove models still referenced by lanes: "+strings.Join(referencedLanes, ", "),
-				"retry with ?force=1 to also remove this channel's members from those lanes",
+				"refusing to remove models still referenced by "+referenceSummary(referencedLanes, referencedGroups),
+				"retry with ?force=1 to also remove those members from lanes and member groups",
 				gin.H{"lanes": referencedLanes, "groups": referencedGroups})
 			return
 		}
@@ -296,9 +292,18 @@ func PutChannel(c *gin.Context) {
 						newLanes = append(newLanes, lane)
 					}
 				}
-				if len(refsNow.Groups) > 0 ||
-					(len(refsNow.Lanes) > 0 && !force) ||
-					len(newLanes) > 0 {
+				approvedGroups := make(map[string]bool, len(referencedGroups))
+				for _, group := range referencedGroups {
+					approvedGroups[group] = true
+				}
+				newGroups := make([]string, 0)
+				for _, group := range refsNow.Groups {
+					if !approvedGroups[group] {
+						newGroups = append(newGroups, group)
+					}
+				}
+				if len(newLanes) > 0 || len(newGroups) > 0 ||
+					(!force && (len(refsNow.Lanes) > 0 || len(refsNow.Groups) > 0)) {
 					return &apiError{
 						status:  http.StatusConflict,
 						code:    apierr.CodeConflict,
@@ -327,13 +332,12 @@ func PutChannel(c *gin.Context) {
 			}
 			// 渠道模型收窄与车道成员清理必须同事务提交：任一步失败都不能留下
 			// “渠道已不声明模型、车道仍引用”或“成员已删、车道空壳”的半状态。
-			if len(referencedLanes) > 0 {
-				cleaned, deleted, cleanupErr := model.CleanupLanesForRemovedModelsTx(tx, existing.Id, removedModels)
-				if cleanupErr != nil {
-					return cleanupErr
-				}
-				cleanedLanes, deletedLanes = cleaned, deleted
+			cleanup, cleanupErr := model.CleanupReferencesForRemovedModelsTx(tx, existing.Id, removedModels)
+			if cleanupErr != nil {
+				return cleanupErr
 			}
+			cleanedLanes, deletedLanes = cleanup.LanesCleaned, cleanup.LanesDeleted
+			groupsAffected, groupsEmptied = cleanup.GroupsAffected, cleanup.GroupsEmptied
 			return nil
 		})
 		if err != nil {
@@ -362,7 +366,7 @@ func PutChannel(c *gin.Context) {
 		return
 	}
 	response := channelResponse(saved)
-	if len(cleanedLanes) > 0 || len(deletedLanes) > 0 {
+	if len(cleanedLanes) > 0 || len(deletedLanes) > 0 || len(groupsAffected) > 0 {
 		// 数组契约：空结果也要是 []，不能序列化成 null（api-spec §3）。
 		if cleanedLanes == nil {
 			cleanedLanes = []string{}
@@ -372,6 +376,8 @@ func PutChannel(c *gin.Context) {
 		}
 		response["cleaned_lanes"] = cleanedLanes
 		response["deleted_lanes"] = deletedLanes
+		response["groups_affected"] = groupsAffected
+		response["groups_emptied"] = groupsEmptied
 	}
 	if len(manualLanesCleared) > 0 {
 		response["manual_lanes_cleared"] = manualLanesCleared
@@ -733,4 +739,16 @@ func buildChannel(name string, existing *model.Channel, payload *channelPayload,
 		channel.Key = payload.Key
 	}
 	return channel, nil
+}
+
+// referenceSummary 把车道与成员组引用拼成一句人读摘要（stable API 的 409 message）。
+func referenceSummary(lanes, groups []string) string {
+	parts := make([]string, 0, 2)
+	if len(lanes) > 0 {
+		parts = append(parts, "lanes: "+strings.Join(lanes, ", "))
+	}
+	if len(groups) > 0 {
+		parts = append(parts, "member groups: "+strings.Join(groups, ", "))
+	}
+	return strings.Join(parts, "; ")
 }

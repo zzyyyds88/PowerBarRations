@@ -125,6 +125,7 @@ export function ChannelMutateDialogView(props: {
     handleStatusCodeRiskAction,
     referencedModelsDialogOpen,
     referencedModelsLanes,
+    referencedModelsGroups,
     handleReferencedModelsAction,
     clearModelsConfirmOpen,
     setClearModelsConfirmOpen,
@@ -435,27 +436,44 @@ export function ChannelMutateDialogView(props: {
         onOpenChange={(v) => {
           if (!v) handleReferencedModelsAction(false)
         }}
-        title={t('Models still referenced by lanes')}
+        title={t('Models still referenced by lanes or member groups')}
         desc={
           <div className='space-y-2'>
             <p>
-              {t('These models are still referenced by the following lanes:')}
+              {t(
+                'These models are still referenced by the following lanes and member groups:'
+              )}
             </p>
-            <ul className='list-disc space-y-1 ps-5'>
-              {referencedModelsLanes.map((lane) => (
-                <li key={lane}>
-                  <a
-                    href={`/routes?model=${encodeURIComponent(lane)}`}
-                    className='underline underline-offset-2'
-                  >
-                    {lane}
-                  </a>
-                </li>
-              ))}
-            </ul>
+            {referencedModelsLanes.length > 0 && (
+              <>
+                <p className='font-medium'>{t('Lanes')}</p>
+                <ul className='list-disc space-y-1 ps-5'>
+                  {referencedModelsLanes.map((lane) => (
+                    <li key={lane}>
+                      <a
+                        href={`/routes?model=${encodeURIComponent(lane)}`}
+                        className='underline underline-offset-2'
+                      >
+                        {lane}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {referencedModelsGroups.length > 0 && (
+              <>
+                <p className='font-medium'>{t('Member groups')}</p>
+                <ul className='list-disc space-y-1 ps-5'>
+                  {referencedModelsGroups.map((group) => (
+                    <li key={group}>{group}</li>
+                  ))}
+                </ul>
+              </>
+            )}
             <p>
               {t(
-                'If you continue, this channel will be removed from those lanes and empty lanes will be deleted. Those models become uncallable until a new lane member is configured.'
+                'If you continue, this channel will be removed from those lanes and member groups. Groups stay reusable (emptied ones are kept empty); empty lanes will be deleted. Those models become uncallable until a new member is configured.'
               )}
             </p>
           </div>

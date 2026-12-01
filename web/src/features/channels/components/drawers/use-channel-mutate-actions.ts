@@ -25,7 +25,10 @@ import { handleServerError } from '@/lib/handle-server-error'
 
 import { searchChannels } from '../../api'
 import { ERROR_MESSAGES } from '../../constants'
-import { useChannelMutateForm } from '../../hooks/use-channel-mutate-form'
+import {
+  useChannelMutateForm,
+  type ReferencedModelsDetail,
+} from '../../hooks/use-channel-mutate-form'
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
   channelsQueryKeys,
@@ -84,6 +87,7 @@ export function useChannelMutateActions(
     setOpen,
     setPendingErrorFocus,
     setReferencedModelsDialogOpen,
+    setReferencedModelsGroups,
     setReferencedModelsLanes,
     setStatusCodeRiskDetailItems,
     setStatusCodeRiskOpen,
@@ -197,12 +201,14 @@ export function useChannelMutateActions(
     []
   )
 
-  // 移除的模型仍被车道引用时，弹确认框；确认后由 hook 以 cleanup_models:true 重试。
+  // 移除的模型仍被车道或成员组引用时，弹确认框；确认后由 hook 以
+  // cleanup_models:true 重试（与渠道退役同口径：摘除命中成员、保留组模板）。
   const confirmReferencedModels = useCallback(
-    (lanes: string[]): Promise<boolean> =>
+    (refs: ReferencedModelsDetail): Promise<boolean> =>
       new Promise((resolve) => {
         referencedModelsResolveRef.current = resolve
-        setReferencedModelsLanes(lanes)
+        setReferencedModelsLanes(refs.lanes)
+        setReferencedModelsGroups(refs.groups)
         setReferencedModelsDialogOpen(true)
       }),
     []
@@ -211,6 +217,7 @@ export function useChannelMutateActions(
   const handleReferencedModelsAction = useCallback((confirmed: boolean) => {
     setReferencedModelsDialogOpen(false)
     setReferencedModelsLanes([])
+    setReferencedModelsGroups([])
     if (referencedModelsResolveRef.current) {
       referencedModelsResolveRef.current(confirmed)
       referencedModelsResolveRef.current = null
