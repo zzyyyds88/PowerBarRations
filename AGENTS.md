@@ -25,7 +25,7 @@
   | [`docs/api-spec-v1.md`](docs/api-spec-v1.md) | 管理 API 完整契约 + AI 调用手册 |
   | [`docs/routing-spec-v1.md`](docs/routing-spec-v1.md) | 路由、冷却、亲和、熔断与故障转移 |
   | [`docs/token-spec-v1.md`](docs/token-spec-v1.md) | 令牌与认证（登录口令 / 管理密钥 / 客户端密钥） |
-  | [`docs/ui-spec-v2.md`](docs/ui-spec-v2.md) | 控制台 7+1 信息架构、页面壳、状态与编辑面（取代 v1 的 IA） |
+  | [`docs/ui-spec-v2.md`](docs/ui-spec-v2.md) | 控制台 10 个一级入口的信息架构、页面壳、状态与编辑面（取代 v1 的 IA） |
   | [`docs/ui-spec-v1.md`](docs/ui-spec-v1.md) | v1 组件级细节与历史验收（IA 以 v2 为准） |
   | [`docs/usage-spec-v1.md`](docs/usage-spec-v1.md) | 用量元数据：客户端、会话、上下文分区、存储与聚合口径 |
   | [`docs/privacy-spec-v1.md`](docs/privacy-spec-v1.md) | 隐私脱敏：规则、本地模型、占位符、转发管道与观测 |

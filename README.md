@@ -43,7 +43,7 @@
 - 管理 API 契约 + AI 调用手册：[`docs/api-spec-v1.md`](docs/api-spec-v1.md)
 - 路由与故障转移：[`docs/routing-spec-v1.md`](docs/routing-spec-v1.md)
 - 令牌与认证：[`docs/token-spec-v1.md`](docs/token-spec-v1.md)
-- 控制台规格（7+1 IA）：[`docs/ui-spec-v2.md`](docs/ui-spec-v2.md)（组件细节见 [`ui-spec-v1.md`](docs/ui-spec-v1.md)）
+- 控制台规格（10 个一级入口的 IA）：[`docs/ui-spec-v2.md`](docs/ui-spec-v2.md)（组件细节见 [`ui-spec-v1.md`](docs/ui-spec-v1.md)）
 - 关键取舍记录：[`docs/adr/`](docs/adr/)
 - 协作规则：[`AGENTS.md`](AGENTS.md)
 
@@ -141,7 +141,7 @@ curl -s -X PUT $BASE/api/v1/channels/vendor-a \
 # 在「路由」页点「新建车道」手动建（可自定义路由键，成员可任选任意渠道的任意模型），
 # 或用 PUT 固化单个模型：
 # PUT $BASE/api/v1/lanes/model-1  body {"enabled":true,"mode":"failover",
-#   "members":[{"channel":"channel-a"},{"channel":"channel-b"}]}
+#   "members":[{"channel":"channel-a","model":"model-1"},{"channel":"channel-b","model":"model-1"}]}
 
 # 4) 建客户端密钥（明文可从管理 API 回读）
 curl -s -X POST $BASE/api/v1/keys -H "Authorization: Bearer $ADMIN_KEY" \
@@ -190,12 +190,11 @@ docker run -d --name pbr -p 5700:5700 \
   渠道声明 `models` 只是"该渠道能提供什么"的目录，**不等于可调用**；没有同名启用车道时请求该模型
   一律 `503 No available channel for model <X>`。**声明/新增模型绝不自动建车道**。
 - 手动新建：在「路由」页点「新建车道」，输入路由键并从左侧「渠道 → 模型」选择器挑选成员；也可按 §2.2 用 `PUT /api/v1/lanes/{model}` 建/改。
-- **成员自由编排**（[ADR 0006](docs/adr/0006-lane-free-member-composition.md)）：成员可来自**任意渠道的任意模型**，无需同名，**同一渠道可在一条车道里出现多次**（去重键 = `(渠道, 上游真名)`）。路由键可任意命名，不要求任何渠道声明过它。
+- **成员自由编排**（[ADR 0006](docs/adr/0006-lane-free-member-composition.md)）：成员可来自**任意渠道的任意模型**，无需同名，**同一渠道可在一条车道里出现多次**（去重键 = `(渠道, 所选模型)`）。路由键可任意命名，不要求任何渠道声明过它。
 - **渠道没有优先级/权重**（已物理删除）：路由顺序只由车道的成员顺序决定，在侧边栏独立页「路由」（`/routes`）里用拖拽或上移/下移人工排定。
-- 上游命名与路由键不一致时，在**渠道**上配 `model_mapping`（路由键 → 上游真名）。
-  在路由页从「渠道 × 模型 m」加入成员时，控制台会**以 m 为键**解析该映射并写入成员上游真名
-  （所以池化车道——车道名 ≠ m——也能命中）；成员级 `upstream_model` 可再手动覆盖。
-  运行期回落仍以**路由键（车道名）**查表：成员上游留空且车道名等于映射键时才走映射。
+- 上游命名与成员所选模型不一致时，在**渠道**上配 `model_mapping`（所选模型 → 上游真名）。
+  成员只存 `(渠道, 所选模型)`；运行期上游真名恒为 `model_mapping[成员所选模型] ?? 成员所选模型`
+  （[ADR 0008](docs/adr/0008-member-stores-selected-model.md)，成员级真名覆盖已移除）。
 - 没有任何渠道声明该模型 → 同样是 `503 No available channel for model <X>`，
   与"上游全挂"**同形**，下游无需分支。
 - 请求名带思考后缀（如 `model-1-thinking`）时，原文未命中会按基座既有规则归一化再匹配一次，
@@ -210,8 +209,8 @@ curl -s -X PUT $BASE/api/v1/lanes/lane-1 -H "Authorization: Bearer $ADMIN_KEY" \
   -H 'Content-Type: application/json' -d '{
   "enabled": true, "mode": "failover",
   "members": [
-    {"channel":"channel-a","upstream_model":"real-name-a","priority":2},
-    {"channel":"channel-b","upstream_model":"real-name-b","priority":1}
+    {"channel":"channel-a","model":"model-1","priority":2},
+    {"channel":"channel-b","model":"model-1","priority":1}
   ]}'
 ```
 
@@ -288,7 +287,7 @@ curl -s -X PUT $BASE/api/v1/lanes/lane-1 -H "Authorization: Bearer $ADMIN_KEY" \
 | 项 | 旧（两代网关） | PowerBarRations |
 |---|---|---|
 | 层数 | 路由层 + 厂商层两层 | 一层：车道即路由键（模型名） |
-| 模型映射 | 厂商层 `model_mapping` 表 | 渠道级 `model_mapping`（路由键 → 上游真名），可由成员级 `upstream_model` 覆盖 |
+| 模型映射 | 厂商层 `model_mapping` 表 | 渠道级 `model_mapping`（所选模型 → 上游真名），成员只存所选模型、无成员级覆盖 |
 | 路由入口 | 分组名（没建分组就用不了） | 车道是唯一入口：没固化车道一律 503，在路由页手动新建车道 |
 | 限流误判 | 429 与 401 一视同仁 | 分类处理，429 不误伤 |
 | 全挂行为 | 轮询等待（请求悬挂） | 503 快抛（下游可分类） |
@@ -329,7 +328,8 @@ GET  /api/v1/openapi.json               # 完整契约
   ① 上游 429 改为"减速"而非成员故障——健康快照会出现 `paced_until`，`cooldown_until` 不再因 429 出现，
   依赖旧 429 冷却语义的告警规则需要调整；
   ② 同车道重复 `(渠道, 模型)` 的运行态按成员条目独立（运行态键带 `memberId`）；
-  ③ `status_code_mapping` 只改客户端可见状态码，不再影响重试/冷却分类；
+  ③ 对外错误契约按 ADR 0016 统一：不再返回 499；上游故障为 502/504、成员耗尽为带 `code` 的 503；
+     `status_code_mapping` 已删除，渠道配置不再改变对外状态码；
   ④ 探活成功会清除该成员的冷却/熔断，探活端点带 `?dry_run=true` 会返回 400。
   ⑤ 请求生命周期按 ADR 0014 收口：探测改用 `ProbeLease`，Reset 会推进 generation；健康快照新增
   `probe_since` / `probe_lease_until` / `config_error`，坏配置不再被静默清空而是 fail-closed；

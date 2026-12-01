@@ -1,6 +1,6 @@
 # PowerBarRations 控制台规格 v1
 
-> **已由 [`ui-spec-v2.md`](ui-spec-v2.md) 取代信息架构与页面结构（当前为 7+1 导航）**；
+> **已由 [`ui-spec-v2.md`](ui-spec-v2.md) 取代信息架构与页面结构（信息架构以 v2 的 10 个一级入口为准）**；
 > 本文件保留组件级细节与历史验收，冲突处以 v2 为准。
 
 > 规范性文件，从属于 [`design-v1.md`](design-v1.md) §6。数据来源一律为 [`api-spec-v1.md`](api-spec-v1.md)；令牌相关见 [`token-spec-v1.md`](token-spec-v1.md)；运行态见 [`routing-spec-v1.md`](routing-spec-v1.md) §7。

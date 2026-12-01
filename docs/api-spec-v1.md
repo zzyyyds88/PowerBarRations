@@ -112,8 +112,13 @@
 | 422 | `duplicate_member` | 同一 `(渠道, 所选模型)` 在一条车道内重复提交（成员唯一键，[ADR 0008](adr/0008-member-stores-selected-model.md)） |
 | 422 | `invalid_mode` | 模式不在 failover/manual（`weighted`/`round_robin` 已删） |
 | 422 | `invalid_active_member` | `manual` 车道的 `active_member` 非空，但解析不到最终展开后的成员链（别名或 `channel/model`）；空值表示“待点名/不可用”，不视为写入错误 |
+| 429 | `rate_limited` / `upstream_rate_limited` | 本地准入限流 / 上游限流；带 `Retry-After` |
+| 502 | `upstream_unavailable` / `bad_gateway` | 模型面：上游不可达、5xx、坏响应（含上游 `200 + error` 对象）；可重试 |
 | 502 | `upstream_error` | 探活时上游返回错误 |
-| 503 | `no_available_member` | 模型面：车道无可用成员（body 形态见 §6.1） |
+| 503 | `no_available_member` | 模型面：全部成员耗尽（body 形态见 §6.1，**必须带 `code`**） |
+| 504 | `upstream_timeout` / `request_timeout` | 模型面：单成员超时 / 请求预算到期 |
+
+模型面**不返回 499**：客户端取消不写响应，只记日志（[ADR 0016](adr/0016-outbound-error-contract-and-truth-layer.md)）。上游故障统一为 502/504，不得伪装成 4xx。
 
 `code` 为稳定字符串，**调用方 AI 应据此分支**，不要解析 `message`。
 
@@ -144,7 +149,6 @@
     { "model": "model-1", "max_concurrency": 2, "max_rpm": 12, "queue_limit": 32, "queue_wait_seconds": 30 },
     { "model": "model-2", "max_concurrency": -1 }
   ],
-  "status_code_mapping": { "429": "400" },
   "model_mapping": { "model-1": "vendor-a/model-1" },
   "key_set": true,
   "key_prefix": "sk-a",
@@ -168,7 +172,7 @@
   旧数据（只填 host 或版本段）行为不变；Custom(8) 的 `base_url` 原样保留（支持 `{model}` 变量与完整端点）。
 - `prices`：**渠道级上游单价**（人民币 / 百万 token），只用于成本折算；同一模型在不同渠道可配不同采购价。**渠道未配价即不折算（0）——没有全局单价层**。省略该字段时保持原值。**可选峰谷**：价格行可带 `timezone`（默认 `Asia/Shanghai`）与有序 `bands`；band 字段 `days`（1–7，周一=1，**指时段起始日**）、`start`/`end`（HH:MM，左闭右开，`start > end` 允许跨午夜）、`input`/`output`/`cache_read`/`cache_write`（缺省继承行级值）。按**请求开始时间**在该时区匹配第一条命中，未命中用行级字段兜底；每行 ≤64 个 band，允许重叠（先命中者生效）。校验失败 → `400 invalid_prices`。旧单层价格等价于全天一个 band，无需迁移。
 - `rate_limits`：**出站准入控制**（routing-spec §3.2、[ADR 0012](adr/0012-outbound-admission-control.md)），按渠道声明的模型名寻址，与 `prices` 同口径。每行字段：`model`（非空、同渠道内唯一）、`max_concurrency`（同时在上游的请求上限，`0` = 不限制、**`-1` = 自适应 AIMD**）、`max_rpm`（滑动 60 秒窗口内的上游尝试次数上限，`0` = 不限制）、`queue_limit`（每成员排队上限，`0` = 默认 32）、`queue_wait_seconds`（单请求最长排队秒数，`0` = 不排队）。**两个固定上限默认 `0`（不限制）**——实测现有流量的在飞峰值仅 9，默认闸门只增加延迟；需要限流时按渠道显式开启。**省略该字段 = 保持原值**（与 `prices` 一致）；显式 `[]` = 清空。校验失败 → `400 validation_failed`（`max_concurrency < -1`、`max_rpm < 0`、`queue_limit < 0`、`queue_wait_seconds < 0` 均为非法）。槽位、RPM 窗口、自适应上限与排队数是进程内运行态，重启清空；探活/渠道测试不排队、不计 RPM。准入排队超界时模型面返回 `429` + `Retry-After`（routing-spec §4.2），日志 `error_kind=local_throttle`。**启用限流/自适应的成员，上游 429 不再写成员冷却**（只降并发 + 暂停 1 秒，routing-spec §3.2）。
-- `status_code_mapping`：**上游状态码 → 对外状态码**（JSON dict，键值都是十进制状态码字符串，如 `{"429":"400"}`）。**只影响客户端看到的状态码，不参与错误分类**：重试/冷却/熔断仍按原始上游码判定（routing-spec §4.1.2）。目标码限定 **400–599**，**禁止 2xx 与 503**（503 是模型面"无可用渠道"的专属契约，ADR 0002）。后端在渠道写入口做同等校验（非法 → `400 validation_failed`）；`?dry_run=true` 同样校验。省略该字段时保持原值；显式 `{}` = 清空。
+- `status_code_mapping`：**已删除**（[ADR 0016](adr/0016-outbound-error-contract-and-truth-layer.md)）。对外状态码由网关统一投影，渠道配置不得改变；旧导出文件中的该字段在导入时忽略并计入 `warnings`。
 - `model_mapping`：**渠道模型映射**（JSON dict，**模型名 → 上游真名**），用于上游命名与成员所选模型名不一致的情况。**这是上游改名的唯一入口**（成员级改名已移除，[ADR 0008](adr/0008-member-stores-selected-model.md)）：成员上游真名恒为 `model_mapping[成员所选模型] ?? 成员所选模型`，改一次即对该渠道所有车道成员生效。省略该字段时保持原值。
 
 ### 4.2 Lane
@@ -601,7 +605,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/export` | 导出完整配置 JSON（不含密钥明文与哈希）。渠道对象**逐字段导出**（含 `models` / `param_override` / `proxy` / **`prices`** / **`rate_limits`** / **`model_mapping`** / **`status_code_mapping`** / `enabled`，密钥只有 `key_set`）；客户端密钥含 `key_prefix` 与全部策略字段（不含明文与哈希）；含 `lanes`（含成员与 `overrides`，成员**恒带 `enabled`**，组引用元素原样导出）、**`member_groups`（含组内成员、组开关与 `priority`；空组照常导出）**与 `system_options`。 |
+| GET | `/api/export` | 导出完整配置 JSON（不含密钥明文与哈希）。渠道对象**逐字段导出**（含 `models` / `param_override` / `proxy` / **`prices`** / **`rate_limits`** / **`model_mapping`** / `enabled`，密钥只有 `key_set`）；客户端密钥含 `key_prefix` 与全部策略字段（不含明文与哈希）；含 `lanes`（含成员与 `overrides`，成员**恒带 `enabled`**，组引用元素原样导出）、**`member_groups`（含组内成员、组开关与 `priority`；空组照常导出）**与 `system_options`。 |
 | POST | `/api/import?dry_run=` | 导入并可选 dry-run，返回 diff。字段缺席 = 保持原值；显式空值（`{}` / `[]` / `""`） = 清空。**成员的 `enabled` 必须随导出/导入往返**（导出的关闭状态在导入后仍是关闭；导入文件里省略该字段按 §4.2 的三态规则处理：新建成员 = 启用、命中既有成员 = 保留原值），否则"导出→清空→导入"会把运维人工停用的成员静默放回选路。**成员组先于车道导入**（车道链上的组引用按组名解析；bundle 与库里都没有的组引用从链上跳过并计入 `warnings`）；组条目全部因渠道缺失被剔除时**保留空组**并告警，不再丢弃组与它的车道引用。`member_groups[].priority` 随 bundle 往返，导入后组间顺序与导出时一致。**导出文件只用于同版本 PBR 实例间还原配置**（bundle 内声明的渠道在构造车道时即视为存在，成员按名字回填真实渠道 id）；只有"bundle 与库里都没有"的成员才被跳过，并在 `warnings` / `diff.skipped` 列出，成员清空的启用车道转为停用。**它不是旧系统迁移或数据恢复工具；密钥明文不在文件里** |
 | — | `diff` 形状（import 响应） | **组名与导出体刻意不同名，两组都是稳定契约**：`diff.channels` / `diff.lanes` / **`diff.keys`** 是 `{add, update, unchanged, remove, skipped}` 五数组；**`diff.options` 是 `{"changed": [...]}`**（不是五数组）。注意命名差异：导出体里叫 `client_keys`、`system_options`，diff 里叫 `keys`、`options`——按本节取键，不要按导出体字段名去取 `diff.client_keys`（会拿到 `undefined`，把"有变更"误判成"无变更"）。 |
 
@@ -896,8 +900,8 @@ curl -s -X PUT $PBR/api/lanes/lane-alpha \
       "member_affinity_seconds": 0
     },
     "members": [
-      { "channel": "channel-a", "upstream_model": "model-x", "priority": 2 },
-      { "channel": "channel-b", "upstream_model": "model-y", "priority": 1 }
+      { "channel": "channel-a", "model": "model-x", "priority": 2 },
+      { "channel": "channel-b", "model": "model-y", "priority": 1 }
     ]
   }'
 ```
@@ -1137,16 +1141,16 @@ X-Served-By: channel=12:channel-b, model=model-y
 
 ```json
 HTTP/1.1 503 Service Unavailable
-{ "error": { "message": "No available channel for model lane-alpha" } }
+{ "error": { "code": "no_available_member", "type": "pbr_error", "message": "No available channel for model lane-alpha" } }
 ```
 
-**唯一例外**：本次请求所有真正发起过的尝试都是上游 `upstream_reject`（且没有成员因冷却/熔断/减速/租约/准入被跳过）时，原样透传最后一次上游错误（保留其状态码与报文），不合成 503（routing-spec §4.2）。
+**上游拒绝的收尾**（[ADR 0016](adr/0016-outbound-error-contract-and-truth-layer.md)）：本次请求所有真正发起过的尝试都是成员级拒绝（且没有成员因冷却/熔断/减速/租约/准入被跳过）时，保留 `4xx` 类别（`400`/`422`/`429`），但状态码与错误码由网关统一投影（`upstream_rejected` / `upstream_rate_limited`），`message` 经脱敏，不透传上游 `type`/`code`；上游用 `200 + error` 承载拒绝时一律改为 502，**绝不以 HTTP 200 返回失败**。
 
 请求级选路预算（240s）到期时：
 
 ```json
 HTTP/1.1 504 Gateway Timeout
-{ "error": { "message": "Request budget exceeded for model lane-alpha", "type": "gateway_timeout", "code": "request_timeout" } }
+{ "error": { "code": "request_timeout", "type": "pbr_error", "message": "Request budget exceeded for model lane-alpha" } }
 ```
 
 504 只表示"网关在预算内没选到可交付的成员"，不登记 `lane_unavailable`；客户端可重试。
