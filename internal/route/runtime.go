@@ -1768,12 +1768,22 @@ func (r *Runtime) Health(resolved *model.ResolvedRoute, settings CircuitSettings
 		item.OverrideError = member.OverrideError
 		item.FailsByKind = map[ErrorKind]int{}
 		if circuit := r.Circuits[key]; circuit != nil {
-			item.Circuit = circuit.State
+			// 有效状态投影（routing-spec §5.2/§7）：open 的退避到期后，下一次选路
+			// 就会按 half_open 放行探测；即使期间没有请求选中它，Health/SSE 也不能
+			// 继续显示 open——否则低优先级成员会被"永久熔断"的假象挂在控制台上。
+			// 这是只读投影：不改写 State/OpenUntil，也不发事件。
+			effective := circuit.State
+			openUntil := r.circuitOpenUntil(key)
+			if effective == CircuitOpen && nowMs() >= circuit.OpenUntil {
+				effective = CircuitHalfOpen
+				openUntil = 0
+			}
+			item.Circuit = effective
 			item.ConsecutiveFailures = circuit.ConsecutiveFailures
 			item.FailureScore = circuit.Score
 			item.RollingSuccessRate = circuit.RollingSuccessRate()
 			item.RollingSamples = circuit.RollingSamples()
-			item.CircuitOpenUntil = msToRFC3339(r.circuitOpenUntil(key))
+			item.CircuitOpenUntil = msToRFC3339(openUntil)
 			item.LastErrorKind = circuit.LastErrorKind
 			item.LastErrorAt = msToRFC3339(circuit.LastErrorAt)
 			item.RejectStreak = circuit.RejectStreak

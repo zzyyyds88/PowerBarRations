@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/constant"
@@ -34,6 +35,12 @@ func probeTestChannel(baseURL string, channelType int) *model.Channel {
 		Models:      "model-a",
 		CreatedTime: 1_800_000_000,
 	}
+}
+
+// 15s 对真实大模型过短（生产实测健康渠道有连续 15s 超时），会把“慢但可用”
+// 误判为失败，而失败又不清惩罚态，导致熔断无法通过探活恢复。这里锁住 60s 上界。
+func TestProbeRequestTimeoutIsNotTooShort(t *testing.T) {
+	assert.Equal(t, 60*time.Second, probeRequestTimeout)
 }
 
 func TestProbeChannelJudgesRealResponse(t *testing.T) {
@@ -211,6 +218,16 @@ func TestTestChannelAppliesMappingAndClearsPenalty(t *testing.T) {
 	health := probeMemberHealth(t, resolved, laneName)
 	assert.Nil(t, health.CooldownUntil, "成功探活必须清除冷却")
 	assert.Nil(t, health.PacedUntil, "成功探活必须清除减速")
+
+	// 没有可清理惩罚态时，lanes 必须是 [] 而不是 null（api-spec §6.4）。
+	recorder = callAPI(t, http.MethodPost, "/api/v1/channels/probe-map-ch/test?model=selected-model", "",
+		TestChannel, gin.Params{{Key: "name", Value: "probe-map-ch"}})
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var raw map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &raw))
+	var penalty map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw["penalty_cleared"], &penalty))
+	assert.JSONEq(t, `[]`, string(penalty["lanes"]), "无清理时 lanes 必须是空数组")
 
 	// dry_run 必须在发请求前拒绝。
 	before := hits.Load()
