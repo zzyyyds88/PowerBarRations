@@ -76,6 +76,12 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 		if !handled {
 			return false
 		}
+		// 协议级失败终态已交给客户端（已提交）或仍暂存（未提交），
+		// 但本次请求在语义上失败：必须返回非 nil，否则控制器会记 success
+		// 并清掉冷却/熔断（ADR 0013 第 8 条 / ADR 0016 D3）。
+		if streamErr == nil {
+			streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
+		}
 		for _, result := range failureResults {
 			if !sendResult(result) {
 				return true
@@ -177,10 +183,12 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 		return nil, helper.NewUpstreamStreamRejectError(streamRejectMsg)
 	}
 	if streamErr != nil {
-		return nil, streamErr
+		// 保留已解析的 usage 供记账/排障；失败语义由错误本身表达。
+		return claudeInfo.Usage, streamErr
 	}
 	if streamFailed {
-		return claudeInfo.Usage, nil
+		// 已写出协议失败终态也必须把失败交回控制器：不能以 nil 表达成功。
+		return claudeInfo.Usage, streamErr
 	}
 
 	// 非正常结束与零内容帧空流按真实原因分类（ADR 0013 第 4 条）。
