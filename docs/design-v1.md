@@ -412,6 +412,8 @@ type LaneRelayConfig struct {
 
 `POST /api/lanes/{name}/probe`（逐成员）与 `POST /api/channels/{name}/test`（单渠道）；默认不内置定时器，由 API 或熔断器驱动。
 
+- **渠道测试路径统一（待实施，2026-12-01 记录）**：当前旧管理入口、规范端点与定时巡检仍是三条路径，超时/留痕/恢复语义不一致；统一目标见 [ADR 0015](adr/0015-channel-test-unification.md)：单入口、单 owner、系统选项 `channel_test_timeout_seconds`（默认 120s）、人工测试成功清惩罚态、定时巡检不写运行态。在实施前，所有手动渠道测试成功均按 routing-spec §5.4 清惩罚态，不得再新增独立超时或独立恢复逻辑。
+
 ### 7.9 渠道退役（显式编排，唯一允许改车道/成员组的渠道动作）
 
 渠道退役 = **停用 → 解除引用 → 删除 → 历史标记** 四步编排（`POST /api/channels/{name}/retire`）。
