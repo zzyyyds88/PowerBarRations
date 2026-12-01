@@ -460,12 +460,16 @@ routing-spec §3.2）。要点：
 
 ### 7.11 错误语义与展示码
 
-错误"是什么"与"给客户端看什么"必须分离（[ADR 0013](adr/0013-error-semantics-and-display-code.md)）：
+错误"是什么"与"给客户端看什么"必须分离（[ADR 0013](adr/0013-error-semantics-and-display-code.md)；**对外错误契约自 2026-12-01 起以 [ADR 0016](adr/0016-outbound-error-contract-and-truth-layer.md) 为准**）：
 
 - **错误链保留**：展示文案只能改展示字段，不得替换底层 `Err`；`errors.Is(DeadlineExceeded/Canceled)`
   必须可用，否则超时会被降级成可重试的软故障、客户端取消会被记成成员故障。
-- **状态码映射只改对外状态码**：分类读原始上游码，映射读独立字段；目标码限定 400–599，
-  禁止 2xx 与 503（503 是"无可用渠道"专属）。
+- **对外错误统一投影**（[ADR 0016](adr/0016-outbound-error-contract-and-truth-layer.md)）：由 `internal/gateway`
+  的唯一写出点产出 `ClientError{Status, Code, Type, Message}`；渠道级 `status_code_mapping` 已删除，
+  渠道配置不得改变对外状态码；接口矩阵见 ADR 0016 D2。
+- **499 不再是对外码**：客户端取消不写响应、只记日志；我方超时 504、上游不可达/5xx/坏响应 502、
+  成员耗尽 503（带稳定 `error.code=no_available_member`）、请求非法才 4xx。错误 `type`/`code`
+  不得透传上游值，上游原因折叠为 `reason`。
 - **429 = 减速，不是故障**（§7.4）：只写 `PacedUntil`，`available` 仍为 true，不写冷却、不计熔断分。
 - **流式按结束原因分类**：`Timeout`→timeout、`ScannerErr`→按错误、`ClientGone`→canceled、
   零内容帧→bad_response；不得用"空流"顶替超时或取消。
@@ -761,3 +765,59 @@ Hermes 专用数据面、运维 API 和假上游验收见 [`hermes-spec-v1.md`](
 
 ### 非阻塞事项（不挡开工）
 - 成本折算单价表的实际数值（属部署数据，运行期在**各渠道的 `pbr_prices`** 里配置，无全局层）。
+
+---
+
+## 19. 目标结构与全量重构边界（2026-12-01 起）
+
+> 决策依据见 [ADR 0016](adr/0016-outbound-error-contract-and-truth-layer.md)。本节定义重构后的结构事实；
+> 实施按里程碑推进，每个里程碑先更新本阶段设计文档再改代码。
+
+### 19.1 分层与 owner
+
+| 层 | 包 | 唯一职责 | 禁止 |
+|---|---|---|---|
+| 契约 | `internal/contract` | `ClientError`、错误码、状态码矩阵、对外信封类型 | 依赖 gin / GORM / relay |
+| 编排 | `internal/gateway` | 请求生命周期、唯一写出点、预算时钟、结果判定 | 承载协议转换或选路算法 |
+| 选路 | `internal/route` | 成员选择、冷却/熔断/亲和/准入（语义不变） | 写 HTTP 响应、写日志 |
+| 适配 | `relay/`、`relaykit/` | 协议转换与上游请求（AGPL 代码保留） | 自行决定对外状态码 |
+| 真相 | `internal/observe` | 日志、指标、用量、审计、事件的唯一写出口 | 被 handler 直接调用 |
+| 管理面 | `internal/api` | `/api` 的 HTTP 映射与信封 | 拥有业务语义 |
+| 持久化 | `model/` | schema 与查询 | 删除旧表/列以外的兼容分支 |
+
+### 19.2 请求结果模型
+
+一次请求只有四种终态，由 `internal/gateway` 判定并驱动 `internal/observe`：
+
+1. `succeeded`：上游内容已完整交付；
+2. `failed_before_commit`：未向客户端写出任何内容帧，可换成员；
+3. `failed_after_commit`：已写出内容帧或协议失败终态，记失败、不重试、不二次写；
+4. `canceled`：客户端断开，只记日志，不写响应。
+
+禁止用「返回 nil」表达成功；禁止已写出失败后返回成功。
+
+### 19.3 物理删除清单
+
+- 旧审计表 `audit_logs` 及其写点、`/api/console/audit` 读端点；
+- 基座 `logs` 表的读端点与 AutoMigrate；
+- 多用户字段与 UI（`role`、`quota`、`used_quota`、`group`、用户弹窗）；
+- 计费/额度字段（`used_quota`、`balance`、`quota_type`、`model_ratio`、`model_price` 等）；
+- `status_code_mapping` 及其校验、前端表单、文档；
+- auto-disable 渠道状态机（只保留成员级熔断）；
+- 前端 chat 预设与 `/chat*` 路由；
+- 根目录 `privacy/` 作为隐式构建输入的约定（改为显式模型目录与发布前置校验）。
+
+### 19.4 重构里程碑
+
+| 里程碑 | 内容 | 验收闸口 |
+|---|---|---|
+| M0 | ADR 0016、本节、api-spec 错误矩阵与设计一致 | 文档一致性检查 |
+| M1 | `internal/contract` + `internal/gateway` 唯一写出点；499/`200+error`/流式哨兵 | L1 契约测试 + L2 |
+| M2 | 预算单一 owner：deadline、重试等待、准入排队截断 | L1 计时测试 + L4 故障注入 |
+| M3 | `internal/observe` 真相层；审计/统计/日志单一出口 | L1 + 数据库故障注入 |
+| M4 | 管理面：鉴权补齐、SSRF 校验、信封统一、错误码表 | L2 |
+| M5 | 数据层：删除旧表/列、索引、保留期、rebuild 分批 | 迁移测试 + L2 |
+| M6 | 前端：IA v2、cursor 分页、错误态、删除残留 | L3 |
+| M7 | 物理删除收尾与文档索引 | L0–L3 全绿 |
+
+每个里程碑必须独立提交并保持「设计文档 + 代码 + 测试」同批；不得跨里程碑混入无关清理。
