@@ -84,6 +84,10 @@ describe('startOfLocalDaySeconds', () => {
 })
 
 describe('scopeQuery', () => {
+  it('keeps the live window at 10 requests', () => {
+    expect(LIVE_REQUEST_LIMIT).toBe(10)
+  })
+
   it('live scope has no since and uses the gateway limit', () => {
     expect(scopeQuery('live', Date.now())).toEqual({
       limit: LIVE_REQUEST_LIMIT,

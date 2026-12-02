@@ -29,7 +29,7 @@ const legacyExactRoutes: Record<string, string> = {
   '/dashboard/flow': CONSOLE_ROUTES.overview,
   '/dashboard/users': CONSOLE_ROUTES.overview,
   '/channels': CONSOLE_ROUTES.connectionsChannels,
-  '/channel-status': CONSOLE_ROUTES.connectionsHealth,
+  '/channel-status': CONSOLE_ROUTES.liveRouting,
   '/models': CONSOLE_ROUTES.connectionsCatalog,
   '/models/metadata': CONSOLE_ROUTES.connectionsCatalog,
   '/models/routing': CONSOLE_ROUTES.connectionsCatalog,
@@ -112,6 +112,20 @@ export function resolveLegacyRoute(rawHref: string): string | null {
       chatID ? `/chat/${chatID}` : CONSOLE_ROUTES.overview,
       source
     )
+  }
+
+  // 2026-12-02 IA 收敛：被删除的页面路径落到新家（这些路径已不在 CONSOLE_ROUTE_PATHS 里）。
+  if (
+    pathname === '/connections/health' ||
+    pathname === '/connections/health/'
+  ) {
+    return buildTargetHref(CONSOLE_ROUTES.liveRouting, source)
+  }
+  if (pathname === '/connections/catalog') {
+    return buildTargetHref(CONSOLE_ROUTES.connectionsCatalog, source)
+  }
+  if (pathname === '/logs/sessions' || pathname === '/logs/context') {
+    return buildTargetHref(CONSOLE_ROUTES.logsRequests, source)
   }
 
   const exact = legacyExactRoutes[pathname]

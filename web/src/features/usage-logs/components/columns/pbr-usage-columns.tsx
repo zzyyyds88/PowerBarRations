@@ -76,7 +76,7 @@ export function usePBRUsageColumns(): ColumnDef<UsageLog>[] {
         const key = pbr.session_key || pbr.session_id
         return (
           <a
-            href={`${CONSOLE_ROUTES.logsSessions}?session=${encodeURIComponent(key)}`}
+            href={`${CONSOLE_ROUTES.logsRequests}?session=${encodeURIComponent(key)}`}
             className='text-primary inline-block max-w-40 truncate font-mono text-xs underline-offset-4 hover:underline'
             title={pbr.session_id}
           >

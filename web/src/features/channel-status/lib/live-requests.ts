@@ -35,7 +35,7 @@ export type LiveRequestGroupBy = 'request' | 'session' | 'key'
 export type LiveRequestMetric = 'latency' | 'tokens' | 'cache' | 'cost'
 
 /** 实时列表一次取多少条：既是「实时」窗口大小，也是网关保留上限的展示值。 */
-export const LIVE_REQUEST_LIMIT = 50
+export const LIVE_REQUEST_LIMIT = 10
 
 /** 本地当日 00:00 的 Unix 秒。`now` 注入便于单测。 */
 export function startOfLocalDaySeconds(now: number): number {

@@ -92,8 +92,7 @@ describe('console sidebar visibility', () => {
     expect(visible).toContain('/overview')
     expect(visible).toContain('/keys')
     expect(visible).toContain('/connections/channels')
-    expect(visible).toContain('/connections/health')
-    expect(visible).toContain('/connections/catalog')
+    expect(visible).toContain('/system-settings/models/catalog')
     expect(visible).toContain('/system-settings/site')
   })
 
@@ -105,8 +104,7 @@ describe('console sidebar visibility', () => {
     expect(visible).not.toContain('/logs/requests')
     // Admin destinations remain reachable.
     expect(visible).toContain('/connections/channels')
-    expect(visible).toContain('/connections/health')
-    expect(visible).toContain('/connections/catalog')
+    expect(visible).toContain('/system-settings/models/catalog')
     expect(visible).toContain('/routes')
   })
 
@@ -116,8 +114,7 @@ describe('console sidebar visibility', () => {
     })
     const channelUrls = urls(channelOff.result.current)
     expect(channelUrls).not.toContain('/connections/channels')
-    expect(channelUrls).not.toContain('/connections/health')
-    expect(channelUrls).toContain('/connections/catalog')
+    expect(channelUrls).toContain('/system-settings/models/catalog')
     expect(channelUrls).toContain('/routes')
 
     const modelsOff = sidebarFor({
@@ -125,8 +122,7 @@ describe('console sidebar visibility', () => {
     })
     const modelUrls = urls(modelsOff.result.current)
     expect(modelUrls).toContain('/connections/channels')
-    expect(modelUrls).toContain('/connections/health')
-    expect(modelUrls).not.toContain('/connections/catalog')
+    expect(modelUrls).not.toContain('/system-settings/models/catalog')
     expect(modelUrls).not.toContain('/routes')
   })
 
@@ -136,8 +132,6 @@ describe('console sidebar visibility', () => {
     })
     const visible = urls(logOffAuditOn.result.current)
     expect(visible).not.toContain('/logs/requests')
-    expect(visible).not.toContain('/logs/sessions')
-    expect(visible).not.toContain('/logs/context')
     expect(visible).toContain('/logs/audit')
 
     const allOff = sidebarFor({

@@ -94,7 +94,8 @@ export function CommandMenu() {
             return
           case 'model':
             void navigate({
-              to: '/connections/catalog',
+              to: '/system-settings/models/$section',
+              params: { section: 'catalog' },
               search: { filter: target.model },
             })
             return

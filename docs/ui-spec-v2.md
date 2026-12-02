@@ -82,20 +82,16 @@ v2 的 IA 只服务这六个问题。
 ├── routes/                          /routes
 ├── keys/                            /keys
 ├── connections/                     layout: admin guard + Outlet
-│   ├── index                        redirect -> first enabled destination
-│   ├── channels                     /connections/channels
-│   ├── health                       /connections/health
-│   └── catalog                      /connections/catalog
+│   ├── index                        redirect -> /connections/channels
+│   └── channels                     /connections/channels（一级入口「渠道管理」）
 ├── logs/                            layout: Outlet
 │   ├── index                        redirect -> first enabled tab
-│   ├── requests                     /logs/requests
-│   ├── sessions                     /logs/sessions
-│   ├── context                      /logs/context
+│   ├── requests                     /logs/requests（一级入口「使用日志」）
 │   ├── masking                      /logs/masking
 │   ├── audit                        /logs/audit
 │   └── tasks                        /logs/tasks
 ├── playground/                      /playground（不进导航）
-└── system-settings/**               /system-settings/...
+└── system-settings/**               /system-settings/...（模型与路由含 catalog 节）
 ```
 
 旧路径由 `src/lib/legacy-route.ts` 在路由匹配前 302 到新路径，并保留 search + hash：
@@ -104,8 +100,10 @@ v2 的 IA 只服务这六个问题。
 |---|---|
 | `/dashboard*` | `/overview` |
 | `/channels` | `/connections/channels` |
-| `/channel-status` | `/connections/health` |
-| `/models*` | `/connections/catalog` |
+| `/channel-status` | `/live-routing` |
+| `/models*` | `/system-settings/models/catalog` |
+| `/connections/health` | `/live-routing` |
+| `/logs/sessions`、`/logs/context` | `/logs/requests` |
 | `/usage-logs*` | `/logs/requests`（audit/task 分别到 `/logs/audit`、`/logs/tasks`） |
 | `/system-tasks` | `/logs/tasks` |
 | `/console/*` | 对应新路由 |
@@ -236,7 +234,7 @@ v2 的 IA 只服务这六个问题。
   - 面板原有的请求速率、Token、p50/p95 与成功率不在此页重复，渠道级明细在「渠道状态」页；
     本页也不再出现「空闲渠道」折叠条带或大卡网格。
 
-### 渠道 / 渠道状态 / 模型目录（「渠道与模型」分组下的三个页面）
+### 渠道管理（一级入口）与模型目录（系统设置内）
 
 - **渠道**（"Channels"，路径 `/connections/channels`）：表格（渠道/协议/状态/响应/用量/创建时间/操作）；行编辑走右侧 Sheet；页头「导出 CSV」（不含密钥）。
   - 操作列只常驻「编辑」与「测试连接」（测试为图标按钮，带 `aria-label`）；启停、状态、复制、删除等
@@ -255,27 +253,23 @@ v2 的 IA 只服务这六个问题。
   - **高级自定义路由**（渠道编辑页的「高级路由」）：路由行可拖动排序（行首手柄），
     与既有 ↑/↓、`移到末尾` 等价；**只能在同一 `incoming_path` 组内拖**（跨组会让分组结构跳动），
     fallback 行被拖离末尾时仍走既有「fallback 顺序颠倒」告警。箭头保留给键盘与精确微调。
-- **渠道状态**（"Channel status"，路径 `/connections/health`）：
-  - 顶部汇总渠道数、可用目标、窗口请求与加权成功率（扁平指标条，不占首屏）；
-  - 渠道表按「不可用 → 降级 → 服务中 → 已暂停 → 未接入路由」排序，
-    列含状态、可用目标/成员、请求、成功率、p50/p95、成本；
-  - 展开渠道行复用「模型状态」表，定位具体上游模型；
-  - 实时路由已独立为 `/live-routing`；本页只保留汇总与渠道明细，移动端渠道表切卡片，不横向滚动；24h/7d 切换；**自动刷新 30s（可开关，页面隐藏时暂停）**。
-  - 导航文案不再使用模糊的 "Health"，避免用户找不到渠道状态。
-- **模型目录**（"Model catalog"，路径 `/connections/catalog`）：全局模型元数据、匹配规则、声明渠道；不承担“是否可调用”。
+- **渠道状态页已删除**（2026-12-02 裁决）：运行态统一看 `/live-routing` 的拓扑；
+  单渠道的窗口概览 / 最近失败 / 探活历史 / 成员运行态与「立即探活」仍在渠道页行菜单
+  →「状态」抽屉里（`GET /api/v1/channels/{name}/status`、`POST .../test`）。
+- **模型目录**（"Model catalog"，路径 `/system-settings/models/catalog`，系统设置 → 模型与路由 → 模型目录）：全局模型元数据、匹配规则、声明渠道；不承担“是否可调用”。
   - 增加只读「价格」「健康」列：价格取声明该模型的渠道 `pbr_prices`（存在多条时给区间，
     如 `¥0.8–1.2 / ¥2.4–3.6`，无价格显示 `—`）；健康取 `/api/model-status` 经渠道
     `model_mapping` 映射后的上游模型汇总（请求数 + 成功率环），无样本显示 `—`。
   - 两列只读，不改变模型编辑契约；价格的唯一写入口仍是渠道 Sheet「上游单价」页签。
   - 模型目录编辑 Sheet 新增「上下文窗口」（tokens；空/0 = 未知，负数拦截）；列表只读显示该值
     （未知显示 `—`）。它只服务用量页的窗口填充率，**不参与选路、限流或拒绝**，也不改变价格契约。
-- 三页各自有左侧菜单项，按 `admin.channel` / `admin.models` 独立显隐；页面内无工作区页签。
+- 渠道管理是一级菜单项，按 `admin.channel` 显隐；模型目录作为系统设置子项，按 `admin.models` 显隐；页面内无工作区页签。
 
 ### 日志
 
 - **请求日志**：请求表 + attempts 时间线；筛选栏一行（时间、路由、状态），高级筛选按需展开。
   - 新增「客户端」「会话」「脱敏」三列：客户端展示后端给的 `client_name`，库/脚本显示为「脚本」
-    （`client_group=script`）；会话显示 `session_id` 的短形式，点击进入会话详情；脱敏列显示
+    （`client_group=script`）；会话显示 `session_id` 的短形式，点击按该会话过滤使用日志（`?session=<key>`）；脱敏列显示
     `—` / `N 处` / `已拦截`（`masked_count`/`mask_blocked`）。高级筛选新增
     客户端下拉（按 `client_group` / `client`）、会话搜索（`client` / `session`）与脱敏开关
     （`masked`）。
@@ -293,21 +287,9 @@ v2 的 IA 只服务这六个问题。
   - 空态给「清除筛选」；请求失败给 `ErrorState` + 重试，**不得**把失败渲染成「没有日志」。
   - **选路前失败的日志**（缺少 `X-PBR-Lane`、未知车道等，没有渠道）：渠道列显示 `—`，
     tooltip 给出 `error_summary`；**不得**把占位 `0` 渲染成「#{0}」（会被误读为渠道故障）。
-- **会话**（`/logs/sessions`）：网关视角的会话聚合，**不是**本机 agent 会话文件浏览。
-  - 顶部窗口 KPI：会话数 / 请求数 / Token / 成本（当前时间区间总量，不按筛选收窄；标签写明窗口总量）。
-  - 列表列：会话（短 id + 最近客户端）/ 最近活动 / 请求数 / Token（输入、输出、缓存）/ 成本 /
-    模型 / 上下文峰值（有窗口时显示百分比条，否则 token）/ 错误数。桌面表格、移动卡片；
-    分页每页 50、上限 100。
-  - 筛选：时间区间、客户端、模型、车道、会话搜索；排序按最近活动 / 请求数 / Token / 成本。
-  - 详情：会话摘要 + 上下文卡片 + 上下文填充曲线（`context_series`）+ 请求时间线
-    （每项可打开请求详情）；「查看该会话全部请求」跳到 `/logs/requests?session=<key>`。
-  - 会话不存在给 404 可读错误；空态/错误态/加载态与请求日志同一套，不把失败渲染成空态。
-- **上下文**（`/logs/context`）：最近请求的 prompt 组成与窗口占用。
-  - 列表列：时间 / 请求模型 / 会话 / 上下文 token / 窗口占用百分比 / 状态；点击详情打开完整
-    7 分区上下文卡片（`GET /logs/{id}`）。
-  - 数据源 `GET /api/logs?context=true`，只列带 `context_status` 或 `context_tokens>0` 的请求；
-    时间区间默认当天，可改。`window=0` 只显示 token，不显示百分比；`status != ok` 显示原因。
-  - 空态说明“新流量到达后出现”；错误态用 `ErrorState`，不得伪装成空态。
+- **会话与上下文已并入请求日志**（2026-12-02 裁决）：会话列点击后用
+  `/logs/requests?session=<key>` 按会话过滤；上下文卡片、上下文填充曲线与请求时间线
+  都在请求详情里（`GET /logs/{id}`），不再单独提供 `/logs/sessions` 与 `/logs/context` 页面。
 - **脱敏**（`/logs/masking`）：配置与观测同页，**不把原值或正文渲染到页面**。
   - **顶部状态条（强制）**：先回答「现在到底有没有在脱敏」。`active=true` 显示绿色
     「脱敏已启用 — 密钥 · 个人数据 · 本地模型 · 新请求在离开网关前会被脱敏。」，
@@ -329,7 +311,7 @@ v2 的 IA 只服务这六个问题。
     不得伪装成空态。
 - **配置审计**：事件流；固定列宽，不换行，用户名/方法/HTTP 状态保持单行；支持按当前过滤条件导出 CSV。
 - **后台任务**：活跃/历史任务；移动端卡片，桌面表格；列表分页（每页 20），活跃任务 8s 轮询。
-- 请求 / 会话 / 上下文 / 脱敏 / 审计 / 任务均从侧边栏进入；页面内不再有 `LogsTabs`。
+- 使用日志 / 脱敏 / 审计 / 任务均从侧边栏进入；页面内不再有 `LogsTabs`。
 
 ### 路由
 

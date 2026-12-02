@@ -57,22 +57,6 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceDefinition> = {
         descriptionKey: 'Upstream channels, credentials, models and pricing.',
         module: ['admin', 'channel'],
       },
-      {
-        id: 'health',
-        path: CONSOLE_ROUTES.connectionsHealth,
-        labelKey: 'Channel status',
-        descriptionKey:
-          'Availability, success rate and latency for every upstream channel.',
-        module: ['admin', 'channel'],
-      },
-      {
-        id: 'catalog',
-        path: CONSOLE_ROUTES.connectionsCatalog,
-        labelKey: 'Model catalog',
-        descriptionKey:
-          'Model metadata, match rules and the channels that declare them.',
-        module: ['admin', 'models'],
-      },
     ],
   },
   logs: {
@@ -85,22 +69,6 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceDefinition> = {
         path: CONSOLE_ROUTES.logsRequests,
         labelKey: 'Request logs',
         descriptionKey: 'Every model-face request, including attempt chains.',
-        module: ['console', 'log'],
-      },
-      {
-        id: 'sessions',
-        path: CONSOLE_ROUTES.logsSessions,
-        labelKey: 'Sessions',
-        descriptionKey:
-          'Gateway conversations grouped by session, with context fill.',
-        module: ['console', 'log'],
-      },
-      {
-        id: 'context',
-        path: CONSOLE_ROUTES.logsContext,
-        labelKey: 'Context',
-        descriptionKey:
-          'Prompt composition and window fill for recent requests.',
         module: ['console', 'log'],
       },
       {

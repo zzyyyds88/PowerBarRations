@@ -17,15 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
-  Activity,
-  BarChart3,
   Boxes,
   FileText,
   Key,
   LayoutDashboard,
   ListChecks,
-  MessageSquare,
-  Layers,
   Radio,
   Settings,
   ShieldCheck,
@@ -71,65 +67,23 @@ export function useSidebarData(): SidebarData {
             url: CONSOLE_ROUTES.routing,
             icon: Waypoints,
           },
+          // 2026-12-02 IA 收敛：渠道管理 / 使用日志提为一级入口，
+          // 「渠道与模型」「用量」分组取消（渠道状态、会话、上下文页面已删除）。
           {
-            title: t('Nav channels and models'),
+            title: t('Nav channels'),
+            url: CONSOLE_ROUTES.connectionsChannels,
+            configUrls: [CONSOLE_ROUTES.connectionsChannels],
             icon: Radio,
-            activeUrls: [
-              CONSOLE_ROUTES.connectionsChannels,
-              CONSOLE_ROUTES.connectionsHealth,
-              CONSOLE_ROUTES.connectionsCatalog,
-            ],
-            items: [
-              {
-                title: t('Nav channels'),
-                url: CONSOLE_ROUTES.connectionsChannels,
-                configUrls: [CONSOLE_ROUTES.connectionsChannels],
-                icon: Radio,
-              },
-              {
-                title: t('Nav channel status'),
-                url: CONSOLE_ROUTES.connectionsHealth,
-                configUrls: [CONSOLE_ROUTES.connectionsHealth],
-                icon: Activity,
-              },
-              {
-                title: t('Nav model catalog'),
-                url: CONSOLE_ROUTES.connectionsCatalog,
-                configUrls: [CONSOLE_ROUTES.connectionsCatalog],
-                icon: Boxes,
-              },
-            ],
+          },
+          {
+            title: t('Nav requests'),
+            url: CONSOLE_ROUTES.logsRequests,
+            icon: FileText,
           },
           {
             title: t('Nav api keys'),
             url: CONSOLE_ROUTES.keys,
             icon: Key,
-          },
-          {
-            title: t('Nav usage'),
-            icon: BarChart3,
-            activeUrls: [
-              CONSOLE_ROUTES.logsRequests,
-              CONSOLE_ROUTES.logsSessions,
-              CONSOLE_ROUTES.logsContext,
-            ],
-            items: [
-              {
-                title: t('Nav requests'),
-                url: CONSOLE_ROUTES.logsRequests,
-                icon: FileText,
-              },
-              {
-                title: t('Nav sessions'),
-                url: CONSOLE_ROUTES.logsSessions,
-                icon: MessageSquare,
-              },
-              {
-                title: t('Nav context'),
-                url: CONSOLE_ROUTES.logsContext,
-                icon: Layers,
-              },
-            ],
           },
         ],
       },
@@ -168,6 +122,12 @@ export function useSidebarData(): SidebarData {
                 title: t('Models & Routing'),
                 url: '/system-settings/models',
                 activeUrls: ['/system-settings/models'],
+                icon: Boxes,
+              },
+              {
+                title: t('Nav model catalog'),
+                url: CONSOLE_ROUTES.connectionsCatalog,
+                activeUrls: [CONSOLE_ROUTES.connectionsCatalog],
                 icon: Boxes,
               },
               {

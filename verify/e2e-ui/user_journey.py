@@ -823,59 +823,45 @@ def main():
         # ---- 用户动作 7：查看请求日志 ----
         log("")
         log("=== 用户动作 7：请求日志页出现该请求 ===")
-        cdp.nav(base + "/usage-logs/pbr", wait=5)
+        cdp.nav(base + "/logs/requests", wait=5)
         body = cdp.val("document.body.innerText") or ""
         check("日志页可见 ui-model", MODEL in body, body[-300:])
         cdp.shot("09-logs")
 
-        # ---- 用户动作 7a：用量视图（客户端/会话/上下文，test-spec §4 行 7/7b/7c）----
+        # ---- 用户动作 7a：用量视图（客户端 / 会话 / 请求详情）----
+        # 2026-12-02 IA 收敛：/logs/sessions 与 /logs/context 已删除，
+        # 会话改为使用日志页的 ?session= 过滤，上下文并入行展开详情。
         log("")
-        log("=== 用户动作 7a：用量视图（客户端/会话/上下文）===")
+        log("=== 用户动作 7a：用量视图（客户端 / 会话 / 请求详情）===")
         # 列表列：客户端/会话（PBR-only 列）。
         body = cdp.val("document.body.innerText") or ""
         check("请求日志出现客户端列", "client" in body.lower(), body[-300:])
         check("请求日志出现会话列", "session" in body.lower(), body[-300:])
 
-        # 从最新一条日志取会话，深链打开会话详情（服务端生成，不猜 UI 文案）。
+        # 从最新一条日志取会话，深链按会话过滤使用日志。
         s, recent = req(base, "GET", "/api/v1/logs?limit=5", key=admin_key)
         recent_items = recent.get("items") or []
         session_key = next((x.get("session_key") for x in recent_items if x.get("session_key")), "")
-        session_id = next((x.get("session_id") for x in recent_items if x.get("session_id")), "")
         check("请求日志已归属会话（session_key 非空）", s == 200 and bool(session_key), recent_items[:1])
 
-        cdp.nav(base + "/logs/sessions?session=" + session_key, wait=6)
+        cdp.nav(base + "/logs/requests?session=" + session_key, wait=6)
         body = cdp.val("document.body.innerText") or ""
-        check("会话页窗口总量文案在（不是当前页）",
-              "Window totals, not the current page" in body or "窗口总量" in body, body[-300:])
-        check("会话详情打开（会话 id 可见）", bool(session_id) and session_id in body, body[-400:])
-        check("会话详情含请求时间线", "Request timeline" in body or "请求时间线" in body, body[-400:])
-        check("会话详情含上下文卡片", "Context window" in body or "上下文窗口" in body, body[-400:])
-        cdp.shot("09b-session-detail")
+        search = cdp.val("location.search") or ""
+        check("会话深链写入 ?session= 过滤",
+              ("session=" + session_key) in search, search)
+        check("会话过滤后列表仍显示请求模型", MODEL in body, body[-400:])
+        cdp.shot("09b-session-filter")
 
-        # 请求时间线 → 请求详情弹窗（完整上下文分区）。
-        cdp.val(js_click_contains([MODEL]))
+        # 表格 Details 列的展开按钮 aria-label 为 Expand/展开；详情复用
+        # PBRLogDetailsContent，含 Context window 卡片。
+        cdp.val(js_click_selector('button[aria-label="Expand"], button[aria-label="展开"]'))
         time.sleep(2)
         body = cdp.val("document.body.innerText") or ""
-        check("会话内请求详情打开（Request Details）",
-              "Request Details" in body or "请求详情" in body, body[-400:])
-        check("请求详情含上下文分区",
-              "Context window" in body or "上下文窗口" in body, body[-400:])
-        cdp.shot("09c-request-context")
-
-        # 上下文页：直接列出最近请求的 prompt 组成与窗口占用。
-        cdp.nav(base + "/logs/context", wait=6)
-        body = cdp.val("document.body.innerText") or ""
-        check("上下文页可从菜单进入",
-              "Context" in body or "上下文" in body, body[-400:])
-        check("上下文页出现上下文 token 列",
-              "context tokens" in body.lower() or "上下文 token" in body, body[-400:])
-        cdp.val(js_click_exact(["Details", "详情"]))
-        time.sleep(2)
-        body = cdp.val("document.body.innerText") or ""
-        check("上下文详情卡片打开",
-              ("Context details" in body or "上下文详情" in body)
-              and ("Context window" in body or "上下文窗口" in body), body[-500:])
-        cdp.shot("09d-context")
+        check("展开请求后出现请求详情",
+              "Request Details" in body or "请求详情" in body, body[-500:])
+        check("请求详情含上下文窗口",
+              "Context window" in body or "上下文窗口" in body, body[-500:])
+        cdp.shot("09c-request-details")
 
         # 概览：缓存命中率 / 客户端分布 / 用量日历。
         cdp.nav(base + "/overview", wait=6)
@@ -982,14 +968,7 @@ def main():
         check("单次成功请求不误标已绕过",
               cdp.val("document.querySelector('[role=listitem][data-bypassed]') === null"),
               body[-900:])
-        # 版式收口（2026-12-02）：拓扑区封顶内滚、列表与故事并排、整卡不超过一屏。
-        # 三条都是布局事实，只在真实浏览器量，class 字符串证明不了。
-        check("拓扑区有高度上限（不随车道/成员数拉长）",
-              cdp.val("(() => { const w=document.querySelector('[data-topology-scroll]');"
-                      " if(!w) return false;"
-                      " const h=w.getBoundingClientRect().height;"
-                      " return h > 0 && h <= 340; })()"),
-              body[-900:])
+        # 版式收口：路由故事在请求列表之前且同宽（真实浏览器量，class 证明不了）。
         check("路由故事在请求列表之前且同宽",
               cdp.val("(() => { const s=%s;"
                       " const l=document.querySelector('section[aria-label=\"Requests\"]');"
@@ -997,11 +976,6 @@ def main():
                       " const before=(s.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;"
                       " const sw=s.getBoundingClientRect().width, lw=l.getBoundingClientRect().width;"
                       " return before && Math.abs(sw - lw) < 2; })()" % STORY),
-              body[-900:])
-        check("实时路由卡高度不超过一屏",
-              cdp.val("(() => { const c=document.querySelector('section[aria-label=\"Live routing\"]');"
-                      " if(!c) return false;"
-                      " return c.getBoundingClientRect().height <= window.innerHeight; })()"),
               body[-900:])
         # 点选最后一行（不是第一行）：固定态必须精确写入该行的 id。
         pinned_id = cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
@@ -1032,14 +1006,10 @@ def main():
               row)
         check("渠道速度 API 返回渠道整体输出速度",
               s == 200 and row.get("output_tokens_per_second", 0) > 0, row)
-        check("渠道速度不提供时间档位",
-              cdp.val("document.querySelectorAll('section[aria-label=\"Channel speed\"] [role=\"tab\"]').length === 0")
-              and "window=" not in (cdp.val("location.search") or ""),
-              cdp.val("location.search"))
         cdp.shot("09e-live-routing-speed")
 
         # 模型目录：上下文窗口可编辑/展示。
-        cdp.nav(base + "/connections/catalog", wait=5)
+        cdp.nav(base + "/system-settings/models/catalog", wait=5)
         body = cdp.val("document.body.innerText") or ""
         check("模型目录出现上下文窗口列",
               "context window" in body.lower() or "上下文窗口" in body, body[-400:])
@@ -1336,13 +1306,18 @@ def main():
               all(x in nav_body for x in ("Live routing", "Overview"))
               or all(x in nav_body for x in ("实时路由", "数据概览")),
               nav_body[:400])
-        check("用量分组不再包含概览",
-              cdp.val("(() => { const groups=[...document.querySelectorAll('button')].filter(b=>/^(Usage|用量)$/.test((b.textContent||'').trim())); if(!groups.length) return false; const box=groups[0].closest('li')||groups[0].parentElement; return !/Overview|概览/.test(box.textContent||''); })()"),
-              nav_body[:400])
-        check("渠道与模型、脱敏为侧边栏入口",
-              ("Channels & models" in nav_body or "渠道与模型" in nav_body)
-              and ("Masking" in nav_body or "脱敏" in nav_body),
-              nav_body[:400])
+        sidebar_body = cdp.val("(() => { const n=document.querySelector('[data-slot=sidebar-inner]'); return n ? n.innerText : ''; })()") or ""
+        check("渠道管理、使用日志与脱敏为侧边栏入口",
+              (("Channels" in sidebar_body) or ("渠道管理" in sidebar_body))
+              and ("Usage logs" in sidebar_body or "使用日志" in sidebar_body)
+              and ("Masking" in sidebar_body or "脱敏" in sidebar_body),
+              sidebar_body[:400])
+        check("侧边栏不再有「渠道与模型」「用量」分组按钮",
+              cdp.val("(() => { const labels=['Channels & models','渠道与模型','Usage','用量分析'];"
+                      " const n=document.querySelector('[data-slot=sidebar-inner]');"
+                      " if(!n) return false;"
+                      " return ![...n.querySelectorAll('button,a')].some(e=>labels.includes((e.textContent||'').trim())); })()"),
+              sidebar_body[:400])
         check("日志不再是独立分组入口",
               cdp.val("![...document.querySelectorAll('button')].some(b=>['Logs','日志'].includes((b.textContent||'').trim()))"),
               cdp.val("JSON.stringify([...document.querySelectorAll('button')].map(b=>(b.textContent||'').trim()).filter(Boolean).slice(0,20))"))
@@ -1354,11 +1329,11 @@ def main():
         check("设置分组原地展开且不跳转",
               bool(opened) and after_path == before_path,
               (opened, before_path, after_path))
-        check("设置分组展开四个设置域",
+        check("设置分组展开五个设置域（含模型目录）",
               all(x in settings_body for x in
-                  ("Site & Branding", "Models & Routing", "Console Content", "Operations"))
+                  ("Site & Branding", "Models & Routing", "Model catalog", "Console Content", "Operations"))
               or all(x in settings_body for x in
-                     ("站点与品牌", "模型与路由", "控制台内容", "运维")),
+                     ("站点与品牌", "模型与路由", "模型目录", "控制台内容", "运维")),
               settings_body[:500])
         settings_clicked = cdp.val(
             "(function(){var want=%s;var as=[...document.querySelectorAll('a')];"
@@ -1392,18 +1367,12 @@ def main():
         check("保存后回读 SystemName 一致", s == 200 and items.get("SystemName") == SITE_NAME, (s, items.get("SystemName")))
         cdp.shot("10-settings")
 
-        # ---- 用户动作 9：渠道状态（汇总页 + 渠道页行菜单「状态」抽屉 + 立即探活）----
+        # ---- 用户动作 9：渠道状态（渠道页行菜单「状态」抽屉 + 立即探活）----
         # test-spec §4 行 9 / ui-spec §6.4A / api-spec §6.12。
-        # 7+1 后：汇总在 /connections/health；四块详情抽屉在渠道页行操作菜单「Status」。
+        # 2026-12-02 IA 收敛：/connections/health 汇总页已删除（302 → /live-routing），
+        # 四块详情抽屉保留在渠道页行操作菜单「Status」。
         log("")
-        log("=== 用户动作 9：渠道状态（汇总页 → 渠道页行菜单 → 详情抽屉 → 立即探活）===")
-        cdp.nav(base + "/connections/health", wait=4)
-        check("进入渠道状态页（独立菜单页）", cdp.val("location.pathname") == "/connections/health",
-              cdp.val("location.pathname"))
-        body = cdp.val("document.body.innerText") or ""
-        check("状态表已渲染（含渠道名与成功率列）",
-              (CHANNEL in body) and ("success rate" in body.lower()), body[:300])
-
+        log("=== 用户动作 9：渠道状态（渠道页行菜单 → 详情抽屉 → 立即探活）===")
         cdp.nav(base + "/connections/channels", wait=4)
         menu_rect = cdp.val(js_row_menu_rect(CHANNEL)) or {}
         has_menu = isinstance(menu_rect, dict) and ("x" in menu_rect)

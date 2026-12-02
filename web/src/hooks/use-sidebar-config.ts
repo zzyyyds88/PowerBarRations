@@ -85,15 +85,13 @@ const URL_TO_CONFIG_MAP: Record<string, { section: string; module: string }> = {
   '/keys': { section: 'console', module: 'token' },
   '/logs': { section: 'console', module: 'log' },
   '/logs/requests': { section: 'console', module: 'log' },
-  '/logs/sessions': { section: 'console', module: 'log' },
-  '/logs/context': { section: 'console', module: 'log' },
   '/logs/masking': { section: 'console', module: 'log' },
   '/logs/audit': { section: 'console', module: 'audit' },
   '/logs/tasks': { section: 'console', module: 'task' },
   '/connections': { section: 'admin', module: 'channel' },
   '/connections/channels': { section: 'admin', module: 'channel' },
-  '/connections/health': { section: 'admin', module: 'channel' },
-  '/connections/catalog': { section: 'admin', module: 'models' },
+  // 模型目录已并入系统设置（2026-12-02）：按 models 模块开合。
+  '/system-settings/models/catalog': { section: 'admin', module: 'models' },
   // 路由与故障切换页归属 models 模块：隐藏「模型」时一并隐藏。
   '/routes': { section: 'admin', module: 'models' },
   '/system-settings': { section: 'admin', module: 'setting' },
