@@ -131,7 +131,11 @@ function LiveBadge(props: { connected: boolean }) {
 }
 
 export interface LiveRoutingCardProps {
-  range: LiveRoutingStatsRange
+  /**
+   * 显式统计窗口（测试注入）。省略时由卡片按 `nowMs` 对齐整点自行推导——
+   * 页面渲染期算一次会冻结在挂载那一刻，空闲时 24h 窗口不再前移。
+   */
+  range?: LiveRoutingStatsRange
   lane?: string
   onLaneChange?: (lane: string) => void
   /**
@@ -157,33 +161,47 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     staleTime: 60 * 1000,
     meta: { errorToast: false },
   })
-  const statsQuery = useQuery({
-    queryKey: [...LIVE_QUERY_PREFIX, 'lane-stats', props.range.key],
-    queryFn: async () => {
-      const res = await getPBRStats({
-        granularity: props.range.granularity ?? 'hour',
-        from: props.range.from,
-        to: props.range.to,
-        groupBy: 'lane',
-      })
-      return res.items
-    },
-    staleTime: 30 * 1000,
-    refetchInterval: 60 * 1000,
-    meta: { errorToast: false },
-  })
-
   const lanes = useMemo(
     () => sortLanesForRail(lanesQuery.data ?? []),
     [lanesQuery.data]
   )
   const laneNames = useMemo(() => lanes.map((lane) => lane.name), [lanes])
+  // `sseDriven` 比“连接已建立”更准确：SSE 连上但帧过期时仍按轮询展示。
+  const { runtime, nowMs } = useLaneRuntime(laneNames)
+
+  // 统计窗口：优先用注入值；否则按 nowMs 对齐整点推导（nowMs 每秒更新，
+  // 跨整点自动换 queryKey 前移窗口）。nowMs 尚未就绪时 to=0，查询不发起。
+  const statsRange = useMemo<LiveRoutingStatsRange>(() => {
+    if (props.range) return props.range
+    const to = Math.floor(nowMs / 1000 / 3600) * 3600
+    return {
+      from: to - 24 * 3600,
+      to,
+      key: `live-24h:${to}`,
+      granularity: 'hour',
+    }
+  }, [props.range, nowMs])
+  const statsQuery = useQuery({
+    queryKey: [...LIVE_QUERY_PREFIX, 'lane-stats', statsRange.key],
+    queryFn: async () => {
+      const res = await getPBRStats({
+        granularity: statsRange.granularity ?? 'hour',
+        from: statsRange.from,
+        to: statsRange.to,
+        groupBy: 'lane',
+      })
+      return res.items
+    },
+    enabled: statsRange.to > 0,
+    staleTime: 30 * 1000,
+    refetchInterval: 60 * 1000,
+    meta: { errorToast: false },
+  })
+
   const statsByLane = useMemo(
     () => laneStatsMap(statsQuery.data ?? []),
     [statsQuery.data]
   )
-  // `sseDriven` 比“连接已建立”更准确：SSE 连上但帧过期时仍按轮询展示。
-  const { runtime, nowMs } = useLaneRuntime(laneNames)
 
   const selectedLane = useMemo(() => {
     if (props.lane && lanes.some((lane) => lane.name === props.lane)) {
@@ -281,6 +299,11 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   // 这样点选列表行时，成员徽章与下方叙事始终是同一个请求，不会各说各话。
   const story = storyLog(requestsQuery.data ?? [], props.pinnedLogId ?? null)
   const attribution = useMemo(() => requestAttribution(story), [story])
+  // 固定了 id 但它已不在当前窗口：故事区展示的是最新一条，必须明说。
+  const pinnedMissing =
+    props.pinnedLogId != null &&
+    requestsQuery.data != null &&
+    !requestsQuery.data.some((item) => item.id === props.pinnedLogId)
 
   const policy = resolveLanePolicy(
     selectedSummary?.mode ?? laneConfigQuery.data?.mode,
@@ -290,8 +313,10 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const stats = statsByLane.get(selectedLane) ?? EMPTY_STATS
   const modeLabel = policy.mode === 'manual' ? t('Manual') : t('Failover')
 
+  // 策略文案只在车道配置真的读回来之后才渲染：配置 pending/失败时用硬编码默认值
+  // 报出具体冷却秒数/尝试次数，等于把猜测当事实（前端不得私造业务真相）。
   let policyText = ''
-  if (selectedSummary) {
+  if (selectedSummary && laneConfigQuery.isSuccess) {
     if (selectedSummary.enabled === false) {
       policyText = t('Lane disabled: this lane is not accepting traffic.')
     } else if (policy.mode === 'manual') {
@@ -347,7 +372,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
           <LiveBadge connected={runtime.sseDriven} />
           {lanes.length > 0 && (
             <span className='text-muted-foreground text-[11px]'>
-              {lanes.length} {t('Lanes')}
+              {lanes.length} {lanes.length === 1 ? t('Lane') : t('Lanes')}
             </span>
           )}
           <span className='ml-auto' />
@@ -365,6 +390,11 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
         {policyText && (
           <p className='text-muted-foreground max-w-5xl text-xs leading-relaxed'>
             {policyText}
+          </p>
+        )}
+        {selectedSummary && laneConfigQuery.isError && (
+          <p className='text-xs text-[var(--tone-warning-text)]'>
+            {t('Lane policy is unavailable right now.')}
           </p>
         )}
       </header>
@@ -530,6 +560,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
             todayCount={
               requestScope === 'today' ? (requestsQuery.data?.length ?? 0) : 0
             }
+            nowMs={nowMs}
             onRetry={() => void requestsQuery.refetch()}
           />
 
@@ -537,6 +568,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
             log={story}
             pinned={Boolean(props.pinnedLogId)}
             laneMode={policy.mode}
+            pinnedMissing={pinnedMissing}
             onBackToLatest={() => props.onPinnedLogChange?.(null)}
           />
         </div>

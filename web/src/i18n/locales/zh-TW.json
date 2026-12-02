@@ -2860,7 +2860,7 @@
     "By channel": "依渠道",
     "By model": "依模型",
     "By lane": "依車道",
-    "By key": "依金",
+    "By key": "依金鑰",
     "Channel × Model": "渠道 × 模型",
     "Quota limit exceeded": "已超出配額上限",
     "View details about the actor associated with this log entry.": "檢視與此日誌關聯的操作者資訊。",
@@ -3135,7 +3135,7 @@
     "Apply all": "Apply all",
     "Failed channel IDs: {{ids}}": "Failed channel IDs: {{ids}}",
     "Removing models that are still used by lanes will also remove this channel from those lanes; empty lanes are deleted. Member groups are never changed and must be edited first.": "Removing models that are still used by lanes will also remove this channel from those lanes; empty lanes are deleted. Member groups are never changed and must be edited first.",
-    "Lanes": "Lanes",
+    "Lanes": "車道",
     "The member group has unsaved changes. Closing now will discard them.": "The member group has unsaved changes. Closing now will discard them.",
     "A lane with this route key already exists. Open it from the list to edit instead.": "A lane with this route key already exists. Open it from the list to edit instead.",
     "A lane with this route key already exists. Open it from the list to edit; saving here would overwrite its members.": "A lane with this route key already exists. Open it from the list to edit; saving here would overwrite its members.",
@@ -3562,7 +3562,6 @@
     "Go to routing": "前往路由",
     "No session": "無會話",
     "No key": "無金鑰",
-    "Last {{count}} the gateway keeps": "閘道保留的最近 {{count}} 個",
     "Failed to load requests": "請求列表載入失敗",
     "Answered this request": "回答了這個請求",
     "Bypassed": "已繞過",
@@ -3579,6 +3578,12 @@
     "Lane chosen: {{source}}.": "選路結論：{{source}}。",
     "completed": "完成回答",
     "ended": "結束",
-    "throttled": "排隊限流"
+    "throttled": "排隊限流",
+    "Completed with an upstream error": "完成但上游報錯",
+    "Showing the latest {{count}} requests": "顯示最近 {{count}} 筆請求",
+    "{{count}}+ today": "今天 {{count}} 筆以上",
+    "That request is no longer in the live window; showing the latest.": "該請求已不在即時視窗內，這裡顯示最新一筆。",
+    "Lane policy is unavailable right now.": "車道策略暫時讀不到。",
+    "Showing the latest request": "顯示最近 1 筆請求"
   }
 }

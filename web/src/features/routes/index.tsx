@@ -219,7 +219,11 @@ export function Routes(
     )
   } else {
     content = (
-      <div className='grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4 pb-4'>
+      // 卡片按自身内容定高（items-start），不被同行最高卡片拉伸；列宽封顶
+      // 24rem，宽屏多排一列而不是把卡片撑大（2026-12-02 用户反馈）。
+      // 左对齐：卡片紧跟左侧成员组面板，末行剩余空间留在末尾（标准网格行为）；
+      // 居中会让单张卡片浮在面板与空白中间，反而像没排好。
+      <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),24rem))] items-start justify-start gap-4 pb-4'>
         {models.map((row) => {
           const laneSummary = laneSummaries.get(row.model)
           return (

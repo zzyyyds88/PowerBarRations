@@ -27,6 +27,7 @@ import {
   LIVE_REQUEST_LIMIT,
   metricValue,
   requestAttribution,
+  requestOutcome,
   resolveSelectedLog,
   routeNarrative,
   scopeQuery,
@@ -275,5 +276,29 @@ describe('routeNarrative', () => {
       failedBeforeSuccess: 0,
       answered: undefined,
     })
+  })
+})
+
+describe('requestOutcome', () => {
+  it('clean success has no error_kind', () => {
+    expect(requestOutcome(makeLog({ success: true, error_kind: '' }))).toBe(
+      'success'
+    )
+  })
+
+  it('success=true with error_kind is degraded, not clean success', () => {
+    // api-spec §4.4 例外：流式提交后收到流内 error 帧，传输层 200 但上游报错。
+    expect(
+      requestOutcome(makeLog({ success: true, error_kind: 'upstream_reject' }))
+    ).toBe('degraded')
+  })
+
+  it('success=false is failed regardless of error_kind', () => {
+    expect(requestOutcome(makeLog({ success: false, error_kind: '' }))).toBe(
+      'failed'
+    )
+    expect(
+      requestOutcome(makeLog({ success: false, error_kind: 'timeout' }))
+    ).toBe('failed')
   })
 })

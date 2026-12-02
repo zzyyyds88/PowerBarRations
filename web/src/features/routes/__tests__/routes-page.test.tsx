@@ -178,6 +178,26 @@ describe('路由与故障切换页', () => {
     expect(screen.getByText(/1\. channel-a/)).toBeInTheDocument()
   })
 
+  // 2026-12-02 用户反馈：卡片被同行最高卡片拉伸、单卡被撑到半屏宽。
+  // 布局契约：网格按内容定高（items-start）、列宽封顶 24rem、剩余空间居中；
+  // 成员链超长时在卡内滚动，不把整张卡撑高。
+  test('卡片网格不被拉伸：按内容定高、列宽封顶、成员链卡内滚动', async () => {
+    mockRouteKeys()
+    const { container } = renderPage()
+    await screen.findByText('model-1')
+
+    const grid = container.querySelector('.grid')
+    expect(grid).not.toBeNull()
+    expect(grid?.className).toContain('items-start')
+    expect(grid?.className).toContain('24rem')
+    expect(grid?.className).toContain('justify-start')
+
+    // 成员链容器：限高 + 纵向滚动（长链不撑高卡片）。
+    const memberList = container.querySelector('ol.max-h-56')
+    expect(memberList).not.toBeNull()
+    expect(memberList?.className).toContain('overflow-y-auto')
+  })
+
   test('卡片「编辑成员链」打开两栏编排器并载入该车道成员', async () => {
     mockRouteKeys()
     renderPage()

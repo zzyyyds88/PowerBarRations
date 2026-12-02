@@ -333,6 +333,40 @@ describe('member rows and first available', () => {
     expect(memberLabel(live.members[0])).toBe('alpha/model')
   })
 
+  it('member label uses the selected model, not the mapped upstream name', () => {
+    // 渠道配了 model_mapping 时 upstream_model != model。归属徽章必须按
+    // `channel/所选模型` 比对（与后端 attempts[].member 同源），否则静默失配。
+    const live = snapshot([
+      laneMember({
+        member: 'alpha/alias',
+        channel: 'alpha',
+        upstream_model: 'real-name',
+      }),
+    ])
+    const rows = buildMemberRows({ lane: lane(), snapshot: live, now: NOW })
+    expect(rows[0].label).toBe('alpha/alias')
+    expect(rows[0].upstreamModel).toBe('real-name')
+  })
+
+  it('member label from summary also uses the selected model', () => {
+    const rows = buildMemberRows({
+      lane: lane({
+        members: [
+          {
+            channel: 'alpha',
+            model: 'alias',
+            upstream_model: 'real-name',
+            priority: 10,
+            enabled: true,
+            channel_enabled: true,
+          },
+        ],
+      }),
+      now: NOW,
+    })
+    expect(rows[0].label).toBe('alpha/alias')
+  })
+
   it('renders waiting rows from summary while runtime is cold', () => {
     const rows = buildMemberRows({ lane: lane(), now: NOW })
     expect(rows).toHaveLength(2)

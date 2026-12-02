@@ -30,7 +30,7 @@ PowerBarRations —— 车道运行态 SSE 客户端与双源对账（ui-spec §
 
 /** 车道成员运行态（GET /api/lanes/{name}/health 的 members 元素，api-spec §6.5）。 */
 export interface LaneMemberHealth {
-  /** 成员别名或 channel/upstream_model 标签（后端 memberLabel）。 */
+  /** 后端 memberLabel：`channel/所选模型`（成员身份，不是映射后的上游真名）。 */
   member: string
   channel: string
   upstream_model: string

@@ -3562,7 +3562,6 @@
     "Go to routing": "Đi tới định tuyến",
     "No session": "Không có phiên",
     "No key": "Không có khóa",
-    "Last {{count}} the gateway keeps": "{{count}} yêu cầu gần nhất cổng giữ lại",
     "Failed to load requests": "Không tải được danh sách yêu cầu",
     "Answered this request": "Đã trả lời yêu cầu này",
     "Bypassed": "Đã bỏ qua",
@@ -3579,6 +3578,12 @@
     "Lane chosen: {{source}}.": "Chọn làn: {{source}}.",
     "completed": "hoàn tất",
     "ended": "kết thúc",
-    "throttled": "xếp hàng"
+    "throttled": "xếp hàng",
+    "Completed with an upstream error": "Hoàn tất nhưng lỗi từ nhà cung cấp",
+    "Showing the latest {{count}} requests": "Đang hiển thị {{count}} yêu cầu gần nhất",
+    "{{count}}+ today": "Hôm nay {{count}}+",
+    "That request is no longer in the live window; showing the latest.": "Yêu cầu đó không còn trong cửa sổ thời gian thực; đang hiển thị yêu cầu mới nhất.",
+    "Lane policy is unavailable right now.": "Hiện không lấy được chính sách làn.",
+    "Showing the latest request": "Đang hiển thị yêu cầu gần nhất"
   }
 }

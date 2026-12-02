@@ -168,16 +168,13 @@ export function MemberRows(props: MemberRowsProps) {
           row.state.kind === 'disabled' ||
           row.state.kind === 'channel-disabled' ||
           row.state.kind === 'lane-disabled'
-        // attempts[].member 是 `channel/upstream_model`；成员组没有单一上游模型，
-        // 不参与归属判定（避免把整组错标成"回答了"）。
-        const memberLabel =
-          row.group || !row.channel ? '' : `${row.channel}/${row.upstreamModel}`
-        const answered =
-          memberLabel !== '' && memberLabel === props.answeredMember
+        // 归属标签与后端 `attempts[].member` 同源（`channel/所选模型`）；
+        // 成员组没有单一所选模型，不参与判定（避免把整组错标成"回答了"）。
+        const answered = row.label !== '' && row.label === props.answeredMember
         const bypassed =
           !answered &&
-          memberLabel !== '' &&
-          (props.bypassedMembers ?? []).includes(memberLabel)
+          row.label !== '' &&
+          (props.bypassedMembers ?? []).includes(row.label)
         return (
           <div
             key={row.key}
@@ -186,6 +183,7 @@ export function MemberRows(props: MemberRowsProps) {
             data-current={current || undefined}
             data-answered={answered || undefined}
             data-bypassed={bypassed || undefined}
+            data-member={row.label || undefined}
             className={cn(
               'rounded-lg border px-3 py-2.5 transition-colors',
               memberCardClass({ answered, current, muted })

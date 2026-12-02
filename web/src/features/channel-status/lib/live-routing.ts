@@ -393,6 +393,11 @@ export interface LiveMemberRow {
   key: string
   channel: string
   upstreamModel: string
+  /**
+   * 与后端 `attempts[].member` 同源的标签：`channel/所选模型`（memberLabel）。
+   * **不是** `channel/上游真名`——配了 `model_mapping` 时两者不同，用真名比对会静默失配。
+   */
+  label: string
   group?: string
   groupMemberCount?: number
   state: MemberLiveState
@@ -418,6 +423,8 @@ export function buildMemberRows(params: {
       key: `${member.member}\u0000${member.upstream_model}`,
       channel: member.channel,
       upstreamModel: member.upstream_model,
+      // 快照里的 `member` 就是后端 memberLabel（channel/所选模型），直接用。
+      label: member.member,
       state: resolveMemberLiveState(
         memberStateInput(member, {
           laneEnabled: params.lane.enabled,
@@ -436,6 +443,7 @@ export function buildMemberRows(params: {
         key: `group:${member.group}:${member.priority ?? ''}`,
         channel: member.group,
         upstreamModel: '',
+        label: '',
         group: member.group,
         groupMemberCount: member.group_member_count,
         state: {
@@ -450,6 +458,7 @@ export function buildMemberRows(params: {
       key: `${member.channel}\u0000${member.upstream_model}`,
       channel: member.channel,
       upstreamModel: member.upstream_model,
+      label: `${member.channel}/${member.model}`,
       state: {
         kind: 'waiting' as const,
         current: false,

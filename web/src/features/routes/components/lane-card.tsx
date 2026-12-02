@@ -222,10 +222,7 @@ export function LaneCard(props: LaneCardProps) {
   }
 
   return (
-    <Card
-      data-card-hover='true'
-      className='flex min-h-0 flex-col overflow-hidden'
-    >
+    <Card data-card-hover='true' className='flex flex-col overflow-hidden'>
       <CardHeader className='flex-row items-start justify-between gap-2 py-2.5'>
         <div className='flex min-w-0 items-center gap-1'>
           <CardTitle className='truncate font-mono text-sm' title={row.model}>
@@ -235,7 +232,7 @@ export function LaneCard(props: LaneCardProps) {
         </div>
         {statusBadge}
       </CardHeader>
-      <CardContent className='flex min-h-0 flex-1 flex-col gap-2 pt-0'>
+      <CardContent className='flex flex-col gap-2 pt-0'>
         {manualPinMissing && (
           <p className='text-warning text-xs' role='alert'>
             {t(
@@ -260,7 +257,7 @@ export function LaneCard(props: LaneCardProps) {
             )}
           </div>
           {props.members.length > 0 && (
-            <ol className='text-muted-foreground mt-1 space-y-0.5'>
+            <ol className='text-muted-foreground mt-1 max-h-56 space-y-0.5 overflow-y-auto pr-1'>
               {props.members.map((member, index) => {
                 // 组引用元素（ADR 0009）：组名行 + **默认展开**的组内成员清单
                 // （ui-spec §6.3，2026-10-25：卡片上直接看到组内有哪些成员）。
@@ -351,7 +348,7 @@ export function LaneCard(props: LaneCardProps) {
           )}
         </div>
 
-        <div className='mt-auto'>
+        <div>
           <LaneRuntimeCell snapshot={props.snapshot} now={props.now} />
         </div>
       </CardContent>

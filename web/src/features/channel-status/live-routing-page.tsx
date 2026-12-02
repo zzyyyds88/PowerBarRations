@@ -21,34 +21,7 @@ import { useTranslation } from 'react-i18next'
 import { ConsolePage } from '@/components/layout'
 import { ChannelSpeedPanel } from '@/features/channel-speed'
 
-import {
-  LiveRoutingCard,
-  type LiveRoutingStatsRange,
-} from './components/live-routing-card'
-
-/**
- * 车道窗口统计的固定窗口：最近 24 小时（小时桶）。
- *
- * 本页是观察面，不是分析面——操作员进来是看「现在流量在走哪条腿」，不该先被要求
- * 选一个时间区间。历史区间分析在概览页（数据概览）里做。
- */
-const LIVE_STATS_WINDOW_HOURS = 24
-const HOUR_SECONDS = 60 * 60
-
-/**
- * 当前 24h 窗口。`to` 对齐到整点，所以窗口与查询键在同一个小时内保持不变，
- * 不会因为每次渲染重算而反复重取；跨过整点后自动前移。
- */
-function currentLiveStatsRange(): LiveRoutingStatsRange {
-  const to = Math.floor(Date.now() / 1000 / HOUR_SECONDS) * HOUR_SECONDS
-  const from = to - LIVE_STATS_WINDOW_HOURS * HOUR_SECONDS
-  return {
-    from,
-    to,
-    key: `live-${LIVE_STATS_WINDOW_HOURS}h:${to}`,
-    granularity: 'hour',
-  }
-}
+import { LiveRoutingCard } from './components/live-routing-card'
 
 /**
  * 实时路由独立页（ui-spec §6 实时路由）。
@@ -78,7 +51,6 @@ export function LiveRoutingPage(props: {
       <div className='space-y-(--density-grid)'>
         <LiveRoutingCard
           hideTitle
-          range={currentLiveStatsRange()}
           lane={props.lane}
           onLaneChange={props.onLaneChange}
           pinnedLogId={props.logId ?? null}
