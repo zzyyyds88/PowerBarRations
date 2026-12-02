@@ -40,6 +40,7 @@ import {
   replaceAdvancedCustomForwardingRoutes,
   replaceAdvancedCustomManagementRoute,
 } from '../../lib/advanced-custom'
+import { reorderWithinSamePath } from '../../lib/advanced-custom-route-order'
 import type { AdvancedCustomConfig, AdvancedCustomRoute } from '../../types'
 import {
   buildRouteGroups,
@@ -319,6 +320,32 @@ export function AdvancedCustomEditorDialog({
     replaceRoutes(nextRoutes, nextRouteKeys)
   }
 
+  // 拖拽落点：把 index 移到 targetIndex 的位置（同一 incomingPath 组内）。
+  // 跨组拖动不做（分组结构会跳），由纯函数返回 null 拒绝。
+  const moveRouteTo = (index: number, targetIndex: number) => {
+    const incomingPath = getRouteIncomingPath(routes[index])
+    const order = reorderWithinSamePath(
+      routes,
+      getRouteIncomingPath,
+      index,
+      targetIndex
+    )
+    if (!order) return
+    const samePathIndexes = routes
+      .map((route, routeIndex) => ({ route, routeIndex }))
+      .filter(({ route }) => getRouteIncomingPath(route) === incomingPath)
+      .map(({ routeIndex }) => routeIndex)
+
+    const nextRoutes = [...routes]
+    const nextRouteKeys = allRouteRows.map((routeRow) => routeRow.routeKey)
+    samePathIndexes.forEach((routeIndex, slot) => {
+      const sourceIndex = order[slot]
+      nextRoutes[routeIndex] = routes[sourceIndex]
+      nextRouteKeys[routeIndex] = allRouteRows[sourceIndex].routeKey
+    })
+    replaceRoutes(nextRoutes, nextRouteKeys)
+  }
+
   const moveRouteWithinGroup = (index: number, direction: -1 | 1) => {
     const incomingPath = getRouteIncomingPath(routes[index])
     const samePathIndexes = routes
@@ -525,6 +552,7 @@ export function AdvancedCustomEditorDialog({
         updateGroupIncomingPath={updateGroupIncomingPath}
         addRouteForIncomingPath={addRouteForIncomingPath}
         moveRouteWithinGroup={moveRouteWithinGroup}
+        moveRouteTo={moveRouteTo}
         moveRouteToGroupEnd={moveRouteToGroupEnd}
         removeRoute={removeRoute}
         updateRoute={updateRoute}
