@@ -2483,7 +2483,7 @@
     "Token unit": "Token 单位",
     "Token-based": "按量计费",
     "tokens": "Token",
-    "Tokens": "输入/输出",
+    "Tokens": "Token",
     "Too many active login sessions. On a device where you are already signed in, open Login sessions and use “Sign out other sessions” to revoke them. If you cannot access a signed-in device, reset your password to sign out all sessions.": "活跃登录会话数量已达上限。请在一台已登录的设备上打开“登录会话”，使用“退出其他登录会话”将其撤销。如果无法访问任何已登录设备，请重置密码以退出所有会话。",
     "Too many files. Some were not added.": "文件过多。部分未添加。",
     "Too many login sessions were created recently. Please wait for the rolling window to pass, then try again.": "近期创建的登录会话过多。请等待滚动时间窗口结束后再试。",
@@ -3562,7 +3562,6 @@
     "Go to routing": "去路由",
     "No session": "无会话",
     "No key": "无密钥",
-    "Last {{count}} the gateway keeps": "网关保留的最近 {{count}} 个",
     "Failed to load requests": "请求列表加载失败",
     "Answered this request": "回答了这个请求",
     "Bypassed": "已绕过",
@@ -3579,6 +3578,12 @@
     "Lane chosen: {{source}}.": "选路结论：{{source}}。",
     "completed": "完成回答",
     "ended": "结束",
-    "throttled": "排队限流"
+    "throttled": "排队限流",
+    "Completed with an upstream error": "完成但上游报错",
+    "Showing the latest {{count}} requests": "显示最近 {{count}} 条请求",
+    "{{count}}+ today": "今天 {{count}} 条以上",
+    "That request is no longer in the live window; showing the latest.": "该请求已不在实时窗口内，这里显示最新一条。",
+    "Lane policy is unavailable right now.": "车道策略暂时读不到。",
+    "Showing the latest request": "显示最近 1 条请求"
   }
 }

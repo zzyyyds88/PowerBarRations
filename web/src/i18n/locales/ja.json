@@ -3562,7 +3562,6 @@
     "Go to routing": "ルーティングへ",
     "No session": "セッションなし",
     "No key": "キーなし",
-    "Last {{count}} the gateway keeps": "ゲートウェイが保持する直近 {{count}} 件",
     "Failed to load requests": "リクエストの読み込みに失敗しました",
     "Answered this request": "このリクエストに応答",
     "Bypassed": "スキップ",
@@ -3579,6 +3578,12 @@
     "Lane chosen: {{source}}.": "レーン選択：{{source}}。",
     "completed": "完了",
     "ended": "終了",
-    "throttled": "キュー待ち"
+    "throttled": "キュー待ち",
+    "Completed with an upstream error": "完了（上流エラーあり）",
+    "Showing the latest {{count}} requests": "最新 {{count}} 件のリクエストを表示",
+    "{{count}}+ today": "本日 {{count}} 件以上",
+    "That request is no longer in the live window; showing the latest.": "このリクエストはリアルタイムウィンドウにありません。最新のものを表示しています。",
+    "Lane policy is unavailable right now.": "レーンポリシーを現在取得できません。",
+    "Showing the latest request": "最新のリクエストを表示"
   }
 }

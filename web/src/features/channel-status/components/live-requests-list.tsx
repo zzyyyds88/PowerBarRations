@@ -32,6 +32,7 @@ import { useTranslation } from 'react-i18next'
 
 import { buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { PBRRequestLogListItem } from '@/features/usage-logs/pbr/pbr-logs-api'
 import dayjs from '@/lib/dayjs'
 import {
@@ -45,6 +46,7 @@ import {
   groupRequests,
   LIVE_REQUEST_LIMIT,
   metricValue,
+  requestOutcome,
   type LiveRequestGroupBy,
   type LiveRequestMetric,
   type LiveRequestScope,
@@ -61,6 +63,8 @@ export interface LiveRequestsListProps {
   onScopeChange: (scope: LiveRequestScope) => void
   /** 今天范围的条数（父级用同一查询的 total 或 items 长度给）。 */
   todayCount?: number
+  /** 当前时间（由父级的运行态时钟注入）；渲染期不读 Date.now。 */
+  nowMs: number
   onRetry?: () => void
 }
 
@@ -99,6 +103,7 @@ function formatMetric(value: number | null, metric: LiveRequestMetric): string {
   }
 }
 
+/** 单选的紧凑分段控件；复用项目 ToggleGroup（Base UI），不手写 aria-pressed 组。 */
 function SegmentGroup<T extends string>(props: {
   options: { value: T; labelKey: string }[]
   value: T
@@ -107,39 +112,36 @@ function SegmentGroup<T extends string>(props: {
 }) {
   const { t } = useTranslation()
   return (
-    <div
-      role='group'
+    <ToggleGroup
       aria-label={props.ariaLabel}
-      className='border-border/70 bg-muted/30 inline-flex items-center rounded-lg border p-0.5'
+      value={[props.value]}
+      onValueChange={(next) => {
+        const picked = next[0] as T | undefined
+        if (picked !== undefined) props.onChange(picked)
+      }}
+      className='border-border/70 bg-muted/30 inline-flex w-fit items-center gap-0.5 rounded-lg border p-0.5'
     >
-      {props.options.map((option) => {
-        const active = option.value === props.value
-        return (
-          <button
-            key={option.value}
-            type='button'
-            aria-pressed={active}
-            onClick={() => props.onChange(option.value)}
-            className={cn(
-              'rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
-              active
-                ? 'bg-card text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {t(option.labelKey)}
-          </button>
-        )
-      })}
-    </div>
+      {props.options.map((option) => (
+        <ToggleGroupItem
+          key={option.value}
+          value={option.value}
+          className={cn(
+            'h-auto min-w-0 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground',
+            'hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm'
+          )}
+        >
+          {t(option.labelKey)}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   )
 }
 
 /** 时间列：当天只给时分秒，跨天补上日期；无效时间显示 `—`。 */
-function requestTimeLabel(ts: string): string {
+function requestTimeLabel(ts: string, nowMs: number): string {
   const time = dayjs(ts)
   if (!time.isValid()) return '—'
-  return time.isSame(dayjs(), 'day')
+  return time.isSame(dayjs(nowMs), 'day')
     ? time.format('HH:mm:ss')
     : time.format('MM-DD HH:mm')
 }
@@ -148,6 +150,7 @@ function RequestRow(props: {
   log: PBRRequestLogListItem
   metric: LiveRequestMetric
   active: boolean
+  nowMs: number
   onSelect: (id: number | null) => void
 }) {
   const { t } = useTranslation()
@@ -156,8 +159,8 @@ function RequestRow(props: {
   const target = log.channel
     ? `${log.channel}${log.upstream_model ? `/${log.upstream_model}` : ''}`
     : '—'
-  const ok = log.success === true
-  const timeLabel = requestTimeLabel(log.ts)
+  const outcome = requestOutcome(log)
+  const timeLabel = requestTimeLabel(log.ts, props.nowMs)
 
   return (
     <button
@@ -177,7 +180,9 @@ function RequestRow(props: {
           aria-hidden='true'
           className={cn(
             'size-1.5 shrink-0 rounded-full',
-            ok ? 'bg-success' : 'bg-destructive'
+            outcome === 'success' && 'bg-success',
+            outcome === 'degraded' && 'bg-warning',
+            outcome === 'failed' && 'bg-destructive'
           )}
         />
         {timeLabel}
@@ -191,8 +196,15 @@ function RequestRow(props: {
           className='text-muted-foreground/50 size-3 shrink-0'
         />
         <span className='truncate font-mono text-[11px]'>{target}</span>
-        {!ok && log.error_kind && (
-          <span className='text-destructive/80 bg-destructive/10 shrink-0 rounded px-1 text-[10px]'>
+        {outcome !== 'success' && log.error_kind && (
+          <span
+            className={cn(
+              'shrink-0 rounded px-1 text-[10px]',
+              outcome === 'degraded'
+                ? 'bg-warning/15 text-[var(--tone-warning-text)]'
+                : 'text-destructive/80 bg-destructive/10'
+            )}
+          >
             {log.error_kind}
           </span>
         )}
@@ -228,7 +240,9 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
         />
         {props.scope === 'today' && (
           <span className='text-muted-foreground text-[11px] tabular-nums'>
-            {t('{{count}} today', { count: props.todayCount ?? 0 })}
+            {(props.todayCount ?? 0) >= LIVE_REQUEST_LIMIT
+              ? t('{{count}}+ today', { count: props.todayCount ?? 0 })
+              : t('{{count}} today', { count: props.todayCount ?? 0 })}
           </span>
         )}
         <span className='ml-auto' />
@@ -305,6 +319,7 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
                   key={log.id}
                   log={log}
                   metric={metric}
+                  nowMs={props.nowMs}
                   active={props.selectedId === log.id}
                   onSelect={props.onSelect}
                 />
@@ -314,9 +329,11 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
 
         {!props.loading && !props.error && props.items.length > 0 && (
           <p className='text-muted-foreground px-2 pt-2 pb-1 text-[10px]'>
-            {t('Last {{count}} the gateway keeps', {
-              count: LIVE_REQUEST_LIMIT,
-            })}
+            {props.items.length === 1
+              ? t('Showing the latest request')
+              : t('Showing the latest {{count}} requests', {
+                  count: Math.min(props.items.length, LIVE_REQUEST_LIMIT),
+                })}
           </p>
         )}
       </div>

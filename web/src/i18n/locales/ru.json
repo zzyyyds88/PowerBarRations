@@ -3562,7 +3562,6 @@
     "Go to routing": "Перейти к маршрутизации",
     "No session": "Без сессии",
     "No key": "Без ключа",
-    "Last {{count}} the gateway keeps": "Последние {{count}}, хранимые шлюзом",
     "Failed to load requests": "Не удалось загрузить запросы",
     "Answered this request": "Ответил на этот запрос",
     "Bypassed": "Обойдён",
@@ -3579,6 +3578,12 @@
     "Lane chosen: {{source}}.": "Выбран маршрут: {{source}}.",
     "completed": "завершён",
     "ended": "прерван",
-    "throttled": "очередь"
+    "throttled": "очередь",
+    "Completed with an upstream error": "Завершено с ошибкой вышестоящего сервиса",
+    "Showing the latest {{count}} requests": "Показаны последние {{count}} запросов",
+    "{{count}}+ today": "{{count}}+ сегодня",
+    "That request is no longer in the live window; showing the latest.": "Этот запрос больше не в окне реального времени; показан последний.",
+    "Lane policy is unavailable right now.": "Политика канала сейчас недоступна.",
+    "Showing the latest request": "Показан последний запрос"
   }
 }

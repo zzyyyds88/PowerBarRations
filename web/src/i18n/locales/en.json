@@ -3562,7 +3562,6 @@
     "Go to routing": "Go to routing",
     "No session": "No session",
     "No key": "No key",
-    "Last {{count}} the gateway keeps": "Last {{count}} the gateway keeps",
     "Failed to load requests": "Failed to load requests",
     "Answered this request": "Answered this request",
     "Bypassed": "Bypassed",
@@ -3579,6 +3578,12 @@
     "Lane chosen: {{source}}.": "Lane chosen: {{source}}.",
     "completed": "completed",
     "ended": "ended",
-    "throttled": "throttled"
+    "throttled": "throttled",
+    "Completed with an upstream error": "Completed with an upstream error",
+    "Showing the latest {{count}} requests": "Showing the latest {{count}} requests",
+    "{{count}}+ today": "{{count}}+ today",
+    "That request is no longer in the live window; showing the latest.": "That request is no longer in the live window; showing the latest.",
+    "Lane policy is unavailable right now.": "Lane policy is unavailable right now.",
+    "Showing the latest request": "Showing the latest request"
   }
 }

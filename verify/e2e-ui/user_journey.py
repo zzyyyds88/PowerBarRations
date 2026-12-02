@@ -898,7 +898,7 @@ def main():
               and ("Live routing" in body or "实时路由" in body), cdp.val("location.pathname"))
         check("实时路由独立页渲染车道拓扑", MODEL in body, body[-500:])
         check("实时路由页只出现一次页面标题",
-              cdp.val("[...document.querySelectorAll('h2')].filter(e=>e.textContent.trim()==='Live routing'||e.textContent.trim()==='实时路由').length <= 1"),
+              cdp.val("[...document.querySelectorAll('h2')].filter(e=>e.textContent.trim()==='Live routing'||e.textContent.trim()==='实时路由').length === 1"),
               body[:300])
         # 渠道速度面板固定 30s 实时窗口；无流量时只有空闲渠道条带，不能要求
         # "Requests/s" 之类只在活跃卡片上出现的文案。
@@ -924,8 +924,8 @@ def main():
                       ".map(e=>e.getAttribute('aria-label'));"
                       " return g.includes('Range') && g.includes('Group by') && g.includes('Metric'); })()"),
               body[-900:])
-        check("实时请求列表标出网关保留上限",
-              "gateway keeps" in body or "网关保留" in body, body[-900:])
+        check("实时请求列表标出显示条数（不是保留量）",
+              "Showing the latest" in body or "显示最近" in body, body[-900:])
         # 试打台已经发过一次请求，所以「实时」范围必有至少一行；故事区讲最新那条。
         # 行带 data-request-id（范围/分组/指标三组也是 aria-pressed 按钮，不能用它定位）。
         check("实时请求列表至少一行（试打台那次请求）",
@@ -942,23 +942,50 @@ def main():
         check("拓扑徽章文案可见",
               ("Answered this request" in body) or ("回答了这个请求" in body),
               body[-900:])
+        # 故事区断言全部限定在该 section 内：`MODEL in body` 会被页头/车道栏的
+        # 同名路由键满足，证明不了故事区讲了什么。
+        STORY = ("[...document.querySelectorAll('section')]"
+                 ".find(e=>(e.getAttribute('aria-label')||'').startsWith('How the'))")
         check("路由故事讲出请求模型与车道",
-              MODEL in body and cdp.val("(() => { const s=document.querySelector("
-              "'section[aria-label=\"How the last request was routed\"],[aria-label=\"最近一个请求是怎么路由的\"]');"
-              " return s ? s.querySelectorAll('ol > li').length >= 2 : false; })()"),
+              cdp.val("(() => { const s=%s; if(!s) return false;"
+                      " const t=s.textContent||'';"
+                      " return t.includes('requested') && t.includes('served by')"
+                      " && /#\\d+/.test(t) && s.querySelectorAll('ol > li').length >= 2; })()"
+                      % STORY),
               body[-900:])
-        # 点选一行后故事区标题切成「固定那一条」，并出现「回到最新」。
-        cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
-                " const b=s && s.querySelector('button[data-request-id]'); if(b) b.click(); })()")
+        # 归属必须落在「真正回答该请求的成员」上，不是随便哪个成员：
+        # 故事里尝试行的 `channel/model` 必须出现在 data-answered 那一行里。
+        # 精确比对：成功尝试行的 data-attempt-member 必须等于 data-answered 行的
+        # data-member（都是后端 memberLabel `channel/所选模型`），不用文本子串猜。
+        check("回答徽章标在实际回答的成员上",
+              cdp.val("(() => { const s=%s;"
+                      " if(!s) return false;"
+                      " const ok=[...s.querySelectorAll('[data-attempt-status=success]')];"
+                      " if(ok.length===0) return false;"
+                      " const want=ok[ok.length-1].getAttribute('data-attempt-member');"
+                      " const answered=document.querySelector('[role=listitem][data-answered]');"
+                      " if(!want || !answered) return false;"
+                      " return answered.getAttribute('data-member') === want; })()" % STORY),
+              body[-900:])
+        # 单次成功的请求不该把任何成员标成「已绕过」（防过度标注）。
+        check("单次成功请求不误标已绕过",
+              cdp.val("document.querySelector('[role=listitem][data-bypassed]') === null"),
+              body[-900:])
+        # 点选最后一行（不是第一行）：固定态必须精确写入该行的 id。
+        pinned_id = cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
+                            " if(!s) return null;"
+                            " const rows=[...s.querySelectorAll('button[data-request-id]')];"
+                            " const last=rows[rows.length-1]; if(!last) return null;"
+                            " const id=last.getAttribute('data-request-id'); last.click(); return id; })()")
         time.sleep(1.5)
         body = cdp.val("document.body.innerText") or ""
         check("点选请求后故事区切换到该请求",
-              ("How the request at" in body) or ("该请求" in body and "怎么路由" in body),
-              body[-900:])
+              "How the request at" in body, body[-900:])
         check("点选请求后出现「回到最新」",
               ("Back to latest" in body) or ("回到最新" in body), body[-900:])
-        check("点选请求写入 ?log= 深链",
-              "log=" in (cdp.val("location.search") or ""), cdp.val("location.search"))
+        check("点选请求写入该行的 ?log= 深链",
+              bool(pinned_id) and ("log=%s" % pinned_id) in (cdp.val("location.search") or ""),
+              (pinned_id, cdp.val("location.search")))
         cdp.val("(() => { const b=[...document.querySelectorAll('button')]"
                 ".find(e=>['Back to latest','回到最新'].includes((e.textContent||'').trim())); if(b) b.click(); })()")
         time.sleep(1.2)

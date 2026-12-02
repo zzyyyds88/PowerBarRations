@@ -39,7 +39,11 @@ import {
 } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { cacheHitRate, routeNarrative } from '../lib/live-requests'
+import {
+  cacheHitRate,
+  requestOutcome,
+  routeNarrative,
+} from '../lib/live-requests'
 
 export interface LiveRouteStoryProps {
   /** 要讲的请求；`pinned` 为真表示是用户固定选中的（不是最新一条）。 */
@@ -47,6 +51,11 @@ export interface LiveRouteStoryProps {
   pinned: boolean
   /** 车道模式（manual / failover），用于把选择结论讲成人话。 */
   laneMode: 'manual' | 'failover'
+  /**
+   * `?log=` 固定的请求已经滑出实时窗口（不在当前列表里）。此时展示的是最新一条，
+   * 必须明说，否则用户会以为看到的就是 URL 里那一条。
+   */
+  pinnedMissing?: boolean
   onBackToLatest?: () => void
 }
 
@@ -81,7 +90,11 @@ function AttemptLine(props: { attempt: PBRAttempt }) {
     )
   }
   return (
-    <li className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'>
+    <li
+      className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'
+      data-attempt-member={attempt.member || undefined}
+      data-attempt-status={attempt.status}
+    >
       {marker}
       <span className='text-muted-foreground shrink-0 text-[10px] tabular-nums'>
         #{attempt.attempt_num}
@@ -184,6 +197,7 @@ export function LiveRouteStory(props: LiveRouteStoryProps) {
     )
   }
 
+  const outcome = requestOutcome(log)
   const source = log.client_name || log.client || log.key_name || t('Client')
   const upstream = log.upstream_model
     ? `${log.channel}/${log.upstream_model}`
@@ -201,6 +215,13 @@ export function LiveRouteStory(props: LiveRouteStoryProps) {
     >
       <header className='border-border/60 flex flex-wrap items-center gap-2 border-b px-4 py-2.5'>
         <h3 className='text-sm font-semibold'>{heading}</h3>
+        {props.pinnedMissing && (
+          <span className='text-[11px] text-[var(--tone-warning-text)]'>
+            {t(
+              'That request is no longer in the live window; showing the latest.'
+            )}
+          </span>
+        )}
         {props.pinned && props.onBackToLatest && (
           <button
             type='button'
@@ -252,19 +273,24 @@ export function LiveRouteStory(props: LiveRouteStoryProps) {
             <span
               className={cn(
                 'rounded px-1 text-[10px] font-medium',
-                log.success
-                  ? 'bg-success/15 text-[var(--tone-success-text)]'
-                  : 'bg-destructive/15 text-[var(--tone-destructive-text)]'
+                outcome === 'success' &&
+                  'bg-success/15 text-[var(--tone-success-text)]',
+                outcome === 'degraded' &&
+                  'bg-warning/15 text-[var(--tone-warning-text)]',
+                outcome === 'failed' &&
+                  'bg-destructive/15 text-[var(--tone-destructive-text)]'
               )}
             >
-              {log.success ? t('completed') : t('ended')}
+              {outcome === 'success' && t('completed')}
+              {outcome === 'degraded' && t('Completed with an upstream error')}
+              {outcome === 'failed' && t('ended')}
             </span>
-            {!log.success && log.http_status > 0 && (
+            {outcome !== 'success' && log.http_status > 0 && (
               <span className='text-muted-foreground tabular-nums'>
                 {log.http_status}
               </span>
             )}
-            {!log.success && log.error_kind && (
+            {outcome !== 'success' && log.error_kind && (
               <span className='text-muted-foreground'>{log.error_kind}</span>
             )}
             {log.ttft_ms > 0 && (
@@ -295,9 +321,19 @@ export function LiveRouteStory(props: LiveRouteStoryProps) {
                 {formatCostYuan(log.estimated_cost)}
               </span>
             )}
-            {log.success && log.total_attempts > 1 && (
+            {outcome === 'success' && log.total_attempts > 1 && (
               <span className='text-muted-foreground'>
                 {t('{{count}} attempts', { count: log.total_attempts })}
+              </span>
+            )}
+            {outcome !== 'success' && log.error_summary && (
+              <span
+                className='text-muted-foreground min-w-0 flex-1 basis-full truncate text-[10px]'
+                title={log.error_summary}
+              >
+                {log.error_summary.length > 120
+                  ? `${log.error_summary.slice(0, 120)}…`
+                  : log.error_summary}
               </span>
             )}
           </li>

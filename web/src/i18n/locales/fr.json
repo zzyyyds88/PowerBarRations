@@ -3562,7 +3562,6 @@
     "Go to routing": "Aller au routage",
     "No session": "Sans session",
     "No key": "Sans clé",
-    "Last {{count}} the gateway keeps": "Les {{count}} dernières conservées par la passerelle",
     "Failed to load requests": "Échec du chargement des requêtes",
     "Answered this request": "A répondu à cette requête",
     "Bypassed": "Contourné",
@@ -3579,6 +3578,12 @@
     "Lane chosen: {{source}}.": "Voie choisie : {{source}}.",
     "completed": "terminée",
     "ended": "interrompue",
-    "throttled": "file d’attente"
+    "throttled": "file d’attente",
+    "Completed with an upstream error": "Terminé avec une erreur amont",
+    "Showing the latest {{count}} requests": "Affichage des {{count}} dernières requêtes",
+    "{{count}}+ today": "{{count}}+ aujourd’hui",
+    "That request is no longer in the live window; showing the latest.": "Cette requête n’est plus dans la fenêtre temps réel ; affichage de la plus récente.",
+    "Lane policy is unavailable right now.": "La politique de la voie est indisponible pour le moment.",
+    "Showing the latest request": "Affichage de la dernière requête"
   }
 }

@@ -106,9 +106,18 @@ export function groupRequests(
   })
 }
 
-/** 该请求是否真的服务成功（`success` 且没有提交后失败的错误分类）。 */
-export function requestSucceeded(log: PBRRequestLogListItem): boolean {
-  return log.success === true
+/**
+ * 请求最终结果三态。
+ *
+ * `success=true` 不等于"干净成功"：流式请求提交后收到的流内 error 帧，传输层记
+ * `success=true` + 200，但 `error_kind=upstream_reject`、`error_summary` 记上游报文
+ * （api-spec §4.4、ADR 0013）。把它当纯成功会掩盖真实失败，所以单列 `degraded`。
+ */
+export type RequestOutcome = 'success' | 'degraded' | 'failed'
+
+export function requestOutcome(log: PBRRequestLogListItem): RequestOutcome {
+  if (log.success !== true) return 'failed'
+  return (log.error_kind || '').trim() !== '' ? 'degraded' : 'success'
 }
 
 /** 缓存命中率（`cache_read / (cache_read + prompt)`）；分母为 0 时返回 null。 */
