@@ -23,20 +23,15 @@ import (
 //
 // 一次返回**全部**车道的成员顺序摘要（不分页），供路由页渲染"成员与顺序"列。
 // 走 GET /api/lanes 时该列在车道数超过 cursor 上限后只能退化为只显示数量。
-// **按创建时间升序**（先建在前、后建在后；同秒按 id）——路由页卡片即按此顺序
-// 渲染（ui-spec §6.3，2026-10-25 用户裁决）。
+// **按 `priority` 降序、同值按创建时间升序**——路由页列表即按此顺序渲染；
+// priority 由 `PUT /api/lanes/order` 的拖拽排序维护，只影响展示、不参与选路
+// （ui-spec §路由，2026-12-02 用户裁决）。
 func ListLaneSummaries(c *gin.Context) {
 	lanes, err := model.ListLanes()
 	if err != nil {
 		writeAPIError(c, err)
 		return
 	}
-	sort.SliceStable(lanes, func(i, j int) bool {
-		if lanes[i].CreatedAt != lanes[j].CreatedAt {
-			return lanes[i].CreatedAt < lanes[j].CreatedAt
-		}
-		return lanes[i].Id < lanes[j].Id
-	})
 	items := make([]gin.H, 0, len(lanes))
 	for i := range lanes {
 		lane := &lanes[i]
@@ -45,6 +40,7 @@ func ListLaneSummaries(c *gin.Context) {
 		members, orphans := laneMembersResponse(lane, false)
 		items = append(items, gin.H{
 			"name":                lane.Name,
+			"priority":            lane.Priority,
 			"enabled":             lane.Enabled,
 			"mode":                lane.Mode,
 			"active_member":       lane.ActiveMember,

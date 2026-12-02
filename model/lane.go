@@ -318,7 +318,12 @@ type Lane struct {
 	// 不要给 Enabled 加 gorm default：GORM 会忽略零值，导致"显式停用"被默认值 true 覆盖。
 	Enabled bool `json:"enabled"`
 	// ActiveMember 仅 manual 模式使用：人工指定的成员（别名或 channel/upstream 标签）。
-	ActiveMember string       `json:"active_member" gorm:"type:varchar(255)"`
+	ActiveMember string `json:"active_member" gorm:"type:varchar(255)"`
+	// Priority 是**车道间显示顺序**（数字大者靠前，同值按创建时间升序）：
+	// 只影响管理面路由页的排列，**不参与选路**——车道是彼此独立的路由键，
+	// 没有"先试哪条车道"的概念（design-v1 §7.1、api-spec §4.2）。
+	// 新建默认 0，整体拖拽排序走 PUT /api/lanes/order。
+	Priority int `json:"priority" gorm:"not null;default:0"`
 	Config       string       `json:"config" gorm:"type:text"` // 六键 JSON
 	CreatedAt    int64        `json:"created_at" gorm:"bigint"`
 	UpdatedAt    int64        `json:"updated_at" gorm:"bigint"`
@@ -522,7 +527,8 @@ type ModelSummary struct {
 
 func ListLanes() ([]Lane, error) {
 	var lanes []Lane
-	if err := DB.Order("name asc").Find(&lanes).Error; err != nil {
+	// 展示顺序：priority 大者靠前，同值按创建时间（先建在前）；与路由页列表一致。
+	if err := DB.Order("priority desc, created_at asc, id asc").Find(&lanes).Error; err != nil {
 		return nil, err
 	}
 	for i := range lanes {
@@ -531,6 +537,73 @@ func ListLanes() ([]Lane, error) {
 		}
 	}
 	return lanes, nil
+}
+
+// ErrLaneOrderInvalid 整体排序未覆盖全部车道名（缺名、重名或未知车道）。
+var ErrLaneOrderInvalid = errors.New("lane order must list every lane exactly once")
+
+// ValidateLaneOrder 只校验 names 是否恰好覆盖全部车道名，不写库（供 dry-run）。
+func ValidateLaneOrder(names []string) error {
+	_, err := normalizeLaneOrder(DB, names)
+	return err
+}
+
+// ReorderLanes 按给定顺序把 priority 重写为 N..1（第一个最大），返回实际变更的行数。
+//
+// 只改展示顺序，不参与选路。事务内先整体校验再写，避免拖拽落库出现中间态。
+func ReorderLanes(names []string) (int, error) {
+	changed := 0
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		ordered, err := normalizeLaneOrder(tx, names)
+		if err != nil {
+			return err
+		}
+		for i, lane := range ordered {
+			want := len(ordered) - i
+			if lane.Priority == want {
+				continue
+			}
+			if err := tx.Model(&Lane{}).Where("id = ?", lane.Id).
+				Update("priority", want).Error; err != nil {
+				return err
+			}
+			changed++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return changed, nil
+}
+
+// normalizeLaneOrder 校验 names 恰好覆盖全部车道（各一次），并按 names 顺序返回车道。
+func normalizeLaneOrder(db *gorm.DB, names []string) ([]Lane, error) {
+	var lanes []Lane
+	if err := db.Find(&lanes).Error; err != nil {
+		return nil, err
+	}
+	byName := make(map[string]Lane, len(lanes))
+	for _, lane := range lanes {
+		byName[lane.Name] = lane
+	}
+	if len(names) != len(lanes) {
+		return nil, ErrLaneOrderInvalid
+	}
+	seen := make(map[string]bool, len(names))
+	ordered := make([]Lane, 0, len(names))
+	for _, name := range names {
+		if seen[name] {
+			return nil, ErrLaneOrderInvalid
+		}
+		lane, ok := byName[name]
+		if !ok {
+			return nil, ErrLaneOrderInvalid
+		}
+		seen[name] = true
+		ordered = append(ordered, lane)
+	}
+	return ordered, nil
 }
 
 func GetLaneByName(name string) (*Lane, error) {

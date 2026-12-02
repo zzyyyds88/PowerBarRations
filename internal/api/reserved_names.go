@@ -22,6 +22,7 @@ import (
 const (
 	resourceChannels     = "channels"
 	resourceKeys         = "keys"
+	resourceLanes        = "lanes"
 	resourceMemberGroups = "member-groups"
 )
 
@@ -35,7 +36,7 @@ var reservedSegments = struct {
 // 只扫描 `/api/v1/{resource}/...` 的规范前缀（`/api` 是兼容别名，同一路由会
 // 注册两次，扫一遍即可）。路径段中以 `:`/`*` 开头的是参数段，不参与保留。
 func SetReservedSegmentsFromRoutes(routes []gin.RouteInfo) {
-	resources := []string{resourceChannels, resourceKeys, resourceMemberGroups}
+	resources := []string{resourceChannels, resourceKeys, resourceLanes, resourceMemberGroups}
 	index := make(map[string]map[string]struct{}, len(resources))
 	for _, resource := range resources {
 		index[resource] = map[string]struct{}{}

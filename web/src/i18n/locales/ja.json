@@ -3584,6 +3584,9 @@
     "{{count}}+ today": "本日 {{count}} 件以上",
     "That request is no longer in the live window; showing the latest.": "このリクエストはリアルタイムウィンドウにありません。最新のものを表示しています。",
     "Lane policy is unavailable right now.": "レーンポリシーを現在取得できません。",
-    "Showing the latest request": "最新のリクエストを表示"
+    "Showing the latest request": "最新のリクエストを表示",
+    "Clear cooldown and circuit": "クールダウンとサーキットを解除",
+    "Probed {{probed}} members; cleared penalties on {{cleared}}.": "{{probed}} 件のメンバーを確認し、{{cleared}} 件のペナルティを解除しました。",
+    "Cleared {{count}} cooldowns and circuits.": "{{count}} 件のクールダウンとサーキットを解除しました。"
   }
 }

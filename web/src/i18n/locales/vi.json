@@ -3584,6 +3584,9 @@
     "{{count}}+ today": "Hôm nay {{count}}+",
     "That request is no longer in the live window; showing the latest.": "Yêu cầu đó không còn trong cửa sổ thời gian thực; đang hiển thị yêu cầu mới nhất.",
     "Lane policy is unavailable right now.": "Hiện không lấy được chính sách làn.",
-    "Showing the latest request": "Đang hiển thị yêu cầu gần nhất"
+    "Showing the latest request": "Đang hiển thị yêu cầu gần nhất",
+    "Clear cooldown and circuit": "Xóa hạ nhiệt và ngắt mạch",
+    "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Đã kiểm tra {{probed}} thành viên; xóa hình phạt trên {{cleared}}.",
+    "Cleared {{count}} cooldowns and circuits.": "Đã xóa {{count}} hạ nhiệt và ngắt mạch."
   }
 }

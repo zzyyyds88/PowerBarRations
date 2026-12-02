@@ -26,6 +26,7 @@ func TestReservedSegmentsDerivedFromRegisteredRoutes(t *testing.T) {
 	want := map[string]map[string]bool{
 		"channels":      {},
 		"keys":          {},
+		"lanes":         {},
 		"member-groups": {},
 	}
 	const prefix = "/api/v1/"
