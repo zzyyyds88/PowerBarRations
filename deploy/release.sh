@@ -101,12 +101,55 @@ fi
 
 log "版本：${LAST_VERSION} -> ${NEXT}（commit ${SHORT}）"
 
-# 脱敏模型随镜像分发（privacy-spec §3.2）；模型文件被 .gitignore 排除，
-# 发布前必须存在于本地工作区，否则 Dockerfile 的 COPY 会失败。
-PII_MODEL_DIR="$REPO/privacy/astrlink-guard/7216b6a3b897"
-for file in model_int8.onnx model_int8.onnx_data tokenizer.json; do
-  [[ -f "$PII_MODEL_DIR/$file" ]] || die "缺少脱敏模型文件：$PII_MODEL_DIR/$file（先在控制台下载/预置后再发布）"
-done
+# 脱敏模型（privacy-spec §3.2）：默认**不**内置进镜像 —— 运行时由 PBR_PII_MODEL_DIR
+# 指向数据卷/预置目录，或留空由控制台按需下载到 <SQLITE_PATH 所在目录>/privacy/...。
+# 确需内置时显式 PBR_EMBED_PII_MODEL=1，并在此校验三个模型文件存在、非空。
+# 命名区分：PBR_PII_MODEL_SRC_DIR 是构建机上的模型目录（本脚本），
+#           PBR_PII_RUNTIME_DIR 是镜像内只读副本路径（传给 Dockerfile 的 PBR_PII_MODEL_DIR）。
+# 模型文件属部署私有数据，不入库；PBR_PII_MODEL_SRC_DIR 必须位于构建上下文（$REPO）内。
+PBR_EMBED_PII_MODEL="${PBR_EMBED_PII_MODEL:-0}"
+PII_MODEL_RUNTIME_DIR="${PBR_PII_RUNTIME_DIR:-/app/privacy/astrlink-guard/7216b6a3b897}"
+PII_MODEL_SRC="${PBR_PII_MODEL_SRC_DIR:-$REPO/privacy/astrlink-guard/7216b6a3b897}"
+PII_BUILD_ARGS=()
+case "$PBR_EMBED_PII_MODEL" in
+  0|1) ;;
+  *) die "PBR_EMBED_PII_MODEL 只接受 0 或 1：$PBR_EMBED_PII_MODEL" ;;
+esac
+
+if [[ "$PBR_EMBED_PII_MODEL" == "1" ]]; then
+  [[ -d "$PII_MODEL_SRC" ]] \
+    || die "要求内置脱敏模型，但模型目录不存在：$PII_MODEL_SRC（用 PBR_PII_MODEL_SRC_DIR 指向模型目录，或改为 PBR_EMBED_PII_MODEL=0 不内置）"
+  for file in model_int8.onnx model_int8.onnx_data tokenizer.json; do
+    if [[ ! -s "$PII_MODEL_SRC/$file" ]]; then
+      die "要求内置脱敏模型，但文件缺失或为空：$PII_MODEL_SRC/$file（三个文件必须存在且非空；可在控制台下载或手工预置）"
+    fi
+  done
+  # docker build 的 COPY 源必须是构建上下文内的相对路径。
+  PII_MODEL_ABS="$(cd "$PII_MODEL_SRC" && pwd -P)" \
+    || die "模型目录不可访问：$PII_MODEL_SRC"
+  REPO_ABS="$(cd "$REPO" && pwd -P)"
+  case "$PII_MODEL_ABS" in
+    "$REPO_ABS"/*) ;;
+    *) die "模型目录必须位于构建上下文 $REPO 内：$PII_MODEL_ABS" ;;
+  esac
+  PII_MODEL_REL="${PII_MODEL_ABS#"$REPO_ABS"/}"
+  PII_BUILD_ARGS=(
+    --build-arg "PBR_EMBED_PII_MODEL=1"
+    --build-arg "PBR_PII_MODEL_SRC=$PII_MODEL_REL"
+    --build-arg "PBR_PII_MODEL_DIR=$PII_MODEL_RUNTIME_DIR"
+  )
+  log "内置脱敏模型：$PII_MODEL_REL -> 镜像内 $PII_MODEL_RUNTIME_DIR（3 个文件已确认存在且非空）"
+else
+  log "SKIP 内置脱敏模型（PBR_EMBED_PII_MODEL=0）：镜像不含模型；运行时用 PBR_PII_MODEL_DIR 挂载/预置，或由控制台下载到数据卷"
+  # 目录存在 ≠ 自动内置：默认不内置是显式约定，但发现真实模型文件时提醒一次，
+  # 避免误以为模型已随镜像下发（占位目录 pii-model/ 只有说明文件，不触发）。
+  for file in model_int8.onnx model_int8.onnx_data tokenizer.json; do
+    if [[ -s "$PII_MODEL_SRC/$file" ]]; then
+      warn "检测到模型文件 $PII_MODEL_SRC/$file，但本次未内置（PBR_EMBED_PII_MODEL=0）；如生产依赖镜像自带模型，请用 PBR_EMBED_PII_MODEL=1 重新发布"
+      break
+    fi
+  done
+fi
 
 # 公开仓库的密钥形状自查：GitHub secret scanning 按形状匹配，测试夹具里的
 # 完整字面量会在 Security 页挂出误报告警（2026-11-15 实测）。
@@ -121,6 +164,7 @@ IMAGE="${PBR_PROD_IMAGE_REPO}:${NEXT}"
 log "构建镜像 ${IMAGE}"
 docker build \
   --build-arg VERSION="$NEXT" \
+  ${PII_BUILD_ARGS[@]+"${PII_BUILD_ARGS[@]}"} \
   --label "org.opencontainers.image.title=PowerBarRations" \
   --label "org.opencontainers.image.version=${NEXT}" \
   --label "org.opencontainers.image.revision=${SHA}" \

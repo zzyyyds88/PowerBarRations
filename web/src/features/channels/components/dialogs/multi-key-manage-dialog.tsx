@@ -94,7 +94,6 @@ export function MultiKeyManageDialog({
   const [totalPages, setTotalPages] = useState(0)
   const [enabledCount, setEnabledCount] = useState(0)
   const [manualDisabledCount, setManualDisabledCount] = useState(0)
-  const [autoDisabledCount, setAutoDisabledCount] = useState(0)
 
   // UI state
   const [statusFilter, setStatusFilter] = useState<number | null>(null)
@@ -136,7 +135,6 @@ export function MultiKeyManageDialog({
       setTotalPages(response.total_pages || 0)
       setEnabledCount(response.enabled_count || 0)
       setManualDisabledCount(response.manual_disabled_count || 0)
-      setAutoDisabledCount(response.auto_disabled_count || 0)
     } catch (error: unknown) {
       handleServerError(error, t('Failed to load key status'))
     } finally {
@@ -262,7 +260,7 @@ export function MultiKeyManageDialog({
       >
         <div className='flex min-h-0 flex-1 flex-col space-y-4 overflow-hidden'>
           {/* Statistics */}
-          <div className='grid shrink-0 grid-cols-3 gap-3'>
+          <div className='grid shrink-0 grid-cols-2 gap-3'>
             <StatisticsCard
               label={t('Enabled')}
               count={enabledCount}
@@ -271,11 +269,6 @@ export function MultiKeyManageDialog({
             <StatisticsCard
               label={t('Manual Disabled')}
               count={manualDisabledCount}
-              total={total}
-            />
-            <StatisticsCard
-              label={t('Auto Disabled')}
-              count={autoDisabledCount}
               total={total}
             />
           </div>
@@ -316,7 +309,7 @@ export function MultiKeyManageDialog({
                 <RefreshCw className='h-4 w-4' />
               </Button>
 
-              {manualDisabledCount + autoDisabledCount > 0 && (
+              {manualDisabledCount > 0 && (
                 <Button
                   variant='default'
                   size='sm'
@@ -338,7 +331,7 @@ export function MultiKeyManageDialog({
                 </Button>
               )}
 
-              {autoDisabledCount > 0 && (
+              {manualDisabledCount > 0 && (
                 <Button
                   variant='destructive'
                   size='sm'

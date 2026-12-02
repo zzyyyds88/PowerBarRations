@@ -448,6 +448,8 @@ export function buildAuditDetails(entry: AuditLog, t: TFunction) {
   if (action.startsWith('channel.') && typeof params.status === 'number') {
     if (params.status === 1) params.status = t('Enabled')
     else if (params.status === 2) params.status = t('Disabled')
+    // status 3 只是**历史审计行**的只读展示（M7 已删除该状态的写入方与
+    // 常量）；保留这条映射是为了让旧记录不显示裸数字。
     else if (params.status === 3) params.status = t('Auto Disabled')
   }
   if (

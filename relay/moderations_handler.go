@@ -80,7 +80,6 @@ func ModerationsHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError
 		requestBody = body
 	}
 
-	statusCodeMappingStr := c.GetString("status_code_mapping")
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
 		return types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusInternalServerError)
@@ -91,8 +90,6 @@ func ModerationsHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError
 	}
 	if httpResp.StatusCode != http.StatusOK {
 		newAPIError = service.RelayErrorHandler(c.Request.Context(), httpResp, false)
-		// reset status code 重置状态码
-		service.ResetStatusCode(newAPIError, statusCodeMappingStr)
 		return newAPIError
 	}
 	defer service.CloseResponseBodyGracefully(httpResp)

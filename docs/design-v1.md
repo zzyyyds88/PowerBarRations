@@ -386,14 +386,22 @@ type LaneRelayConfig struct {
   其余软故障（5xx/超时）按分级冷却，硬故障（401/403/欠费）按倍率冷却。
 - 连续失败达阈值 → 打开；退避期到 → 半开放一个真实请求；**连续 `circuit_half_open_successes` 次探测成功才复通**并写恢复事件日志（单次成功只解除本次冷却，不直接恢复全量流量）；熔断打开前已发出、随后成功的普通在飞请求不得关闭 open。
 - 触发证据除关键词外，补"滚动窗口失败率"（定长环形缓冲：数据面非阻塞上报、控制面评估）。
-- **禁用语义 = "熔断中"**；保留开关名 `AutomaticEnableChannelEnabled` 兼容现网口径，**默认 true**（README 写明）。注意：该开关只是"允许写回 enabled"的许可，真正执行复通的是渠道巡检任务（`monitor_setting.auto_test_channel_enabled`，默认 **false**）或人工触发"测试全部渠道"；即默认部署下不会自动复通，README 必须如实写明。
+- **"禁用"只发生在成员级**：运行态回避 = 冷却 + 熔断（进程内、自愈、按成员），没有渠道级
+  自动停用。渠道 `status` 只有**配置态**两值——启用 / 手动停用；M7 起 `ChannelStatusAutoDisabled`
+  与其全部写点、`auto_ban`、`AutomaticDisableChannelEnabled`、`AutomaticEnableChannelEnabled`
+  已物理删除（§19.3）。巡检任务只产出健康证据，不写渠道状态；一个"被关掉的渠道"不再是可达状态，
+  因此也不存在"谁来把它打开"的隐式依赖。
 - 阈值/半开周期进 `system/options` 可配，经 API 修改。
 
-### 7.6 自动禁用关键词（行为继承，条目属部署数据）
+### 7.6 失败关键词（错误分类输入，条目属部署数据）
 
-自动禁用依赖关键词表命中上游错误体。某些欠费类上游以 **HTTP 400** 到达，按车道 §4.1 故障分类不属可重试/可判罚形态，关键词是唯一捕获路径；机制必须保留，部署侧自定义条目完整继承（条目见私有台账，不写入本文）。关键词表读写一律走 `PUT /api/system/options`。
+某些欠费类上游以 **HTTP 400** 到达，按 §4.1 的状态码分类不属可重试/可判罚形态，关键词是唯一
+捕获路径。关键词的**唯一消费者**是熔断器的错误分类（`route.Classify` → `hard_quota`：该成员按
+倍率进入长冷却）；它不会停用渠道。条目属部署数据（见私有台账，不写入本文），读写一律走
+`PUT /api/system/options` 的 `automatic_disable_keywords`。
 
-> 关键词表在 PBR 里的实际消费者是**熔断器的错误分类**（`route.Classify`，§7.5）；基座遗留的"渠道自动禁用"（全局 `AutomaticDisableChannelEnabled` + 渠道 `auto_ban`）默认关闭且已被成员级熔断/半开自愈取代，控制台渠道表单不再暴露该开关。
+> 键名保留历史命名，语义已收窄为"错误分类关键词"；`automatic_disable_status_codes` 与
+> 渠道级 `auto_ban` 已随 M7 物理删除——状态码档位由 `route.Classify` 固定规则决定，不再可配。
 
 ### 7.7 路由与故障切换（成员链管理，侧边栏独立页 `/routes`）
 
@@ -481,9 +489,8 @@ routing-spec §3.2）。要点：
   零内容帧→bad_response；不得用"空流"顶替超时或取消。
 - **任何"已写错误响应却返回成功"的路径必须修正**：未提交的返回错误走换人，已提交的
   标记为已提交失败（记失败、不重试、不二次写）。
-- **自动禁用按分类白名单**：只有 `hard_auth` / `hard_quota` 可触发，且状态码范围禁止 429/5xx；
-  该判定必须先于 `IsChannelError`/`channel:` 前缀匹配，`timeout`（`channel:response_time_exceeded`）
-  与 5xx/429 一律不得自动禁用渠道。`config_invalid` 同样不得触发自动禁用——它是车道成员映射问题。
+- **不存在渠道级自动禁用**（M7）：`hard_auth` / `hard_quota` 只决定**该成员**的冷却档位，
+  429/5xx/超时按各自软故障语义处理；任何分类都不得写渠道 `status`。
 - **耗尽收尾看证据，不看"最后一次"**（2026-12-01 立，routing-spec §4.2）：只有所有真正发起过的尝试
   都是 `upstream_reject` 且没有成员因运行态被跳过时，才透传上游 400；否则 503。
   请求级预算到期返回 504 `request_timeout`。禁止把成员级 400 当作整个请求的结论。
@@ -740,7 +747,7 @@ Hermes 专用数据面、运维 API 和假上游验收见 [`hermes-spec-v1.md`](
 - **两个引擎**：`internal/privacy/redact` 逐文件移植 magpie `internal/redact`（MIT）；`internal/privacy/pii` 移植 AstrLink Guard 的纯 Go CPU 推理与下载校验。**不移植** 1.6 GB Privacy Filter、native `pf-serve` 与 CoreML。
 - **默认关闭**：`active=false` 时转发路径零改动；开启后失败策略按 privacy-spec §6.3（引擎失败 503、block 400、模型 required 503、模型可选降级）。
 - **不存正文**：只写 `masked_count/mask_blocked/mask_status/mask_hits/mask_took_ms`；仓库只在内存，脱敏键只存 `options` 且不导出。请求日志、导出、会话视图、上下文表都不得出现原值。
-- **模型文件**：下载到 `<SQLITE_PATH 所在目录>/privacy/astrlink-guard/<revision>/`，校验 SHA-256；`PBR_PII_MODEL_DIR` 可指向离线预置目录。模型文件不进 Git、不进镜像、不进导出。
+- **模型文件**：下载到 `<SQLITE_PATH 所在目录>/privacy/astrlink-guard/<revision>/`，校验 SHA-256；`PBR_PII_MODEL_DIR` 可指向离线预置目录。模型文件不进 Git、不进镜像、不进导出；镜像**默认不内置**模型（干净 clone 可直接构建），确需内置时只能显式 `PBR_EMBED_PII_MODEL=1`，由发布脚本校验模型目录后通过 `PBR_PII_MODEL_SRC` 显式传入（privacy-spec §3.2）。
 - **UI**：日志工作区新增「脱敏」页签（`/logs/masking`），配置与观测同页；请求日志与会话时间线显示命中徽标。不新增一级导航。
 - **验收**：privacy-spec §11 的 L1–L4；默认关闭时 L4 转发字节必须与开启前一致。
 
@@ -808,10 +815,16 @@ Hermes 专用数据面、运维 API 和假上游验收见 [`hermes-spec-v1.md`](
 - 基座 `logs` 表的读端点与 AutoMigrate；
 - 多用户字段与 UI（`role`、`quota`、`used_quota`、`group`、用户弹窗）；
 - 计费/额度字段（`used_quota`、`balance`、`quota_type`、`model_ratio`、`model_price` 等）；
-- `status_code_mapping` 及其校验、前端表单、文档；
-- auto-disable 渠道状态机（只保留成员级熔断）；
-- 前端 chat 预设与 `/chat*` 路由；
-- 根目录 `privacy/` 作为隐式构建输入的约定（改为显式模型目录与发布前置校验）。
+- `status_code_mapping` 及其校验、前端表单、文档（已完成 2026-12-02：含 `channels` 表列删除迁移）；
+- auto-disable 渠道状态机（只保留成员级熔断）（已完成 2026-12-02：`ChannelStatusAutoDisabled`、
+  `auto_ban`、`AutomaticDisable/EnableChannelEnabled`、`automatic_disable_status_codes`、
+  `auto_ban_only`/`passive_recovery` 巡检模式全部删除）；
+- 前端 chat 预设与 `/chat*` 路由。
+
+> **已完成（2026-12-02）**：根目录 `privacy/` 作为隐式构建输入的约定已删除。镜像默认不内置脱敏模型
+> （`PBR_EMBED_PII_MODEL=0`，干净 clone 可直接构建）；确需内置时显式传 `PBR_EMBED_PII_MODEL=1` 与
+> `PBR_PII_MODEL_SRC`（构建上下文内的模型目录），`deploy/release.sh` 在构建前校验三个模型文件存在且非空，
+> 不内置时显式打印 SKIP。详见 §16.11 与 privacy-spec §3.2。
 
 ### 19.4 重构里程碑
 

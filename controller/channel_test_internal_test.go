@@ -17,7 +17,6 @@ import (
 	"github.com/zzyyyds88/PowerBarRations/model"
 	"github.com/zzyyyds88/PowerBarRations/relaykit/dto"
 	"github.com/zzyyyds88/PowerBarRations/service"
-	"github.com/zzyyyds88/PowerBarRations/setting/operation_setting"
 )
 
 func TestGetChannelDefaultBaseURLsUsesBuiltInDefaults(t *testing.T) {
@@ -92,27 +91,6 @@ func TestValidateChannelTrimsName(t *testing.T) {
 
 	require.NoError(t, validateChannel(channel, true))
 	assert.Equal(t, "GcmodAi", channel.Name)
-}
-
-// 渠道写入口必须校验状态码映射：目标是 400–599，禁 2xx 与 503（ADR 0013）。
-func TestValidateChannelRejectsInvalidStatusCodeMapping(t *testing.T) {
-	valid := []string{"", "{}", `{"429":"400"}`, `{"500":502}`}
-	for _, raw := range valid {
-		channel := &model.Channel{
-			Type:              constant.ChannelTypeOpenAI,
-			StatusCodeMapping: common.GetPointer(raw),
-		}
-		require.NoError(t, validateChannel(channel, false), "应接受 %q", raw)
-	}
-
-	invalid := []string{`not-json`, `{"429":"200"}`, `{"429":"503"}`, `{"bad":"400"}`, `{"429":"bad"}`}
-	for _, raw := range invalid {
-		channel := &model.Channel{
-			Type:              constant.ChannelTypeOpenAI,
-			StatusCodeMapping: common.GetPointer(raw),
-		}
-		require.Error(t, validateChannel(channel, false), "应拒绝 %q", raw)
-	}
 }
 
 func TestValidateChannelRequiresNewAPIBaseURL(t *testing.T) {
@@ -291,49 +269,18 @@ func TestResolveChannelTestUserIDUsesRequestUser(t *testing.T) {
 	require.Equal(t, 2, userID)
 }
 
-func TestSelectChannelsForAutomaticTestPassiveRecoveryOnlyUsesAutoDisabled(t *testing.T) {
+func TestSelectChannelsForAutomaticTestSkipsOnlyManuallyDisabled(t *testing.T) {
 	channels := []*model.Channel{
 		{Id: 1, Status: common.ChannelStatusEnabled},
-		{Id: 2, Status: common.ChannelStatusAutoDisabled},
+		{Id: 2, Status: common.ChannelStatusEnabled},
 		{Id: 3, Status: common.ChannelStatusManuallyDisabled},
 	}
 
-	selected := selectChannelsForAutomaticTest(channels, operation_setting.ChannelTestModePassiveRecovery)
-
-	require.Len(t, selected, 1)
-	require.Equal(t, 2, selected[0].Id)
-}
-
-func TestSelectChannelsForAutomaticTestScheduledSkipsManualDisabled(t *testing.T) {
-	channels := []*model.Channel{
-		{Id: 1, Status: common.ChannelStatusEnabled},
-		{Id: 2, Status: common.ChannelStatusAutoDisabled},
-		{Id: 3, Status: common.ChannelStatusManuallyDisabled},
-	}
-
-	selected := selectChannelsForAutomaticTest(channels, operation_setting.ChannelTestModeScheduledAll)
+	selected := selectChannelsForAutomaticTest(channels)
 
 	require.Len(t, selected, 2)
 	require.Equal(t, 1, selected[0].Id)
 	require.Equal(t, 2, selected[1].Id)
-}
-
-func TestSelectChannelsForAutomaticTestAutoBanOnlyUsesEligibleChannels(t *testing.T) {
-	autoBanEnabled := 1
-	autoBanDisabled := 0
-	channels := []*model.Channel{
-		{Id: 1, Status: common.ChannelStatusEnabled, AutoBan: &autoBanEnabled},
-		{Id: 2, Status: common.ChannelStatusEnabled, AutoBan: &autoBanDisabled},
-		{Id: 3, Status: common.ChannelStatusAutoDisabled, AutoBan: &autoBanEnabled},
-		{Id: 4, Status: common.ChannelStatusManuallyDisabled, AutoBan: &autoBanEnabled},
-		{Id: 5, Status: common.ChannelStatusEnabled},
-	}
-
-	selected := selectChannelsForAutomaticTest(channels, operation_setting.ChannelTestModeAutoBanOnly)
-
-	require.Len(t, selected, 2)
-	require.Equal(t, 1, selected[0].Id)
-	require.Equal(t, 3, selected[1].Id)
 }
 
 func TestRunChannelTestWorkersHonorsConfiguredConcurrency(t *testing.T) {

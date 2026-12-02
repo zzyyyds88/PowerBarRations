@@ -78,13 +78,6 @@ export function useChannelMutateBaseState(props: ChannelMutateDialogProps) {
   const initialModelsRef = useRef<string[]>([])
   const initialModelMappingRef = useRef<string>('')
   const initialStatusCodeMappingRef = useRef<string>('')
-  const [statusCodeRiskOpen, setStatusCodeRiskOpen] = useState(false)
-  const [statusCodeRiskDetailItems, setStatusCodeRiskDetailItems] = useState<
-    string[]
-  >([])
-  const statusCodeRiskResolveRef = useRef<
-    ((confirmed: boolean) => void) | null
-  >(null)
   const [missingModelsDialogOpen, setMissingModelsDialogOpen] = useState(false)
   const [missingModelsList, setMissingModelsList] = useState<string[]>([])
   const missingModelsResolveRef = useRef<
@@ -344,8 +337,6 @@ export function useChannelMutateBaseState(props: ChannelMutateDialogProps) {
       // Store initial values for comparison
       initialModelsRef.current = parseModelsString(channelData.models || '')
       initialModelMappingRef.current = channelData.model_mapping || ''
-      initialStatusCodeMappingRef.current =
-        channelData.status_code_mapping || ''
     } else if (!isEditing) {
       form.reset(CHANNEL_FORM_DEFAULT_VALUES)
       initialModelsRef.current = []
@@ -367,11 +358,6 @@ export function useChannelMutateBaseState(props: ChannelMutateDialogProps) {
     initialModels,
     initialModelMappingRef,
     initialStatusCodeMappingRef,
-    statusCodeRiskOpen,
-    setStatusCodeRiskOpen,
-    statusCodeRiskDetailItems,
-    setStatusCodeRiskDetailItems,
-    statusCodeRiskResolveRef,
     missingModelsDialogOpen,
     setMissingModelsDialogOpen,
     missingModelsList,

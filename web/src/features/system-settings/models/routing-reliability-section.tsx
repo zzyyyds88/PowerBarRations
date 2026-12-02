@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMemo, useRef } from 'react'
+import { useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -33,18 +33,9 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { parseHttpStatusCodeRules } from '@/lib/http-status-code-rules'
 
 import {
   SettingsForm,
@@ -57,61 +48,43 @@ import { useResetForm } from '../hooks/use-reset-form'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { safeNumberFieldProps } from '../utils/numeric-field'
 
+// M7（design-v1 §19.3）：渠道 auto-disable 状态机已物理删除，本页只剩两类设置：
+//   1. 渠道巡检（探活）——只产出健康证据，不写渠道状态；
+//   2. 失败关键词——真实消费者是 internal/route 的故障分类（欠费类上游以
+//      HTTP 400 到达，关键词是唯一捕获路径，design §7.6），决定冷却档位。
+// 已删除：Re-enable on success / Disable on failure / Auto-disable status codes /
+// Channel test mode（auto_ban_only、passive_recovery 随状态机删除）。
+
 const numericString = z.string().refine((value) => {
   const trimmed = value.trim()
   if (!trimmed) return true
   return !Number.isNaN(Number(trimmed)) && Number(trimmed) >= 0
 }, 'Enter a non-negative number or leave empty')
 
-const channelTestModes = [
-  'scheduled_all',
-  'auto_ban_only',
-  'passive_recovery',
-] as const
-type ChannelTestMode = (typeof channelTestModes)[number]
 const MAX_CHANNEL_TEST_CONCURRENCY = 32
 
 const createRoutingReliabilitySchema = (
   t: (key: string, options?: Record<string, unknown>) => string
 ) =>
-  z
-    .object({
-      ChannelDisableThreshold: numericString,
-      AutomaticDisableChannelEnabled: z.boolean(),
-      AutomaticEnableChannelEnabled: z.boolean(),
-      AutomaticDisableKeywords: z.string(),
-      AutomaticDisableStatusCodes: z.string(),
-      monitor_setting: z.object({
-        auto_test_channel_enabled: z.boolean(),
-        auto_test_channel_minutes: z.coerce
-          .number()
-          .int()
-          .min(1, t('Interval must be at least 1 minute')),
-        channel_test_concurrency: z.coerce
-          .number()
-          .int(t('Enter a positive integer'))
-          .min(1, t('Channel test concurrency must be between 1 and 32'))
-          .max(
-            MAX_CHANNEL_TEST_CONCURRENCY,
-            t('Channel test concurrency must be between 1 and 32')
-          ),
-        channel_test_mode: z.enum(channelTestModes),
-      }),
-    })
-    .superRefine((values, ctx) => {
-      const disableParsed = parseHttpStatusCodeRules(
-        values.AutomaticDisableStatusCodes
-      )
-      if (!disableParsed.ok) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['AutomaticDisableStatusCodes'],
-          message: t('Invalid status code rules: {{tokens}}', {
-            tokens: disableParsed.invalidTokens.join(', '),
-          }),
-        })
-      }
-    })
+  z.object({
+    ChannelDisableThreshold: numericString,
+    AutomaticDisableKeywords: z.string(),
+    monitor_setting: z.object({
+      auto_test_channel_enabled: z.boolean(),
+      auto_test_channel_minutes: z.coerce
+        .number()
+        .int()
+        .min(1, t('Interval must be at least 1 minute')),
+      channel_test_concurrency: z.coerce
+        .number()
+        .int(t('Enter a positive integer'))
+        .min(1, t('Channel test concurrency must be between 1 and 32'))
+        .max(
+          MAX_CHANNEL_TEST_CONCURRENCY,
+          t('Channel test concurrency must be between 1 and 32')
+        ),
+    }),
+  })
 
 type RoutingReliabilitySchema = ReturnType<
   typeof createRoutingReliabilitySchema
@@ -122,50 +95,32 @@ type RoutingReliabilityFormInput = z.input<RoutingReliabilitySchema>
 type RoutingReliabilitySectionProps = {
   defaultValues: {
     ChannelDisableThreshold: string
-    AutomaticDisableChannelEnabled: boolean
-    AutomaticEnableChannelEnabled: boolean
     AutomaticDisableKeywords: string
-    AutomaticDisableStatusCodes: string
     'monitor_setting.auto_test_channel_enabled': boolean
     'monitor_setting.auto_test_channel_minutes': number
     'monitor_setting.channel_test_concurrency': number
-    'monitor_setting.channel_test_mode': ChannelTestMode
   }
+}
+
+type NormalizedRoutingReliabilityValues = {
+  ChannelDisableThreshold: string
+  AutomaticDisableKeywords: string
+  'monitor_setting.auto_test_channel_enabled': boolean
+  'monitor_setting.auto_test_channel_minutes': number
+  'monitor_setting.channel_test_concurrency': number
 }
 
 function normalizeLineEndings(value: string) {
   return value.replaceAll('\r\n', '\n')
 }
 
-type NormalizedRoutingReliabilityValues = {
-  ChannelDisableThreshold: string
-  AutomaticDisableChannelEnabled: boolean
-  AutomaticEnableChannelEnabled: boolean
-  AutomaticDisableKeywords: string
-  AutomaticDisableStatusCodes: string
-  'monitor_setting.auto_test_channel_enabled': boolean
-  'monitor_setting.auto_test_channel_minutes': number
-  'monitor_setting.channel_test_concurrency': number
-  'monitor_setting.channel_test_mode': ChannelTestMode
-}
-
-function normalizeChannelTestMode(value?: string): ChannelTestMode {
-  if (value === 'auto_ban_only' || value === 'passive_recovery') {
-    return value
-  }
-  return 'scheduled_all'
-}
-
 const buildFormDefaults = (
   defaults: RoutingReliabilitySectionProps['defaultValues']
 ): RoutingReliabilityFormInput => ({
   ChannelDisableThreshold: defaults.ChannelDisableThreshold ?? '',
-  AutomaticDisableChannelEnabled: defaults.AutomaticDisableChannelEnabled,
-  AutomaticEnableChannelEnabled: defaults.AutomaticEnableChannelEnabled,
   AutomaticDisableKeywords: normalizeLineEndings(
     defaults.AutomaticDisableKeywords ?? ''
   ),
-  AutomaticDisableStatusCodes: defaults.AutomaticDisableStatusCodes ?? '',
   monitor_setting: {
     auto_test_channel_enabled:
       defaults['monitor_setting.auto_test_channel_enabled'],
@@ -173,9 +128,6 @@ const buildFormDefaults = (
       defaults['monitor_setting.auto_test_channel_minutes'],
     channel_test_concurrency:
       defaults['monitor_setting.channel_test_concurrency'],
-    channel_test_mode: normalizeChannelTestMode(
-      defaults['monitor_setting.channel_test_mode']
-    ),
   },
 })
 
@@ -183,44 +135,30 @@ const normalizeDefaults = (
   defaults: RoutingReliabilitySectionProps['defaultValues']
 ): NormalizedRoutingReliabilityValues => ({
   ChannelDisableThreshold: (defaults.ChannelDisableThreshold ?? '').trim(),
-  AutomaticDisableChannelEnabled: defaults.AutomaticDisableChannelEnabled,
-  AutomaticEnableChannelEnabled: defaults.AutomaticEnableChannelEnabled,
   AutomaticDisableKeywords: normalizeLineEndings(
     defaults.AutomaticDisableKeywords ?? ''
   ),
-  AutomaticDisableStatusCodes: parseHttpStatusCodeRules(
-    defaults.AutomaticDisableStatusCodes ?? ''
-  ).normalized,
   'monitor_setting.auto_test_channel_enabled':
     defaults['monitor_setting.auto_test_channel_enabled'],
   'monitor_setting.auto_test_channel_minutes':
     defaults['monitor_setting.auto_test_channel_minutes'],
   'monitor_setting.channel_test_concurrency':
     defaults['monitor_setting.channel_test_concurrency'],
-  'monitor_setting.channel_test_mode': normalizeChannelTestMode(
-    defaults['monitor_setting.channel_test_mode']
-  ),
 })
 
 const normalizeFormValues = (
   values: RoutingReliabilityFormValues
 ): NormalizedRoutingReliabilityValues => ({
   ChannelDisableThreshold: values.ChannelDisableThreshold.trim(),
-  AutomaticDisableChannelEnabled: values.AutomaticDisableChannelEnabled,
-  AutomaticEnableChannelEnabled: values.AutomaticEnableChannelEnabled,
   AutomaticDisableKeywords: normalizeLineEndings(
     values.AutomaticDisableKeywords
   ),
-  AutomaticDisableStatusCodes: parseHttpStatusCodeRules(
-    values.AutomaticDisableStatusCodes
-  ).normalized,
   'monitor_setting.auto_test_channel_enabled':
     values.monitor_setting.auto_test_channel_enabled,
   'monitor_setting.auto_test_channel_minutes':
     values.monitor_setting.auto_test_channel_minutes,
   'monitor_setting.channel_test_concurrency':
     values.monitor_setting.channel_test_concurrency,
-  'monitor_setting.channel_test_mode': values.monitor_setting.channel_test_mode,
 })
 
 export function RoutingReliabilitySection({
@@ -229,8 +167,11 @@ export function RoutingReliabilitySection({
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
   const routingReliabilitySchema = createRoutingReliabilitySchema(t)
-  const baselineRef = useRef<NormalizedRoutingReliabilityValues>(
-    normalizeDefaults(defaultValues)
+  // 基线从 props 派生而不是存进 ref：保存成功后父级会重新拉取设置，
+  // defaultValues 变化即得到新基线，无需在 render 里读写 ref。
+  const baseline = useMemo(
+    () => normalizeDefaults(defaultValues),
+    [defaultValues]
   )
 
   const formDefaults = useMemo(
@@ -249,35 +190,11 @@ export function RoutingReliabilitySection({
 
   useResetForm(form, formDefaults)
 
-  const autoDisableStatusCodes = form.watch('AutomaticDisableStatusCodes')
-  const channelTestMode = form.watch('monitor_setting.channel_test_mode')
-  let channelTestModeDescription: string
-  switch (channelTestMode) {
-    case 'auto_ban_only':
-      channelTestModeDescription = t(
-        'Periodically checks only channels with auto-disable enabled, excluding manually disabled channels.'
-      )
-      break
-    case 'passive_recovery':
-      channelTestModeDescription = t(
-        'Does not check healthy channels. It only rechecks auto-disabled channels and restores them after they recover.'
-      )
-      break
-    default:
-      channelTestModeDescription = t(
-        'Periodically checks all channels except manually disabled ones to detect failures and recover channels automatically.'
-      )
-  }
-  const autoDisableParsed = useMemo(
-    () => parseHttpStatusCodeRules(autoDisableStatusCodes),
-    [autoDisableStatusCodes]
-  )
-
   const onSubmit = async (values: RoutingReliabilityFormValues) => {
     const normalized = normalizeFormValues(values)
     const updates = (
       Object.keys(normalized) as Array<keyof NormalizedRoutingReliabilityValues>
-    ).filter((key) => normalized[key] !== baselineRef.current[key])
+    ).filter((key) => normalized[key] !== baseline[key])
 
     if (updates.length === 0) {
       toast.info(t('No changes to save'))
@@ -291,8 +208,6 @@ export function RoutingReliabilitySection({
         value,
       })
     }
-
-    baselineRef.current = normalized
   }
 
   return (
@@ -309,8 +224,13 @@ export function RoutingReliabilitySection({
               <h4 className='text-sm font-medium'>
                 {t('Channel health checks')}
               </h4>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'Health checks only produce evidence. Failures never change channel status; per-member cooldown and circuit breaking handle runtime avoidance.'
+                )}
+              </p>
             </div>
-            <div className='grid min-w-0 gap-6 lg:grid-cols-3'>
+            <div className='grid min-w-0 gap-6 lg:grid-cols-2'>
               <FormField
                 control={form.control}
                 name='monitor_setting.auto_test_channel_enabled'
@@ -336,59 +256,6 @@ export function RoutingReliabilitySection({
 
               <FormField
                 control={form.control}
-                name='monitor_setting.channel_test_mode'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Channel test mode')}</FormLabel>
-                    <Select
-                      items={[
-                        {
-                          value: 'scheduled_all',
-                          label: t('Actively check all channels'),
-                        },
-                        {
-                          value: 'auto_ban_only',
-                          label: t(
-                            'Actively check auto-disable-enabled channels'
-                          ),
-                        },
-                        {
-                          value: 'passive_recovery',
-                          label: t('Check channels awaiting recovery only'),
-                        },
-                      ]}
-                      value={field.value}
-                      onValueChange={field.onChange}
-                    >
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent alignItemWithTrigger={false}>
-                        <SelectGroup>
-                          <SelectItem value='scheduled_all'>
-                            {t('Actively check all channels')}
-                          </SelectItem>
-                          <SelectItem value='auto_ban_only'>
-                            {t('Actively check auto-disable-enabled channels')}
-                          </SelectItem>
-                          <SelectItem value='passive_recovery'>
-                            {t('Check channels awaiting recovery only')}
-                          </SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      {channelTestModeDescription}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
                 name='monitor_setting.auto_test_channel_minutes'
                 render={({ field }) => (
                   <FormItem>
@@ -402,11 +269,7 @@ export function RoutingReliabilitySection({
                       />
                     </FormControl>
                     <FormDescription>
-                      {channelTestMode === 'passive_recovery'
-                        ? t(
-                            'How frequently the system checks auto-disabled channels for recovery'
-                          )
-                        : t('How frequently the system tests all channels')}
+                      {t('How frequently the system tests all channels')}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -440,63 +303,12 @@ export function RoutingReliabilitySection({
 
               <FormField
                 control={form.control}
-                name='AutomaticEnableChannelEnabled'
-                render={({ field }) => (
-                  <SettingsSwitchItem>
-                    <SettingsSwitchContent>
-                      <FormLabel>{t('Re-enable on success')}</FormLabel>
-                      <FormDescription>
-                        {t(
-                          'Bring channels back online after successful checks'
-                        )}
-                      </FormDescription>
-                    </SettingsSwitchContent>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </SettingsSwitchItem>
-                )}
-              />
-            </div>
-          </div>
-
-          <Separator />
-
-          <div className='flex min-w-0 flex-col gap-4'>
-            <div className='flex flex-col gap-1'>
-              <h4 className='text-sm font-medium'>{t('Auto-disable rules')}</h4>
-            </div>
-            <div className='grid min-w-0 gap-6 lg:grid-cols-2'>
-              <FormField
-                control={form.control}
-                name='AutomaticDisableChannelEnabled'
-                render={({ field }) => (
-                  <SettingsSwitchItem>
-                    <SettingsSwitchContent>
-                      <FormLabel>{t('Disable on failure')}</FormLabel>
-                      <FormDescription>
-                        {t('Automatically disable channels when tests fail')}
-                      </FormDescription>
-                    </SettingsSwitchContent>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </SettingsSwitchItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
                 name='ChannelDisableThreshold'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('Disable threshold (seconds)')}</FormLabel>
+                    <FormLabel>
+                      {t('Slow response threshold (seconds)')}
+                    </FormLabel>
                     <FormControl>
                       <Input
                         type='number'
@@ -508,61 +320,7 @@ export function RoutingReliabilitySection({
                     </FormControl>
                     <FormDescription>
                       {t(
-                        'Automatically disable channels exceeding this response time'
-                      )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name='AutomaticDisableStatusCodes'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Auto-disable status codes')}</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder={t('e.g. 401, 403, 429, 500-599')}
-                        value={field.value}
-                        onChange={(event) => field.onChange(event.target.value)}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(
-                        'Accepts comma-separated status codes and inclusive ranges.'
-                      )}{' '}
-                      {autoDisableParsed.ok &&
-                        autoDisableParsed.normalized &&
-                        autoDisableParsed.normalized !== field.value.trim() && (
-                          <span className='text-muted-foreground'>
-                            {t('Normalized:')} {autoDisableParsed.normalized}
-                          </span>
-                        )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name='AutomaticDisableKeywords'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Failure keywords')}</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        rows={6}
-                        placeholder={t('one keyword per line')}
-                        {...field}
-                        onChange={(event) => field.onChange(event.target.value)}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(
-                        'If an upstream error contains any of these keywords (case insensitive), the channel will be disabled automatically.'
+                        'Health checks slower than this count as a failure. It never disables a channel.'
                       )}
                     </FormDescription>
                     <FormMessage />
@@ -570,6 +328,42 @@ export function RoutingReliabilitySection({
                 )}
               />
             </div>
+          </div>
+
+          <Separator />
+
+          <div className='flex min-w-0 flex-col gap-4'>
+            <div className='flex flex-col gap-1'>
+              <h4 className='text-sm font-medium'>{t('Failure keywords')}</h4>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'Keywords classify upstream errors for routing: a match on a quota or billing message maps to a long cooldown for that member. They never disable a channel.'
+                )}
+              </p>
+            </div>
+            <FormField
+              control={form.control}
+              name='AutomaticDisableKeywords'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Failure keywords')}</FormLabel>
+                  <FormControl>
+                    <Textarea
+                      rows={6}
+                      placeholder={t('one keyword per line')}
+                      {...field}
+                      onChange={(event) => field.onChange(event.target.value)}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t(
+                      'If an upstream error contains any of these keywords (case insensitive), the member is cooled down as a hard quota failure.'
+                    )}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           </div>
         </SettingsForm>
       </Form>

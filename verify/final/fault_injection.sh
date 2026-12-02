@@ -75,6 +75,9 @@ control() { curl -s $H -X POST -d "$1" "http://127.0.0.1:$UPSTREAM_PORT/__contro
 echo "--- 1) 初始化与配置（两条车道：双成员用于换人，单成员用于熔断/快抛）"
 ADMIN_KEY=$(curl -s $H -d '{"password":"'"$PBR_PW"'"}' "$BASE/api/v1/setup" | jget 'd["admin_key"]')
 A=(-H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json')
+# SSRF 守卫（M4 T4.2）默认拒绝内网出站目标；本脚本全程使用 127.0.0.1 假上游，
+# 必须显式放行，否则建渠道会被 400 invalid_base_url 拒绝。
+curl -s "${A[@]}" -X PUT -d '{"allow_private_upstream":true}' "$BASE/api/v1/system/options" > /dev/null
 # PBR 渠道没有 priority：两个渠道只是"都声明同一模型"，顺序由车道成员决定。
 for ch in channel-a channel-b; do
   curl -s "${A[@]}" -X PUT -d '{"type":"openai","base_url":"http://127.0.0.1:'"$UPSTREAM_PORT"'","key":"'"$GOOD_KEY"'","models":["fi-model"],"enabled":true}' "$BASE/api/v1/channels/$ch" > /dev/null

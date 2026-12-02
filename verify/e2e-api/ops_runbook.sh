@@ -97,6 +97,10 @@ A=(-H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json')
 CAPS=$(curl -s "${A[@]}" "$BASE/api/v1/capabilities")
 assert_json "capabilities 含协议与车道模式（需鉴权）" "$CAPS" "len(d['inbound_formats'])>0 and set(d['lane_modes'])=={'failover','manual'}"
 
+# SSRF 守卫（M4 T4.2）默认拒绝内网出站目标；本 runbook 全程使用 127.0.0.1 假上游，
+# 必须显式放行，否则建渠道会被 400 invalid_base_url 拒绝。
+curl -s "${A[@]}" -X PUT -d '{"allow_private_upstream":true}' "$BASE/api/v1/system/options" > /dev/null
+
 echo
 echo "=== 运维 3：建渠道（写后回读）==="
 curl -s "${A[@]}" -X PUT -d '{"type":"openai","base_url":"http://127.0.0.1:'"$UPSTREAM_PORT"'","key":"'"$GOOD_KEY"'","models":["ops-model"],"enabled":true}' "$BASE/api/v1/channels/ops-a" > /dev/null

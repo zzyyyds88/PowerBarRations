@@ -97,18 +97,18 @@ export const CHANNEL_PROTOCOL_PRESENTATION = {
 // Channel Status (label values are i18n keys; use t(config.label) in components)
 // ============================================================================
 
+// M7：渠道只有启用 / 手动停用两种配置态；auto-disabled（3）随渠道自动禁用
+// 状态机一起删除（design-v1 §19.3）。
 export const CHANNEL_STATUS = {
   UNKNOWN: 0,
   ENABLED: 1,
   MANUAL_DISABLED: 2,
-  AUTO_DISABLED: 3,
 } as const
 
 export const CHANNEL_STATUS_LABELS = {
   [CHANNEL_STATUS.UNKNOWN]: 'Unknown',
   [CHANNEL_STATUS.ENABLED]: 'Enabled',
   [CHANNEL_STATUS.MANUAL_DISABLED]: 'Paused',
-  [CHANNEL_STATUS.AUTO_DISABLED]: 'Auto-paused',
 } as const
 
 export const CHANNEL_STATUS_OPTIONS = [
@@ -130,26 +130,22 @@ export const CHANNEL_STATUS_CONFIG = {
     variant: 'danger' as const,
     label: 'Paused',
   },
-  [CHANNEL_STATUS.AUTO_DISABLED]: {
-    variant: 'warning' as const,
-    label: 'Auto-paused',
-  },
 }
 
 // ============================================================================
 // Multi-Key Status
 // ============================================================================
 
+// M7：key 级只有启用 / 手动停用两种配置态。auto-disabled（3）属于已删除的
+// 渠道自动禁用状态机，不再有写入方。
 export const MULTI_KEY_STATUS = {
   ENABLED: 1,
   MANUAL_DISABLED: 2,
-  AUTO_DISABLED: 3,
 } as const
 
 export const MULTI_KEY_STATUS_LABELS = {
   [MULTI_KEY_STATUS.ENABLED]: 'Enabled',
   [MULTI_KEY_STATUS.MANUAL_DISABLED]: 'Manual Disabled',
-  [MULTI_KEY_STATUS.AUTO_DISABLED]: 'Auto Disabled',
 } as const
 
 export const MULTI_KEY_STATUS_CONFIG = {
@@ -160,10 +156,6 @@ export const MULTI_KEY_STATUS_CONFIG = {
   [MULTI_KEY_STATUS.MANUAL_DISABLED]: {
     variant: 'neutral' as const,
     label: 'Manual Disabled',
-  },
-  [MULTI_KEY_STATUS.AUTO_DISABLED]: {
-    variant: 'danger' as const,
-    label: 'Auto-paused',
   },
 }
 
@@ -193,7 +185,6 @@ export const MULTI_KEY_FILTER_OPTIONS = [
   { value: 'all', label: 'All Status' },
   { value: '1', label: 'Enabled' },
   { value: '2', label: 'Manual Disabled' },
-  { value: '3', label: 'Auto Disabled' },
 ] as const
 
 export const MULTI_KEY_CONFIRM_MESSAGES = {
@@ -269,7 +260,6 @@ export const DEFAULT_CHANNEL_VALUES = {
   key: '',
   models: '',
   status: CHANNEL_STATUS.ENABLED,
-  auto_ban: 1,
   remark: '',
 } as const
 

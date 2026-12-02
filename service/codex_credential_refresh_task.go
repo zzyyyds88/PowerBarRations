@@ -65,11 +65,7 @@ func runCodexCredentialAutoRefreshOnce() {
 		var channels []*model.Channel
 		err := model.DB.
 			Select("id", "name", "key", "status", "channel_info").
-			Where("type = ? AND (status = ? OR status = ?)",
-				constant.ChannelTypeCodex,
-				common.ChannelStatusEnabled,
-				common.ChannelStatusAutoDisabled,
-			).
+			Where("type = ? AND status = ?", constant.ChannelTypeCodex, common.ChannelStatusEnabled).
 			Order("id asc").
 			Limit(codexCredentialRefreshBatchSize).
 			Offset(offset).

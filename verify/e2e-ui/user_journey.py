@@ -660,6 +660,11 @@ def main():
 
         admin_key = admin_key_of(PW)
 
+        # SSRF 守卫（M4 T4.2）默认拒绝内网出站目标；本旅程全程使用 127.0.0.1
+        # 假上游，必须在建渠道前显式放行，否则表单保存会被 400 invalid_base_url 拒绝。
+        req(base, "PUT", "/api/v1/system/options",
+            {"allow_private_upstream": True}, key=admin_key)
+
         # ---- 用户动作 2：登出/登录 ----
         log("")
         log("=== 用户动作 2：登出并用口令登录（/sign-in 表单）===")

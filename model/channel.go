@@ -46,8 +46,6 @@ type Channel struct {
 	UsedQuota          int64   `json:"used_quota" gorm:"bigint;default:0"`
 	ModelMapping       *string `json:"model_mapping" gorm:"type:text"`
 	//MaxInputTokens     *int    `json:"max_input_tokens" gorm:"default:0"`
-	StatusCodeMapping *string `json:"status_code_mapping" gorm:"type:varchar(1024);default:''"`
-	AutoBan           *int    `json:"auto_ban" gorm:"default:1"`
 	OtherInfo         string  `json:"other_info"`
 	Tag               *string `json:"tag" gorm:"index"`
 	Setting           *string `json:"setting" gorm:"type:text"` // 渠道额外设置
@@ -364,13 +362,6 @@ func (channel *Channel) GetTag() string {
 
 func (channel *Channel) SetTag(tag string) {
 	channel.Tag = &tag
-}
-
-func (channel *Channel) GetAutoBan() bool {
-	if channel.AutoBan == nil {
-		return false
-	}
-	return *channel.AutoBan == 1
 }
 
 func (channel *Channel) Save() error {
@@ -837,48 +828,6 @@ func (channel *Channel) ModelMappingMap() map[string]string {
 	return out
 }
 
-func (channel *Channel) GetStatusCodeMapping() string {
-	if channel.StatusCodeMapping == nil {
-		return ""
-	}
-	return *channel.StatusCodeMapping
-}
-
-// StatusCodeMappingMap 解析渠道 status_code_mapping（上游码 → 对外码，ADR 0013）。
-// 值可能是字符串或数字（历史写入），统一归一化成十进制字符串；空表/非法 JSON
-// 一律返回空表（不映射）。
-func (channel *Channel) StatusCodeMappingMap() map[string]string {
-	out := map[string]string{}
-	raw := strings.TrimSpace(channel.GetStatusCodeMapping())
-	if raw == "" || raw == "{}" {
-		return out
-	}
-	parsed := map[string]any{}
-	if err := common.UnmarshalJsonStr(raw, &parsed); err != nil {
-		return map[string]string{}
-	}
-	for key, value := range parsed {
-		key = strings.TrimSpace(key)
-		if key == "" {
-			continue
-		}
-		switch v := value.(type) {
-		case string:
-			if v = strings.TrimSpace(v); v != "" {
-				out[key] = v
-			}
-		case float64:
-			out[key] = strconv.Itoa(int(v))
-		case int:
-			out[key] = strconv.Itoa(v)
-		default:
-			if v := strings.TrimSpace(fmt.Sprint(value)); v != "" {
-				out[key] = v
-			}
-		}
-	}
-	return out
-}
 
 func (channel *Channel) Insert() error {
 	if strings.TrimSpace(channel.Name) == "" {
@@ -1156,15 +1105,11 @@ func handlerMultiKeyUpdateAtIndex(channel *Channel, keyIndex int, status int, re
 		channel.ChannelInfo.MultiKeyDisabledReason[keyIndex] = reason
 		channel.ChannelInfo.MultiKeyDisabledTime[keyIndex] = common.GetTimestamp()
 	}
-	if !hasEnabledMultiKey(keys, channel.ChannelInfo.MultiKeyStatusList) {
-		channel.Status = common.ChannelStatusAutoDisabled
-		info := channel.GetOtherInfo()
-		info["status_reason"] = "All keys are disabled"
-		info["status_time"] = common.GetTimestamp()
-		channel.SetOtherInfo(info)
-	} else if status == common.ChannelStatusEnabled {
-		channel.Status = common.ChannelStatusEnabled
-	}
+	// M7（design-v1 §19.3）：key 级启停是**配置态**，不再反向改写渠道 status。
+	// 全部 key 停用时渠道仍保持原 status；选路侧 GetNextEnabledKey 返回
+	// channel:no_available_key（hard_auth），成员本次被跳过并进入硬故障冷却，
+	// 管理面用 MultiKeyStatusList 派生"全部 key 已停用"的展示，不需要第二套
+	// 渠道级状态机。
 }
 
 func hasEnabledMultiKey(keys []string, statusList map[int]int) bool {
@@ -1428,7 +1373,7 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 
 func DeleteDisabledChannel() (int64, error) {
 	var deletedChannels []Channel
-	if err := DB.Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).Find(&deletedChannels).Error; err != nil {
+	if err := DB.Where("status = ?", common.ChannelStatusManuallyDisabled).Find(&deletedChannels).Error; err != nil {
 		return 0, err
 	}
 	tx := DB.Begin()

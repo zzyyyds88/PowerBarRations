@@ -41,7 +41,6 @@ import { AdvancedCustomEditorDialog } from '../dialogs/advanced-custom-editor-di
 import { ConfigureModelsDialog } from '../dialogs/configure-models-dialog'
 import { MissingModelsConfirmationDialog } from '../dialogs/missing-models-confirmation-dialog'
 import { ParamOverrideEditorDialog } from '../dialogs/param-override-editor-dialog'
-import { StatusCodeRiskDialog } from '../dialogs/status-code-risk-dialog'
 import { ChannelConfiguration } from './channel-configuration'
 import { useChannelMutateContext } from './channel-mutate-context'
 import { channelConfigurationBlockClassName } from './channel-mutate-dialog-model'
@@ -120,9 +119,6 @@ export function ChannelMutateDialogView(props: {
     setMissingModelsDialogOpen,
     missingModelsList,
     handleMissingModelsAction,
-    statusCodeRiskOpen,
-    statusCodeRiskDetailItems,
-    handleStatusCodeRiskAction,
     referencedModelsDialogOpen,
     referencedModelsLanes,
     referencedModelsGroups,
@@ -420,15 +416,6 @@ export function ChannelMutateDialogView(props: {
         missingModels={missingModelsList}
         onConfirm={handleMissingModelsAction}
         onOpenChange={setMissingModelsDialogOpen}
-      />
-
-      <StatusCodeRiskDialog
-        open={statusCodeRiskOpen}
-        onOpenChange={(v) => {
-          if (!v) handleStatusCodeRiskAction(false)
-        }}
-        detailItems={statusCodeRiskDetailItems}
-        onConfirm={() => handleStatusCodeRiskAction(true)}
       />
 
       <ConfirmDialog

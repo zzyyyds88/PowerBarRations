@@ -43,7 +43,7 @@ const CONFIGURATION_BLOCKS = {
   modelMapping: { section: 'routing', fields: ['model_mapping'] },
   routingStrategy: {
     section: 'routing',
-    fields: ['test_model', 'auto_ban'],
+    fields: ['test_model'],
   },
   channelPrices: { section: 'prices', fields: ['pbr_prices'] },
   channelRateLimits: {
@@ -52,7 +52,7 @@ const CONFIGURATION_BLOCKS = {
   },
   overrideRules: {
     section: 'request',
-    fields: ['status_code_mapping', 'param_override', 'header_override'],
+    fields: ['param_override', 'header_override'],
   },
   requestProcessing: {
     section: 'request',
@@ -132,13 +132,10 @@ export function getChannelConfigurationState(
   const claudePassthrough = CLAUDE_FIELD_PASSTHROUGH_TYPES.has(values.type)
   const configured: Record<ChannelConfigurationBlock, boolean> = {
     modelMapping: hasConfiguredJson(values.model_mapping),
-    routingStrategy: Boolean(
-      values.test_model?.trim() || (values.auto_ban ?? 1) !== 1
-    ),
+    routingStrategy: Boolean(values.test_model?.trim()),
     channelPrices: Boolean(values.pbr_prices?.length),
     channelRateLimits: Boolean(values.pbr_rate_limits?.length),
     overrideRules:
-      hasConfiguredJson(values.status_code_mapping) ||
       hasConfiguredJson(values.param_override) ||
       hasConfiguredJson(values.header_override),
     requestProcessing: Boolean(

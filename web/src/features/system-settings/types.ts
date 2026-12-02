@@ -138,17 +138,10 @@ export type ModelSettings = {
   GroupGroupRatio: string
   'group_ratio_setting.group_special_usable_group': string
   ChannelDisableThreshold: string
-  AutomaticDisableChannelEnabled: boolean
-  AutomaticEnableChannelEnabled: boolean
   AutomaticDisableKeywords: string
-  AutomaticDisableStatusCodes: string
   'monitor_setting.auto_test_channel_enabled': boolean
   'monitor_setting.auto_test_channel_minutes': number
   'monitor_setting.channel_test_concurrency': number
-  'monitor_setting.channel_test_mode':
-    | 'scheduled_all'
-    | 'auto_ban_only'
-    | 'passive_recovery'
 }
 
 export type OperationsSettings = {

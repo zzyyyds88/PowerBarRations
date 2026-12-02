@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -137,74 +136,3 @@ func parseRetryAfterHeader(raw string) int {
 	return 0
 }
 
-// ResetStatusCode 已废弃（ADR 0016）：对外状态码只由网关统一投影决定，
-// 渠道级 status_code_mapping 不再生效。保留函数签名供既有调用点过渡，
-// 字段与调用点在 M5 物理删除。
-func ResetStatusCode(_ *types.NewAPIError, _ string) {}
-
-// ValidateStatusCodeMapping 校验渠道写入口收到的 status_code_mapping。
-// 键与值都必须是十进制 HTTP 状态码；目标码限定 400–599，禁止 2xx 与 503。
-// 空值与 `{}` 合法（表示不映射/清空）。
-func ValidateStatusCodeMapping(raw string) error {
-	if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "{}" {
-		return nil
-	}
-	if _, err := parseStatusCodeMapping(raw); err != nil {
-		return err
-	}
-	return nil
-}
-
-// parseStatusCodeMapping 解析并校验映射表。返回 nil 错误时 map 一定合法。
-func parseStatusCodeMapping(raw string) (map[int]int, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || trimmed == "{}" {
-		return nil, nil
-	}
-	var decoded map[string]any
-	if err := common.Unmarshal([]byte(trimmed), &decoded); err != nil {
-		return nil, fmt.Errorf("status_code_mapping 必须是 JSON 对象")
-	}
-	result := make(map[int]int, len(decoded))
-	for key, value := range decoded {
-		source, err := strconv.Atoi(strings.TrimSpace(key))
-		if err != nil || source < 100 || source > 599 {
-			return nil, fmt.Errorf("status_code_mapping 的键必须是 100–599 的十进制状态码：%q", key)
-		}
-		target, ok := parseStatusCodeMappingValue(value)
-		if !ok || target < 400 || target > 599 || target == http.StatusServiceUnavailable {
-			return nil, fmt.Errorf("status_code_mapping 的目标码必须是 400–599 且不能是 503：%q -> %v", key, value)
-		}
-		result[source] = target
-	}
-	return result, nil
-}
-
-func parseStatusCodeMappingValue(value any) (int, bool) {
-	switch v := value.(type) {
-	case string:
-		if v == "" {
-			return 0, false
-		}
-		statusCode, err := strconv.Atoi(v)
-		if err != nil {
-			return 0, false
-		}
-		return statusCode, true
-	case float64:
-		if v != math.Trunc(v) {
-			return 0, false
-		}
-		return int(v), true
-	case int:
-		return v, true
-	case json.Number:
-		statusCode, err := strconv.Atoi(v.String())
-		if err != nil {
-			return 0, false
-		}
-		return statusCode, true
-	default:
-		return 0, false
-	}
-}

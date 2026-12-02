@@ -91,16 +91,25 @@ cp deploy/test.env.example deploy/test.env
 1. 校验仓库干净；计算版本号。
 2. **审批闸口**：`--deploy` 必须带非空 `--approved`；蓝绿未落地时还必须
    `--allow-downtime`，否则在构建前直接拒绝。
-3. 本机 `docker build --build-arg VERSION=<vX.Y.Z>`，打标签 `<version>` 与 `prod`。
-4. `docker save | gzip` 到 `deploy/images/`。
-5. SSH 预检生产；给运行中镜像打回滚标签并归档。
-6. 传输镜像 → 生产 `docker load`。
-7. `docker stop --time 130 pbr` → `docker rm` → `docker run`（参数见 §1）。
+3. **脱敏模型闸口**（privacy-spec §3.2）：默认 `PBR_EMBED_PII_MODEL=0`，镜像不内置模型，
+   运行时用 `PBR_PII_MODEL_DIR` 指向数据卷/预置目录或由控制台下载；脚本显式打印 SKIP。
+   要内置时 `PBR_EMBED_PII_MODEL=1 PBR_PII_MODEL_SRC_DIR=<模型目录> ./deploy/release.sh --build-only`，
+   脚本先校验 `model_int8.onnx` / `model_int8.onnx_data` / `tokenizer.json` 存在且非空
+   （缺失即失败，并提示目录与处置方式），再把目录作为 `PBR_PII_MODEL_SRC` 传给构建。
+   模型目录必须位于仓库（构建上下文）内；模型文件不入库。
+   命名区分：`PBR_PII_MODEL_SRC_DIR` 是构建机上的模型目录，`PBR_PII_MODEL_DIR` 是容器内的
+   运行时路径（内置时由脚本注入 `/app/privacy/astrlink-guard/7216b6a3b897`）。
+4. 本机 `docker build --build-arg VERSION=<vX.Y.Z>`（内置模型时另带上述三个 build-arg），
+   打标签 `<version>` 与 `prod`。
+5. `docker save | gzip` 到 `deploy/images/`。
+6. SSH 预检生产；给运行中镜像打回滚标签并归档。
+7. 传输镜像 → 生产 `docker load`。
+8. `docker stop --time 130 pbr` → `docker rm` → `docker run`（参数见 §1）。
    **这一步会中断在途请求，是已知缺陷**，蓝绿方案待用户选定后替换。
-8. 本机轮询 `http://<prod-host>:6700/api/v1/version` 最多 90s，
+9. 本机轮询 `http://<prod-host>:6700/api/v1/version` 最多 90s，
    校验 `version == 本次版本` 且接口可用。
-9. 失败：自动用切换前镜像重建容器；数据卷不受影响。
-10. 成功：写 `deploy/version`、追加 `deploy/deploy-history.log`（含批准说明）。
+10. 失败：自动用切换前镜像重建容器；数据卷不受影响。
+11. 成功：写 `deploy/version`、追加 `deploy/deploy-history.log`（含批准说明）。
 
 ## 5. 回滚
 

@@ -12,7 +12,7 @@ FROM node:22-bookworm-slim AS web
 
 WORKDIR /src/web
 RUN corepack enable
-# 说明：脱敏模型不在前端阶段；见下面的 pii-model 阶段（构建期下载并校验）。
+# 说明：脱敏模型不在前端阶段；见下面的 pii-model 阶段（默认不内置，显式开启后校验内置）。
 # 国内源：pnpm/corepack 走 npmmirror，避免拉包超时。
 ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com \
     npm_config_registry=https://registry.npmmirror.com
@@ -21,21 +21,50 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build
 
-# 阶段 PII：把本地已下载的脱敏模型校验后打进镜像，运行时不再依赖网络。
+# 阶段 PII（可选）：脱敏模型**默认不内置进镜像**。
+#
+# 默认（PBR_EMBED_PII_MODEL=0）：本阶段只产出一个空目录，镜像不含模型文件。模型由运行时
+# 决定：`PBR_PII_MODEL_DIR` 指向数据卷/预置目录，或留空由控制台按需下载到
+# `<SQLITE_PATH 所在目录>/privacy/astrlink-guard/<revision>/`（design-v1 §16.11）。因此
+# **干净 clone 可直接构建**，不再要求工作区存在根目录 `privacy/`。
+#
+# 内置（显式开启）：
+#   docker build \
+#     --build-arg PBR_EMBED_PII_MODEL=1 \
+#     --build-arg PBR_PII_MODEL_SRC=<构建上下文内的模型目录> \
+#     --build-arg PBR_PII_MODEL_DIR=/app/privacy/astrlink-guard/7216b6a3b897 \
+#     .
+# `PBR_PII_MODEL_SRC` 必须是**显式指定**的上下文内目录（默认指向被追踪的占位目录
+# `pii-model/`，其中没有模型文件）；`deploy/release.sh` 会在构建前校验三个模型文件
+# 存在、非空，并把目录显式传给本阶段。
 # 版本与 SHA-256 必须与 internal/privacy/pii/service.go 的 modelFiles 保持一致。
-# 模型文件被 .gitignore 排除，构建前需存在于下面的路径（见 deploy/release.sh 的前置检查）。
 FROM alpine:3.20 AS pii-model
 
-WORKDIR /out
-COPY privacy/astrlink-guard/7216b6a3b897/ ./
+ARG PBR_EMBED_PII_MODEL=0
+ARG PBR_PII_MODEL_SRC=pii-model
+# 该 ARG 同时是最终镜像里 PBR_PII_MODEL_DIR 的默认值；不内置时必须留空。
+ARG PBR_PII_MODEL_DIR=""
+
+WORKDIR /in
+COPY ${PBR_PII_MODEL_SRC}/ /in/
 RUN set -eux; \
-    printf '%s  %s\n' \
-      '0a070d3113615e33ba3b84d6bd486f663a377c04c4b056e7381732179f51832a' 'model_int8.onnx' \
-      '0ba34216ceead01e0ae2dfd8e46d52b67e7aee80b04f722d9b758613a91c0067' 'model_int8.onnx_data' \
-      '0cf3b235ef125658015a6c8026a5fe6f28088bf825101a990ec18a10200feef4' 'tokenizer.json' \
-      > /tmp/SHA256SUMS; \
-    sha256sum -c /tmp/SHA256SUMS; \
-    rm -f /tmp/SHA256SUMS
+    mkdir -p /out; \
+    if [ "$PBR_EMBED_PII_MODEL" = "1" ]; then \
+      for f in model_int8.onnx model_int8.onnx_data tokenizer.json; do \
+        test -s "/in/$f" || { echo "要求内置脱敏模型，但 $f 缺失或为空（来源 PBR_PII_MODEL_SRC=${PBR_PII_MODEL_SRC}）" >&2; exit 1; }; \
+      done; \
+      printf '%s  %s\n' \
+        '0a070d3113615e33ba3b84d6bd486f663a377c04c4b056e7381732179f51832a' 'model_int8.onnx' \
+        '0ba34216ceead01e0ae2dfd8e46d52b67e7aee80b04f722d9b758613a91c0067' 'model_int8.onnx_data' \
+        '0cf3b235ef125658015a6c8026a5fe6f28088bf825101a990ec18a10200feef4' 'tokenizer.json' \
+        > /tmp/SHA256SUMS; \
+      ( cd /in && sha256sum -c /tmp/SHA256SUMS ); \
+      rm -f /tmp/SHA256SUMS; \
+      test -n "$PBR_PII_MODEL_DIR" || { echo "PBR_EMBED_PII_MODEL=1 时必须同时给出 PBR_PII_MODEL_DIR（运行时路径）" >&2; exit 1; }; \
+      cp /in/model_int8.onnx /in/model_int8.onnx_data /in/tokenizer.json /out/; \
+    else \
+      test -z "$PBR_PII_MODEL_DIR" || { echo "PBR_EMBED_PII_MODEL=0 时 PBR_PII_MODEL_DIR 必须留空（模型不进镜像）" >&2; exit 1; }; \
+    fi
 
 # 阶段 1：构建 Go 二进制
 FROM golang:1.25.1-alpine AS build
@@ -74,16 +103,20 @@ RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories
 
 WORKDIR /app
 COPY --from=build /out/pbr /app/pbr
-# 内置脱敏模型：默认路径指向镜像内只读副本；部署方可用 -e PBR_PII_MODEL_DIR=...
-# 改回数据卷或自定义目录。模型启用开关仍默认关闭（privacy-spec §3.2）。
+# 脱敏模型（可选）：默认不内置时这里是空目录，PBR_PII_MODEL_DIR 留空，运行时回落到数据卷。
+# 显式内置时由 release.sh 传入 PBR_PII_MODEL_DIR=/app/privacy/astrlink-guard/7216b6a3b897。
+# 模型启用开关仍默认关闭（privacy-spec §3.2）。
 COPY --from=pii-model --chown=pbr:pbr /out /app/privacy/astrlink-guard/7216b6a3b897
 
 USER pbr
 VOLUME ["/data"]
 
+# PBR_PII_MODEL_DIR 由构建参数决定：不内置时为空串（Dir() 回落到数据卷目录），
+# 内置时为镜像内只读副本路径。部署方仍可 -e 覆盖。
+ARG PBR_PII_MODEL_DIR=""
 ENV PORT=5700 \
     SQLITE_PATH="/data/pbr.db?_pragma=busy_timeout(30000)&_pragma=journal_mode(WAL)&_txlock=immediate" \
-    PBR_PII_MODEL_DIR="/app/privacy/astrlink-guard/7216b6a3b897" \
+    PBR_PII_MODEL_DIR="${PBR_PII_MODEL_DIR}" \
     GIN_MODE=release
 
 EXPOSE 5700

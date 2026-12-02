@@ -15,6 +15,35 @@
 FROM scratch AS web
 COPY web/dist /src/web/dist
 
+# 阶段 PII（可选，语义与 Dockerfile 相同）：默认不内置脱敏模型；显式
+# PBR_EMBED_PII_MODEL=1 时从 PBR_PII_MODEL_SRC 指向的上下文目录校验并内置。
+FROM alpine:3.20 AS pii-model
+
+ARG PBR_EMBED_PII_MODEL=0
+ARG PBR_PII_MODEL_SRC=pii-model
+ARG PBR_PII_MODEL_DIR=""
+
+WORKDIR /in
+COPY ${PBR_PII_MODEL_SRC}/ /in/
+RUN set -eux; \
+    mkdir -p /out; \
+    if [ "$PBR_EMBED_PII_MODEL" = "1" ]; then \
+      for f in model_int8.onnx model_int8.onnx_data tokenizer.json; do \
+        test -s "/in/$f" || { echo "要求内置脱敏模型，但 $f 缺失或为空（来源 PBR_PII_MODEL_SRC=${PBR_PII_MODEL_SRC}）" >&2; exit 1; }; \
+      done; \
+      printf '%s  %s\n' \
+        '0a070d3113615e33ba3b84d6bd486f663a377c04c4b056e7381732179f51832a' 'model_int8.onnx' \
+        '0ba34216ceead01e0ae2dfd8e46d52b67e7aee80b04f722d9b758613a91c0067' 'model_int8.onnx_data' \
+        '0cf3b235ef125658015a6c8026a5fe6f28088bf825101a990ec18a10200feef4' 'tokenizer.json' \
+        > /tmp/SHA256SUMS; \
+      ( cd /in && sha256sum -c /tmp/SHA256SUMS ); \
+      rm -f /tmp/SHA256SUMS; \
+      test -n "$PBR_PII_MODEL_DIR" || { echo "PBR_EMBED_PII_MODEL=1 时必须同时给出 PBR_PII_MODEL_DIR（运行时路径）" >&2; exit 1; }; \
+      cp /in/model_int8.onnx /in/model_int8.onnx_data /in/tokenizer.json /out/; \
+    else \
+      test -z "$PBR_PII_MODEL_DIR" || { echo "PBR_EMBED_PII_MODEL=0 时 PBR_PII_MODEL_DIR 必须留空（模型不进镜像）" >&2; exit 1; }; \
+    fi
+
 # 阶段 1：构建 Go 二进制
 FROM golang:1.25.1-alpine AS build
 
@@ -52,12 +81,16 @@ RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories
 
 WORKDIR /app
 COPY --from=build /out/pbr /app/pbr
+# 脱敏模型（可选）：默认空目录、PBR_PII_MODEL_DIR 留空；显式内置时同 Dockerfile。
+COPY --from=pii-model --chown=pbr:pbr /out /app/privacy/astrlink-guard/7216b6a3b897
 
 USER pbr
 VOLUME ["/data"]
 
+ARG PBR_PII_MODEL_DIR=""
 ENV PORT=5700 \
     SQLITE_PATH="/data/pbr.db?_pragma=busy_timeout(30000)&_pragma=journal_mode(WAL)&_txlock=immediate" \
+    PBR_PII_MODEL_DIR="${PBR_PII_MODEL_DIR}" \
     GIN_MODE=release
 
 EXPOSE 5700
