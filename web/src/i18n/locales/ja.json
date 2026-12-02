@@ -3484,14 +3484,11 @@
     "Channel speed": "チャネル速度",
     "Idle channels": "アイドルチャネル",
     "Lane topology, member state and per-channel output speed in real time.": "レーンのトポロジー、メンバー状態、チャネルごとの出力速度をリアルタイム表示。",
-    "Total tokens (input + output) processed over the last 15 minutes, including retries.": "直近15分間に処理された入力＋出力トークン合計（再試行を含む）。",
     "Total tokens per second over the last 15 minutes (input + output, including retries).": "直近15分間に1秒あたり処理された入力＋出力トークン合計（再試行を含む）。",
     "Output speed = all completion tokens produced by this channel in the window / window seconds.": "出力速度 = ウィンドウ内でこのチャネルが生成した全 completion tokens / ウィンドウ秒数。",
     "Output speed = all completion tokens in the window / window seconds.": "出力速度 = ウィンドウ内の全 completion tokens / ウィンドウ秒数。",
     "Generation speed (tok/s)": "生成速度 (tok/s)",
-    "Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.": "出力速度 = ウィンドウ内の全 completion tokens、ライブトラフィック = 直近15分の入力＋出力トークン。",
     "This window": "現在のウィンドウ",
-    "Fixed 15m": "固定15分",
     "Generation speed = all completion tokens / generation time across every request in the window, so concurrent streams add up.": "生成速度 = ウィンドウ内の全 completion tokens / 生成時間合計（並行ストリームは合算）。",
     "Generation speed": "生成速度",
     "Apply recommended": "推奨設定を適用",
@@ -3587,6 +3584,8 @@
     "Showing the latest request": "最新のリクエストを表示",
     "Clear cooldown and circuit": "クールダウンとサーキットを解除",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "{{probed}} 件のメンバーを確認し、{{cleared}} 件のペナルティを解除しました。",
-    "Cleared {{count}} cooldowns and circuits.": "{{count}} 件のクールダウンとサーキットを解除しました。"
+    "Cleared {{count}} cooldowns and circuits.": "{{count}} 件のクールダウンとサーキットを解除しました。",
+    "Total tokens (input + output) in the same 30s window, including retries.": "同じ 30 秒枠の入出力トークン合計（再試行を含む）。",
+    "Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window.": "出力速度 = 30 秒枠の全 completion トークン；リアルタイム流量 = 同じ枠の入力 + 出力トークン。"
   }
 }

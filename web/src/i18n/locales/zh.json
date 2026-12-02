@@ -3484,14 +3484,11 @@
     "Channel speed": "渠道速度",
     "Idle channels": "空闲渠道",
     "Lane topology, member state and per-channel output speed in real time.": "实时查看车道路由、成员状态与各渠道输出速度。",
-    "Total tokens (input + output) processed over the last 15 minutes, including retries.": "近 15 分钟处理的输入 + 输出 token 总量（含重试）。",
     "Total tokens per second over the last 15 minutes (input + output, including retries).": "近 15 分钟每秒处理的输入 + 输出 token 总量（含重试）。",
     "Output speed = all completion tokens produced by this channel in the window / window seconds.": "输出速度 = 该渠道在窗口内产出的全部 completion_tokens / 窗口秒数。",
     "Output speed = all completion tokens in the window / window seconds.": "输出速度 = 窗口内全部 completion_tokens / 窗口秒数。",
     "Generation speed (tok/s)": "生成速度 (tok/s)",
-    "Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.": "输出速度 = 窗口内全部 completion tokens；实时流量 = 近 15 分钟输入 + 输出 token。",
     "This window": "当前窗口",
-    "Fixed 15m": "固定 15 分钟",
     "Generation speed = all completion tokens / generation time across every request in the window, so concurrent streams add up.": "生成速度 = 窗口内全部 completion tokens / 生成耗时合计（并发流会叠加）。",
     "Generation speed": "生成速度",
     "Apply recommended": "应用推荐配置",
@@ -3587,6 +3584,8 @@
     "Showing the latest request": "显示最近 1 条请求",
     "Clear cooldown and circuit": "清除冷却/熔断",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "已探活 {{probed}} 个成员，清除 {{cleared}} 个惩罚态。",
-    "Cleared {{count}} cooldowns and circuits.": "已清除 {{count}} 个冷却与熔断。"
+    "Cleared {{count}} cooldowns and circuits.": "已清除 {{count}} 个冷却与熔断。",
+    "Total tokens (input + output) in the same 30s window, including retries.": "同一 30s 窗口内的输入+输出 token（含重试）。",
+    "Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window.": "输出速度 = 30s 窗口内全部 completion token；实时流量 = 同一窗口的输入+输出 token。"
   }
 }

@@ -17,13 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Gauge, RefreshCw } from 'lucide-react'
+import { ChevronDown, Gauge, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ChannelAvatar } from '@/features/channel-status/components/channel-avatar'
 import {
@@ -39,9 +44,6 @@ import { getChannelSpeed, type ChannelSpeedItem } from './api'
 const AUTO_REFRESH_MS = 5_000
 /** 渠道速度固定为最近 30s：更长窗口会把空闲与首字等待摊平，不再是「实时」。 */
 const REALTIME_WINDOW_SECONDS = 30
-/** 实时流量固定近 15 分钟：与 30s 的输出速度是不同口径，卡片上要写清。 */
-const LIVE_TRAFFIC_WINDOW_SECONDS = 15 * 60
-const LIVE_TRAFFIC_REFRESH_MS = 60 * 1000
 const QUERY_PREFIX = ['channel-speed'] as const
 
 function formatSpeed(tps: number): string {
@@ -92,9 +94,9 @@ function ChannelSpeedCard(props: {
   maxSpeed: number
   outputSpeed: number
   windowSeconds: number
-  /** 固定近 15 分钟总 token/s；与 30s 的整体输出速度不同口径。 */
-  liveTps: number | null
-  /** 输出速度用的窗口（固定 30s），直接标在卡上避免和实时流量混淆。 */
+  /** 同一 30s 窗口内的输入+输出 token/s（实时流量）。 */
+  liveTps: number
+  /** 输出速度用的窗口（固定 30s），标在卡上避免和"每秒请求"混读。 */
   windowLabel: string
 }) {
   const { t, i18n } = useTranslation()
@@ -205,16 +207,14 @@ function ChannelSpeedCard(props: {
         <div
           className='border-border/50 col-span-2 flex min-w-0 items-center justify-between gap-2 border-t pt-1.5'
           title={t(
-            'Total tokens (input + output) processed over the last 15 minutes, including retries.'
+            'Total tokens (input + output) in the same 30s window, including retries.'
           )}
         >
           <dt className='text-muted-foreground truncate'>
-            {t('Live traffic')} · {t('Fixed 15m')}
+            {t('Live traffic')} · {props.windowLabel}
           </dt>
           <dd className='font-mono tabular-nums'>
-            {props.liveTps != null && props.liveTps > 0
-              ? `${formatSpeed(props.liveTps)} tok/s`
-              : '—'}
+            {props.liveTps > 0 ? `${formatSpeed(props.liveTps)} tok/s` : '—'}
           </dd>
         </div>
       </dl>
@@ -225,40 +225,48 @@ function ChannelSpeedCard(props: {
 function IdleChannelChips(props: { items: ChannelSpeedItem[] }) {
   const { t } = useTranslation()
   if (props.items.length === 0) return null
+  // 默认折叠：空闲渠道是噪声，不该占着首屏。标题上给数量，想看再展开。
   return (
-    <div className='border-border/70 overflow-hidden rounded-lg border'>
-      <div className='bg-muted/25 flex items-center justify-between gap-2 px-3 py-2'>
-        <span className='text-xs font-medium'>{t('Idle channels')}</span>
-        <span className='text-muted-foreground text-[11px]'>
-          {props.items.length}
-        </span>
-      </div>
-      <div className='flex flex-wrap gap-1.5 p-3'>
-        {props.items.map((item) => {
-          const state = channelState(item)
-          return (
-            <span
-              key={item.channel}
-              className='bg-background inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs'
-            >
-              <span
-                className='max-w-48 truncate font-mono'
-                title={item.channel}
-              >
-                {item.channel}
-              </span>
-              <StatusBadge
-                label={t(state.label)}
-                variant={state.variant}
-                size='sm'
-                copyable={false}
-              />
-              <span className='text-muted-foreground font-mono'>—</span>
+    <Collapsible>
+      <div className='border-border/70 overflow-hidden rounded-lg border'>
+        <CollapsibleTrigger className='bg-muted/25 hover:bg-muted/40 flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors'>
+          <span className='text-xs font-medium'>
+            {t('Idle channels')}
+            <span className='text-muted-foreground ml-1 font-normal'>
+              ({props.items.length})
             </span>
-          )
-        })}
+          </span>
+          <ChevronDown className='text-muted-foreground size-3.5 shrink-0 transition-transform [&[data-panel-open]]:rotate-180' />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className='flex flex-wrap gap-1.5 p-3'>
+            {props.items.map((item) => {
+              const state = channelState(item)
+              return (
+                <span
+                  key={item.channel}
+                  className='bg-background inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs'
+                >
+                  <span
+                    className='max-w-48 truncate font-mono'
+                    title={item.channel}
+                  >
+                    {item.channel}
+                  </span>
+                  <StatusBadge
+                    label={t(state.label)}
+                    variant={state.variant}
+                    size='sm'
+                    copyable={false}
+                  />
+                  <span className='text-muted-foreground font-mono'>—</span>
+                </span>
+              )
+            })}
+          </div>
+        </CollapsibleContent>
       </div>
-    </div>
+    </Collapsible>
   )
 }
 
@@ -305,36 +313,11 @@ export function ChannelSpeedPanel() {
     meta: { errorToast: false },
   })
 
-  // 实时流量固定近 15 分钟，与 30s 的输出速度是两个口径。
-  const liveQuery = useQuery({
-    queryKey: [...QUERY_PREFIX, 'live-traffic', '15m'],
-    queryFn: () => {
-      const to = Math.floor(Date.now() / 1000)
-      return getChannelSpeed({
-        from: to - LIVE_TRAFFIC_WINDOW_SECONDS,
-        to,
-      })
-    },
-    staleTime: LIVE_TRAFFIC_REFRESH_MS / 2,
-    refetchInterval: LIVE_TRAFFIC_REFRESH_MS,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
-    meta: { errorToast: false },
-  })
-
   const items = query.data?.items ?? []
-  const liveItems = liveQuery.data?.items ?? []
-  const liveByChannel = new Map(
-    liveItems.map((item) => [
-      item.channel,
-      item.tokens_total / LIVE_TRAFFIC_WINDOW_SECONDS,
-    ])
-  )
-  const totalLiveTps =
-    liveItems.length > 0
-      ? liveItems.reduce((sum, item) => sum + item.tokens_total, 0) /
-        LIVE_TRAFFIC_WINDOW_SECONDS
-      : null
+  // 实时流量与输出速度同一个 30s 窗口：输入+输出 token / 窗口秒数。
+  const liveTpsOf = (item: ChannelSpeedItem) =>
+    item.tokens_total / windowSeconds
+  const totalLiveTps = items.reduce((sum, item) => sum + liveTpsOf(item), 0)
   const activeItems = items
     .filter((item) => item.requests > 0)
     .sort(
@@ -359,7 +342,7 @@ export function ChannelSpeedPanel() {
     0
   )
   const successRate = totalRequests > 0 ? totalSuccesses / totalRequests : null
-  const isFetching = query.isFetching || liveQuery.isFetching
+  const isFetching = query.isFetching
 
   return (
     <section
@@ -383,10 +366,7 @@ export function ChannelSpeedPanel() {
             size='sm'
             variant='outline'
             disabled={isFetching}
-            onClick={() => {
-              void query.refetch()
-              void liveQuery.refetch()
-            }}
+            onClick={() => void query.refetch()}
           >
             <RefreshCw
               className={cn('size-3.5', isFetching && 'animate-spin')}
@@ -435,8 +415,8 @@ export function ChannelSpeedPanel() {
               />
               <SummaryTile
                 label={t('Live traffic')}
-                value={totalLiveTps == null ? '—' : formatSpeed(totalLiveTps)}
-                caption='tok/s · 15m'
+                value={formatSpeed(totalLiveTps)}
+                caption='tok/s · 30s'
               />
               <SummaryTile
                 label={t('Requests')}
@@ -471,7 +451,7 @@ export function ChannelSpeedPanel() {
                     maxSpeed={maxSpeed}
                     outputSpeed={item.output_tokens_per_second}
                     windowSeconds={windowSeconds}
-                    liveTps={liveByChannel.get(item.channel) ?? null}
+                    liveTps={liveTpsOf(item)}
                     windowLabel='30s'
                   />
                 ))}
@@ -483,7 +463,7 @@ export function ChannelSpeedPanel() {
             <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-[11px]'>
               <span>
                 {t(
-                  'Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.'
+                  'Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window.'
                 )}
               </span>
               {query.dataUpdatedAt > 0 && (
