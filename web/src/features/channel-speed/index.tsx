@@ -229,14 +229,14 @@ function IdleChannelChips(props: { items: ChannelSpeedItem[] }) {
   return (
     <Collapsible>
       <div className='border-border/70 overflow-hidden rounded-lg border'>
-        <CollapsibleTrigger className='bg-muted/25 hover:bg-muted/40 flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors'>
+        <CollapsibleTrigger className='group bg-muted/25 hover:bg-muted/40 flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors'>
           <span className='text-xs font-medium'>
             {t('Idle channels')}
             <span className='text-muted-foreground ml-1 font-normal'>
               ({props.items.length})
             </span>
           </span>
-          <ChevronDown className='text-muted-foreground size-3.5 shrink-0 transition-transform [&[data-panel-open]]:rotate-180' />
+          <ChevronDown className='text-muted-foreground size-3.5 shrink-0 transition-transform group-data-[panel-open]:rotate-180' />
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className='flex flex-wrap gap-1.5 p-3'>
