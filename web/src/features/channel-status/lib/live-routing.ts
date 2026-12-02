@@ -207,6 +207,89 @@ export function laneMemberCount(lane: PBRLaneSummary): number {
   )
 }
 
+/**
+ * 成员卡固定高度与行距（px）。
+ *
+ * 成员卡由两行文本（渠道名 + 上游模型）和右侧状态组成；两行的高度是稳定的，
+ * 这里把行高钉成 62px（`MemberRows` 用 inline min-height 落实），行距 8px。
+ * 平铺后卡片高度只由「全局成员数」决定，与选中车道无关。
+ */
+export const MEMBER_ROW_HEIGHT = 62
+export const MEMBER_ROW_GAP = 8
+
+/** 一条车道按选路顺序排好的成员行（magpie 的 group 行）。 */
+export interface LaneMemberRows {
+  lane: string
+  rows: LiveMemberRow[]
+}
+
+/**
+ * 所有车道的成员行：每条车道各自解析运行态与顺序（顺序属于车道）。
+ * 快照未到的车道退回摘要顺序，成员组保持单行。
+ */
+export function laneMemberRows(params: {
+  lanes: readonly PBRLaneSummary[]
+  snapshots: ReadonlyMap<string, LaneHealthSnapshot>
+  now: number
+}): LaneMemberRows[] {
+  return params.lanes.map((lane) => ({
+    lane: lane.name,
+    rows: buildMemberRows({
+      lane,
+      snapshot: params.snapshots.get(lane.name),
+      now: params.now,
+    }),
+  }))
+}
+
+/**
+ * 平铺成员列表：每个成员（渠道×模型）只出现一次，运行态共用。
+ *
+ * - 顺序取「首次出现」的车道顺序，切换选中车道时卡片不重排（高度与位置都稳定）；
+ * - 若成员也在选中车道里，用选中车道的运行态（`current` 是车道级标记）；
+ * - 不在选中车道的成员一律清掉 `current`——不能把别的车道正在用的成员说成
+ *   当前车道的当前成员；它们在 UI 里压暗，但共享状态仍然展示。
+ */
+export function flattenMembers(
+  byLane: readonly LaneMemberRows[],
+  selectedLane: string
+): {
+  rows: LiveMemberRow[]
+  dimmedKeys: Set<string>
+} {
+  const selectedRows =
+    byLane.find((lane) => lane.lane === selectedLane)?.rows ?? []
+  const selectedByKey = new Map(selectedRows.map((row) => [row.key, row]))
+  const seen = new Set<string>()
+  const rows: LiveMemberRow[] = []
+  for (const lane of byLane) {
+    for (const row of lane.rows) {
+      if (seen.has(row.key)) continue
+      seen.add(row.key)
+      const selected = selectedByKey.get(row.key)
+      if (selected) {
+        rows.push(selected)
+      } else if (row.state.current) {
+        // 别的车道的当前成员：保留共享状态，但去掉车道级的「当前」结论。
+        rows.push({
+          ...row,
+          state: {
+            ...row.state,
+            current: false,
+            kind: row.state.kind === 'current' ? 'ready' : row.state.kind,
+          },
+        })
+      } else {
+        rows.push(row)
+      }
+    }
+  }
+  const dimmedKeys = new Set(
+    rows.filter((row) => !selectedByKey.has(row.key)).map((row) => row.key)
+  )
+  return { rows, dimmedKeys }
+}
+
 /** 车道可用度：优先用运行态快照；没有快照时只报配置态可用的估算值。 */
 export function laneAvailability(
   lane: PBRLaneSummary,
@@ -301,7 +384,7 @@ export interface LanePolicy {
 
 export const LANE_POLICY_DEFAULTS = {
   cooldownSeconds: 60,
-  maxAttempts: 2,
+  maxAttempts: 3,
   affinitySeconds: 0,
 } as const
 

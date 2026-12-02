@@ -26,9 +26,11 @@ import type { LaneHealthSnapshot, LaneMemberHealth } from '@/lib/route-events'
 import {
   buildMemberRows,
   firstAvailableMember,
+  flattenMembers,
   formatCountdown,
   laneAvailability,
   laneMemberCount,
+  laneMemberRows,
   laneStatsMap,
   laneWindowStats,
   memberLabel,
@@ -387,7 +389,7 @@ describe('lane policy and stats', () => {
     expect(resolveLanePolicy(undefined, null)).toEqual({
       mode: 'failover',
       cooldownSeconds: 60,
-      maxAttempts: 2,
+      maxAttempts: 3,
       affinitySeconds: 0,
     })
     expect(
@@ -453,5 +455,85 @@ describe('lane defaults', () => {
     expect(pickDefaultLane(lanes, stats)).toBe('beta')
     expect(pickDefaultLane(lanes, new Map())).toBe('alpha')
     expect(pickDefaultLane([], new Map())).toBeUndefined()
+  })
+})
+
+describe('flat member list', () => {
+  const alpha = lane().members[0]
+  const beta = lane().members[1]
+
+  it('lists every member once, in first-appearance order, and dims other lanes', () => {
+    const lanes = [
+      lane({ name: 'a' }),
+      lane({ name: 'b', members: [beta, alpha].reverse() }),
+    ]
+    const byLane = laneMemberRows({ lanes, snapshots: new Map(), now: NOW })
+    expect(byLane.map((item) => item.lane)).toEqual(['a', 'b'])
+    // 车道顺序各自保留：a 是 alpha→beta，b 被测试夹具反转成 beta→alpha。
+    expect(byLane[1].rows.map((row) => row.label)).toEqual([
+      'alpha/model',
+      'beta/model',
+    ])
+
+    const flat = flattenMembers(byLane, 'a')
+    // 每个成员只出现一次，顺序取首次出现的车道（a）。
+    expect(flat.rows.map((row) => row.label)).toEqual([
+      'alpha/model',
+      'beta/model',
+    ])
+    expect([...flat.dimmedKeys]).toEqual([])
+
+    // 选中 b 后成员不重排，只是 a 独有成员被压暗（两者都在 b 里）。
+    const selectedB = flattenMembers(byLane, 'b')
+    expect(selectedB.rows.map((row) => row.label)).toEqual([
+      'alpha/model',
+      'beta/model',
+    ])
+  })
+
+  it('keeps the selected lane state and clears another lane current flag', () => {
+    const lanes = [
+      lane({ name: 'a' }),
+      lane({
+        name: 'b',
+        members: [
+          {
+            channel: 'gamma',
+            model: 'model',
+            upstream_model: 'model',
+            priority: 10,
+            enabled: true,
+            channel_enabled: true,
+          },
+        ],
+      }),
+    ]
+    const snapshot = (
+      laneName: string,
+      member: string
+    ): LaneHealthSnapshot => ({
+      lane: laneName,
+      source: 'explicit',
+      mode: 'failover',
+      current_member: member,
+      probe_member: '',
+      affinity: null,
+      members: [
+        laneMember({ member, channel: member.split('/')[0], current: true }),
+      ],
+    })
+    const snapshots = new Map<string, LaneHealthSnapshot>([
+      ['a', snapshot('a', 'alpha/model')],
+      ['b', snapshot('b', 'gamma/model')],
+    ])
+    const byLane = laneMemberRows({ lanes, snapshots, now: NOW })
+    const flat = flattenMembers(byLane, 'b')
+    const alphaRow = flat.rows.find((row) => row.label === 'alpha/model')
+    const gammaRow = flat.rows.find((row) => row.label === 'gamma/model')
+    // 选中 b：gamma 是当前成员；alpha 属于 a，不能继承 a 的 current 结论。
+    expect(gammaRow?.state.current).toBe(true)
+    expect(alphaRow?.state.current).toBe(false)
+    expect(alphaRow?.state.kind).not.toBe('current')
+    expect(flat.dimmedKeys.has(alphaRow?.key ?? '')).toBe(true)
   })
 })

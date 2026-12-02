@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { Check, CircleSlash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { ChannelSpeedItem } from '@/features/channel-speed/api'
@@ -24,6 +25,8 @@ import { cn } from '@/lib/utils'
 
 import {
   formatCountdown,
+  MEMBER_ROW_GAP,
+  MEMBER_ROW_HEIGHT,
   type LiveMemberRow,
   type MemberLiveKind,
 } from '../lib/live-routing'
@@ -76,9 +79,13 @@ function memberCardClass(state: {
 
 export interface MemberRowsProps {
   rows: LiveMemberRow[]
-  /** 当前车道强调色（用于选中排位与当前成员描边）。 */
+  /** 当前车道强调色（用于当前成员描边）。 */
   accent: string
-  registerRef: (key: string, el: HTMLDivElement | null) => void
+  /**
+   * 不属于当前选中车道的成员：状态照常展示（共享运行态），但整卡压暗。
+   * 顺序与位置仍然稳定，切换车道只改高亮，不重排也不改高度。
+   */
+  dimmedKeys?: ReadonlySet<string>
   /**
    * 选中请求的归属（`channel/upstream_model` 形态，与 attempts[].member 同源）：
    * - `answered`：真正回答了这个请求的成员；
@@ -93,7 +100,11 @@ export interface MemberRowsProps {
 }
 
 /**
- * 实时路由右栏：按路由顺序列出成员，右侧是运行态结论。
+ * 实时路由右栏：成员按 3 列横排（2026-12-02 用户裁决），右侧是运行态结论。
+ *
+ * 横排而不是竖排的原因：竖排时成员数直接决定卡片高度，切换车道（1 个 ↔ 3 个成员）
+ * 会把下面的故事区与请求列表顶来顶去。横排后成员行数只取决于「最多成员的车道」
+ * 占几行，卡片高度与当前车道无关；成员少的车道留空槽，不伪造成员。
  *
  * 状态文案与颜色只表达运行态事实：`available=false` 不等于故障，所以
  * 「冷却」「熔断」「探活」「人工停用」「渠道停用」必须分开写，不能合并成
@@ -161,14 +172,20 @@ export function MemberRows(props: MemberRowsProps) {
   }
 
   return (
-    <div className='flex flex-col gap-2' role='list'>
+    // 行高与行距由常量统一（见 lib/live-routing）：成员卡横向按 3 列铺开，
+    // 行数由「最多成员的车道」决定，行高固定，切换车道不会改变卡片高度。
+    <div
+      className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+      style={{ gap: MEMBER_ROW_GAP }}
+      role='list'
+    >
       {props.rows.map((row, index) => {
         const current = row.state.current
         const muted =
           row.state.kind === 'disabled' ||
           row.state.kind === 'channel-disabled' ||
           row.state.kind === 'lane-disabled'
-        // 归属标签与后端 `attempts[].member` 同源（`channel/所选模型`）；
+        // 归属标记与后端 `attempts[].member` 同源（`channel/所选模型`）；
         // 成员组没有单一所选模型，不参与判定（避免把整组错标成"回答了"）。
         const answered = row.label !== '' && row.label === props.answeredMember
         const bypassed =
@@ -181,26 +198,29 @@ export function MemberRows(props: MemberRowsProps) {
           ? 0
           : (props.speedByChannel.get(row.channel)?.output_tokens_per_second ??
             0)
+        const dimmed = props.dimmedKeys?.has(row.key) ?? false
         return (
           <div
             key={row.key}
             role='listitem'
-            ref={(el) => props.registerRef(row.key, el)}
             data-current={current || undefined}
             data-answered={answered || undefined}
             data-bypassed={bypassed || undefined}
             data-member={row.label || undefined}
+            data-dimmed={dimmed || undefined}
             // 稳定钩子：该成员的 30s 输出速度（验收脚本据此断言速度已内联；组行为空）。
             data-member-speed={row.group ? '' : formatTokenRate(speed)}
+            style={{ minHeight: MEMBER_ROW_HEIGHT }}
             className={cn(
-              'rounded-lg border px-3 py-2.5 transition-colors',
-              memberCardClass({ answered, current, muted })
+              'flex flex-col justify-center rounded-lg border px-2.5 py-2 transition-colors',
+              memberCardClass({ answered, current, muted }),
+              dimmed && 'opacity-55'
             )}
           >
-            <div className='flex min-w-0 items-center gap-2.5'>
+            <div className='flex min-w-0 items-center gap-2'>
               <span
                 aria-hidden='true'
-                className='border-border/70 text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-full border text-[11px] tabular-nums'
+                className='border-border/70 text-muted-foreground flex size-5 shrink-0 items-center justify-center rounded-full border text-[10px] tabular-nums'
                 style={
                   current
                     ? { borderColor: props.accent, color: props.accent }
@@ -211,11 +231,31 @@ export function MemberRows(props: MemberRowsProps) {
               </span>
               <ChannelAvatar name={row.channel} />
               <span className='min-w-0 flex-1'>
-                <span className='block truncate text-sm font-medium'>
-                  {row.channel}
+                <span className='flex min-w-0 items-center gap-1'>
+                  <span className='truncate text-sm font-medium'>
+                    {row.channel}
+                  </span>
+                  {/*
+                   * 归属徽章收成图标（横排卡只有 ~300px，长文案会把状态挤出卡片）；
+                   * 文案保留在 aria-label/title，读屏与悬浮都能拿到。
+                   */}
+                  {answered && (
+                    <Check
+                      role='img'
+                      aria-label={t('Answered this request')}
+                      className='size-3 shrink-0 text-[var(--tone-success-text)]'
+                    />
+                  )}
+                  {bypassed && (
+                    <CircleSlash2
+                      role='img'
+                      aria-label={t('Bypassed')}
+                      className='text-muted-foreground size-3 shrink-0'
+                    />
+                  )}
                 </span>
                 <span
-                  className='text-muted-foreground block truncate font-mono text-[11px]'
+                  className='text-muted-foreground block truncate font-mono text-[10px]'
                   title={row.upstreamModel}
                 >
                   {row.group
@@ -223,42 +263,33 @@ export function MemberRows(props: MemberRowsProps) {
                     : row.upstreamModel || '-'}
                 </span>
               </span>
-              <span className='flex shrink-0 flex-col items-end gap-1'>
-                <span className='flex items-baseline gap-1.5 text-xs whitespace-nowrap'>
-                  <span
-                    className={cn('text-right', statusTone(row.state.kind))}
-                    title={
-                      row.state.kind === 'rejected'
-                        ? t(
-                            'Upstream rejected the request (not a channel fault).'
-                          )
-                        : undefined
-                    }
-                  >
-                    {statusLabel(row)}
-                    {countdown !== null && (
-                      <span className='ml-1 tabular-nums'>
-                        {formatCountdown(countdown)}
-                      </span>
-                    )}
-                  </span>
-                  {speed > 0 && (
-                    <span
-                      className='text-muted-foreground text-[11px] tabular-nums'
-                      title={t('Output speed')}
-                    >
-                      {formatTokenRate(speed)}
+              <span className='flex shrink-0 flex-col items-end gap-0.5 text-[11px]'>
+                <span
+                  className={cn(
+                    'text-right whitespace-nowrap',
+                    statusTone(row.state.kind)
+                  )}
+                  title={
+                    row.state.kind === 'rejected'
+                      ? t(
+                          'Upstream rejected the request (not a channel fault).'
+                        )
+                      : undefined
+                  }
+                >
+                  {statusLabel(row)}
+                  {countdown !== null && (
+                    <span className='ml-1 tabular-nums'>
+                      {formatCountdown(countdown)}
                     </span>
                   )}
                 </span>
-                {answered && (
-                  <span className='border-success/40 bg-success/15 rounded-full border px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-success-text)]'>
-                    {t('Answered this request')}
-                  </span>
-                )}
-                {bypassed && (
-                  <span className='border-border/70 text-muted-foreground rounded-full border px-1.5 py-0.5 text-[10px]'>
-                    {t('Bypassed')}
+                {speed > 0 && (
+                  <span
+                    className='text-muted-foreground text-[10px] tabular-nums'
+                    title={t('Output speed')}
+                  >
+                    {formatTokenRate(speed)}
                   </span>
                 )}
               </span>
