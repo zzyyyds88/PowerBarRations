@@ -619,6 +619,11 @@ type LaneRuntime struct {
 - **滚动窗口失败率证据**（design-v1 §7.5）：窗口内样本数 ≥ `circuit_rolling_min_samples`（默认 8）且失败率 ≥ `circuit_rolling_failure_rate`（默认 0.8）时同样打开；与累计阈值**取或**。**429 不进入滚动窗口**（不 `recordOutcome(false)`），避免"持续限流把熔断拉响"。
 - **按错误类型的连续失败次数（`circuit_allowed_fails`）**：每一类错误可单独配置"连续失败几次即打开"，默认 `hard_auth=2`、`hard_quota=2`、`soft_transient=4`、`timeout=4`、`bad_response=3`；与累计阈值、滚动失败率**取或**。**记录某一类失败时清空其他类的连续计数**（严格“连续”），成功一次即清零该类计数。默认值刻意让硬故障更快开断。**`soft_rate_limit` 不在本机制内**：429 不计熔断分、不计入 `FailsByKind`（§4.1.1），因此 `circuit_allowed_fails` 里的 `soft_rate_limit` 键仅为兼容既有配置而保留，**不生效**（写入被接受但无行为）。
 - `open`：持续 `circuit_open_seconds`（默认取该成员冷却时长）。期间该成员等价于"冷却中"，被选择算法跳过。
+  - **回避上限默认 120 秒（2 分钟，2026-12-02 裁决，原 1800）**：重复打开时按
+    `open_seconds × 2^k` 退避，封顶到 `circuit_max_open_seconds`（默认 120）。自用单节点网关里，
+    30 分钟拉黑只会在上游已恢复时继续吃 503；2 分钟意味着坏渠道每 2 分钟被半开探测一次，
+    代价是持续损坏的渠道会被更频繁地试探（每次仅一个探测请求）。需要更保守时经
+    `PUT /api/system/options` 调大该键，上界仍是 604800 秒。
 - **到期未探测的投影（2026-12-01 修）**：`OpenUntil` 到期后，下一次选路才会把该成员按 `half_open` 放行探测；如果期间没有请求选中它，存储条目仍是 `State=open`。**Health/SSE 必须按时间投影为 `half_open`**（`available=true`、`circuit_open_until=null`），不得继续显示 `open`，也不得为了展示改写存储状态。`circuit` 字段表达"当前有效的熔断结论"，不是历史状态——否则高优先级成员持续成功时，低优先级成员的过期 `open` 会永久挂在控制台上，被误读成"仍在熔断"。
 - `half_open`：到期后放开**一个**探测请求（取得 `ProbeLease`，与冷却探测共用机制）。
   - **连续成功 `circuit_half_open_successes` 次（默认 2）才回到 `closed`**；单次成功只解除本次冷却，仍保持半开继续探测。这样上游抖动时不会在一次成功后就恢复全量流量、下一分钟又熔断。

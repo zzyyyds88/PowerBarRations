@@ -1104,7 +1104,7 @@ curl -s -X PUT $PBR/api/system/options \
     "automatic_disable_keywords": ["arrearage", "insufficient balance", "..."],
     "circuit_failure_threshold": 5,
     "circuit_open_seconds": 60,
-    "circuit_max_open_seconds": 1800,
+    "circuit_max_open_seconds": 120,
     "log_retention_days": 30,
     "probe_concurrency": 4,
     "lane_defaults": {
