@@ -89,7 +89,7 @@ func TestGetPreferredModelOwnerChannelTypes(t *testing.T) {
 			name: "disabled channels are ignored",
 			setup: func(t *testing.T) {
 				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeCodex, common.ChannelStatusManuallyDisabled)
-				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeOpenAI, common.ChannelStatusAutoDisabled)
+				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeOpenAI, 3)
 			},
 			groups: []string{"default"},
 			found:  false,

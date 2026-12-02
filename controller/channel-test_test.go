@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/zzyyyds88/PowerBarRations/common"
 	"github.com/zzyyyds88/PowerBarRations/constant"
 	"github.com/zzyyyds88/PowerBarRations/relaykit/dto"
 	"github.com/zzyyyds88/PowerBarRations/relaykit/types"
@@ -15,57 +14,35 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 自动健康检查的失败/禁用判定：慢响应/本地构造失败只计失败；凭据/额度
-// 故障即使同时带 localErr（testChannel 的真实失败形状）也必须禁用。
-// 修改进程级 AutomaticDisableChannelEnabled，测试之间必须串行；
-// 禁止对本文件用例加 t.Parallel。
-func TestEvaluateChannelTestSeparatesSlowAndLocalFailuresFromDisable(t *testing.T) {
-	previous := common.AutomaticDisableChannelEnabled
-	common.AutomaticDisableChannelEnabled = true
-	t.Cleanup(func() { common.AutomaticDisableChannelEnabled = previous })
-
+// 自动健康检查只产出健康证据（失败计数），**不再写渠道状态**：渠道
+// auto-disable 状态机已在 M7 物理删除（design-v1 §19.3）。慢响应仍按失败计，
+// localErr（测试没跑起来）也计失败，但两者都不产生任何状态写回。
+func TestEvaluateChannelTestOnlyProducesFailureEvidence(t *testing.T) {
 	t.Run("localErr only counts as failure", func(t *testing.T) {
-		err, ban := evaluateChannelTest(testResult{localErr: errors.New("unsupported channel type")}, 10, 1000)
+		err := evaluateChannelTest(testResult{localErr: errors.New("unsupported channel type")}, 10, 1000)
 		assert.Nil(t, err)
-		assert.False(t, ban)
 	})
 
-	t.Run("slow success is a failure but not a ban", func(t *testing.T) {
-		err, ban := evaluateChannelTest(testResult{}, 5000, 1000)
+	t.Run("slow success is a failure, not a status write", func(t *testing.T) {
+		err := evaluateChannelTest(testResult{}, 5000, 1000)
 		require.NotNil(t, err)
 		assert.Equal(t, types.ErrorCodeChannelResponseTimeExceeded, err.GetErrorCode())
-		assert.False(t, ban)
 	})
 
-	t.Run("timeout is not a ban", func(t *testing.T) {
+	t.Run("timeout passes through as the test error", func(t *testing.T) {
 		timeoutErr := types.NewOpenAIError(
 			errors.New("upstream timeout: "+context.DeadlineExceeded.Error()),
 			types.ErrorCode(""), http.StatusGatewayTimeout,
 		)
-		_, ban := evaluateChannelTest(testResult{newAPIError: timeoutErr}, 10, 1000)
-		assert.False(t, ban)
+		err := evaluateChannelTest(testResult{newAPIError: timeoutErr}, 10, 1000)
+		assert.Same(t, timeoutErr, err)
 	})
 
-	t.Run("credential failure still bans", func(t *testing.T) {
-		authErr := types.NewOpenAIError(errors.New("invalid api key"), types.ErrorCode(""), http.StatusUnauthorized)
-		_, ban := evaluateChannelTest(testResult{newAPIError: authErr}, 10, 1000)
-		assert.True(t, ban)
-	})
-
-	// testChannel 的真实失败路径同时设置 localErr 与 newAPIError（尤其
-	// SetupContext 取不到 key）；凭据故障不能因 localErr 非空而漏掉禁用。
-	t.Run("credential failure with localErr still bans", func(t *testing.T) {
-		authErr := types.NewOpenAIError(errors.New("no available key"), types.ErrorCodeChannelNoAvailableKey, http.StatusInternalServerError)
-		_, ban := evaluateChannelTest(testResult{localErr: authErr, newAPIError: authErr}, 10, 1000)
-		assert.True(t, ban)
-	})
-
-	// 本地构造失败（不支持的类型/无效 api type）是 5xx，不属于禁用白名单。
-	t.Run("local construction failure does not ban", func(t *testing.T) {
+	t.Run("local construction failure passes through", func(t *testing.T) {
 		localErr := errors.New("unsupported channel type")
 		apiErr := types.NewError(localErr, types.ErrorCodeInvalidApiType)
-		_, ban := evaluateChannelTest(testResult{localErr: localErr, newAPIError: apiErr}, 10, 1000)
-		assert.False(t, ban)
+		err := evaluateChannelTest(testResult{localErr: localErr, newAPIError: apiErr}, 10, 1000)
+		assert.Same(t, apiErr, err)
 	})
 }
 

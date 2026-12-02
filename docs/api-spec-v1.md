@@ -444,7 +444,7 @@
 
 > **根路径文档页不属于 OpenAPI 契约面**：`GET /doc`（面向 AI 的管理 API 手册，`text/markdown`；浏览器 `Accept: text/html` 时返回说明页）、`GET /llms.txt`（与 `/doc` 同源的纯文本手册）、`GET /doc/ui`（复用 Scalar 的交互式文档，指向 `/api/openapi.json`）三者**免鉴权**、返回手册/UI 页面而非可被工具解析的资源，因此**刻意不登记进 `openapi.json`**（其 `servers` 只声明 `/api`）。该边界由 `router/openapi_coverage_test.go` 的 `TestDocRoutesAreOutsideOpenAPI` 固化：三者必须已注册、且不得出现在 openapi 中。
 | GET | `/api/system/options` | 全局选项 |
-| PUT | `/api/system/options` | 更新全局选项（按字段部分更新：body 中缺席的键保持原值）。可写键：`circuit_failure_threshold`、`circuit_open_seconds`、`circuit_max_open_seconds`、`circuit_rolling_min_samples`、`circuit_rolling_failure_rate`、`circuit_half_open_successes`、`circuit_allowed_fails`（按错误类型的连续失败容忍次数，键为 `hard_auth`/`hard_quota`/`soft_transient`/`timeout`/`bad_response`；**`soft_rate_limit` 键仅为兼容保留、不生效**，429 不计熔断分，见 routing-spec §4.1.1）、`upstream_burst_threshold`、`upstream_burst_window_seconds`、`reject_streak_threshold`（连续“配置可疑”拒绝达到该次数写短期冷却，默认 5，取值 1–1000，见 routing-spec §4.1.3）、`reject_cooldown_seconds`（该冷却时长，默认 300，取值 1–86400）、`log_retention_days`、`probe_concurrency`、`automatic_enable_channel_enabled`、`automatic_disable_channel_enabled`、`automatic_disable_keywords`、**`lane_defaults`**（默认六键，见 §4.2；只影响新建车道与未显式配置的车道） |
+| PUT | `/api/system/options` | 更新全局选项（按字段部分更新：body 中缺席的键保持原值）。可写键：`circuit_failure_threshold`、`circuit_open_seconds`、`circuit_max_open_seconds`、`circuit_rolling_min_samples`、`circuit_rolling_failure_rate`、`circuit_half_open_successes`、`circuit_allowed_fails`（按错误类型的连续失败容忍次数，键为 `hard_auth`/`hard_quota`/`soft_transient`/`timeout`/`bad_response`；**`soft_rate_limit` 键仅为兼容保留、不生效**，429 不计熔断分，见 routing-spec §4.1.1）、`upstream_burst_threshold`、`upstream_burst_window_seconds`、`reject_streak_threshold`（连续“配置可疑”拒绝达到该次数写短期冷却，默认 5，取值 1–1000，见 routing-spec §4.1.3）、`reject_cooldown_seconds`（该冷却时长，默认 300，取值 1–86400）、`log_retention_days`、`probe_concurrency`、`automatic_disable_keywords`（错误分类关键词，只影响成员冷却档位；M7 起不再有 `automatic_enable_channel_enabled` / `automatic_disable_channel_enabled` / `automatic_disable_status_codes`）、**`lane_defaults`**（默认六键，见 §4.2；只影响新建车道与未显式配置的车道） |
 
 ### 5.2 车道
 
@@ -531,7 +531,7 @@
 | GET | `/api/system/options/all` | **完整**系统选项（站点/内容/运维）；成功 `{"items":[{"key":"..","value":".."}]}`。敏感后缀键（`*Token`/`*Secret`/`*Key`/`*secret`/`*api_key`）不返回；`PBRWebhookTargets` 的 `secret` 按 `/api/webhooks` 同一掩码规则处理后返回，**明文 secret 只经专用写接口接收，不从任何读接口回显** |
 | PUT | `/api/system/options/all` | 更新**单个**系统选项：body `{key: string, value: any}`（与基座同形，非子集对象）；成功 `{"key":"..","updated":true}`；值校验失败 → 422 `validation_failed` |
 
-> 自动禁用口径：只有 `hard_auth` / `hard_quota` 可触发渠道自动禁用（`AutomaticDisableChannelEnabled` + 渠道 `auto_ban`）；429/5xx/超时一律不触发。`ChannelDisableThreshold` 只影响定时渠道测试的**失败计数**（超过阈值记为失败），不构成禁用依据；手工 `POST /api/channels/{id}/test` 不应用该阈值。
+> 自动禁用口径（M7 起）：**不存在渠道级自动禁用**。渠道 `status` 只有 `1`（启用）/`2`（手动停用）两值，`3` 不再产生；`hard_auth`/`hard_quota` 只决定该成员的长冷却档位，429/5xx/超时按各自软故障语义处理。`ChannelDisableThreshold` 只影响定时渠道巡检的**失败计数**（超过阈值记为失败），不写渠道状态；手工 `POST /api/channels/{id}/test` 不应用该阈值。
 
 | GET | `/api/system-tasks` | 系统任务列表；成功 `{"items":[...],"next_cursor":null}` |
 | GET | `/api/system-tasks/current` | 某类型当前运行中的任务：**必须带** `?type=`（`log_cleanup` / `channel_test` / `model_update` / `async_task_poll` / `file_cleanup`）；成功 `{"task":<对象或 null>}`；缺 `type` → 400 |
@@ -1099,8 +1099,6 @@ curl -s -X PUT $PBR/api/system/options \
   -H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json' \
   -d '{
     "automatic_disable_keywords": ["arrearage", "insufficient balance", "..."],
-    "automatic_disable_channel_enabled": true,
-    "automatic_enable_channel_enabled": true,
     "circuit_failure_threshold": 5,
     "circuit_open_seconds": 60,
     "circuit_max_open_seconds": 1800,

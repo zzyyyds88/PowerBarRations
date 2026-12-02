@@ -61,12 +61,17 @@
 - 文件固定到 magpie 使用的 Hugging Face revision 与 SHA-256；默认从 `hf-mirror.com` 下载（可用
   `PBR_PII_MODEL_BASE_URL` 指向官方源或内网镜像），首次启用时下载到
   `<SQLITE_PATH 所在目录>/privacy/astrlink-guard/<revision>/`，三个文件全部校验后才算可用。
-- **官方 Docker 镜像内置模型**：构建期把工作区已下载的
-  `privacy/astrlink-guard/<revision>/` 三个文件逐个校验 SHA-256 后放到
-  `/app/privacy/astrlink-guard/<revision>/`，镜像默认
-  `PBR_PII_MODEL_DIR=/app/privacy/astrlink-guard/<revision>`；启用模型不需要运行时网络。
-  部署方可用 `-e PBR_PII_MODEL_DIR=...` 改回数据卷或自定义预置目录。模型文件不进入 Git，
-  发布脚本会在构建前检查它们是否存在。
+- **镜像默认不内置模型**：干净 clone 直接 `docker build` 即可成功，镜像内不含模型文件，
+  `PBR_PII_MODEL_DIR` 为空 → 运行时回落到数据卷（`<SQLITE_PATH 所在目录>/privacy/...`），
+  由控制台按需下载。模型文件不进入 Git。
+- **可选内置**：需要镜像自带模型（离线部署、启用即用）时必须显式开启：
+  `PBR_EMBED_PII_MODEL=1` + `PBR_PII_MODEL_SRC=<构建上下文内的模型目录>` +
+  `PBR_PII_MODEL_DIR=/app/privacy/astrlink-guard/<revision>`。构建期把该目录的三个文件逐个
+  校验存在性、非空与 SHA-256 后放到 `/app/privacy/astrlink-guard/<revision>/`；启用模型不需要
+  运行时网络。仓库内被追踪的占位目录 `pii-model/` 是默认 COPY 源（不含模型文件，可把三个文件
+  放进去或让 `PBR_PII_MODEL_SRC` 指向仓库内其他目录）；`deploy/release.sh` 在构建前做同一校验
+  （缺失即失败），不内置时显式打印 SKIP。部署方仍可用 `-e PBR_PII_MODEL_DIR=...` 改回数据卷或
+  自定义预置目录。
 - `PBR_PII_MODEL_DIR` 可指向预置目录（离线/内网部署）；目录内文件名与校验和必须一致。
 - 同时最多 2 个请求使用模型；单次模型调用 2 秒预算，超出后已读部分生效、其余交给规则，
   请求继续（`model` 状态记为 `partial`）。

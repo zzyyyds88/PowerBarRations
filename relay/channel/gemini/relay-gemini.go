@@ -412,7 +412,6 @@ func GeminiChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 			)
 		}
 
-		service.ResetStatusCode(newAPIError, c.GetString("status_code_mapping"))
 
 		// 不再自写错误响应后返回 nil：那会让 controller 记 success=true、触发
 		// OnSuccess 并把这次失败从运行态抹掉（ADR 0013 第 8 条）。交回错误，

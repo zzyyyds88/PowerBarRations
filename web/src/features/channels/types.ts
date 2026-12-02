@@ -52,8 +52,6 @@ export const channelSchema = z.object({
   models: z.string().default(''),
   used_quota: z.number().default(0),
   model_mapping: z.string().nullish(),
-  status_code_mapping: z.string().nullish(),
-  auto_ban: z.number().nullish(),
   other_info: z.string().default(''),
   tag: z.string().nullish(),
   setting: z.string().nullish(),
@@ -297,7 +295,6 @@ export interface MultiKeyStatusResponse {
   total_pages: number
   enabled_count: number
   manual_disabled_count: number
-  auto_disabled_count: number
 }
 
 // ============================================================================
@@ -359,7 +356,7 @@ export interface MultiKeyManageParams {
   key_index?: number
   page?: number
   page_size?: number
-  status?: number // 1=enabled, 2=manual_disabled, 3=auto_disabled
+  status?: number // 1=enabled, 2=manual_disabled（M7：auto_disabled 已删除）
 }
 
 export interface BatchDeleteParams {
@@ -391,9 +388,7 @@ export interface ChannelFormData {
   models: string
   model_mapping?: string
   test_model?: string
-  auto_ban?: number
   status: number
-  status_code_mapping?: string
   tag?: string
   remark?: string
   setting?: string

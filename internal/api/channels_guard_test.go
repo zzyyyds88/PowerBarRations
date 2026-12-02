@@ -39,7 +39,7 @@ func TestPutChannelWithoutEnabledPreservesRuntimeStatusAndKeyState(t *testing.T)
 		Group: "default", Models: "m",
 		ChannelInfo: model.ChannelInfo{
 			IsMultiKey:             true,
-			MultiKeyStatusList:     map[int]int{0: common.ChannelStatusAutoDisabled},
+			MultiKeyStatusList:     map[int]int{0: common.ChannelStatusManuallyDisabled},
 			MultiKeyDisabledReason: map[int]string{0: "upstream auth failed"},
 		},
 	}
@@ -51,7 +51,7 @@ func TestPutChannelWithoutEnabledPreservesRuntimeStatusAndKeyState(t *testing.T)
 	updated, err := model.GetChannelById(ch.Id, true)
 	require.NoError(t, err)
 	assert.Equal(t, common.ChannelStatusManuallyDisabled, updated.Status)
-	assert.Equal(t, common.ChannelStatusAutoDisabled, updated.ChannelInfo.MultiKeyStatusList[0])
+	assert.Equal(t, common.ChannelStatusManuallyDisabled, updated.ChannelInfo.MultiKeyStatusList[0])
 	assert.Equal(t, "upstream auth failed", updated.ChannelInfo.MultiKeyDisabledReason[0])
 }
 

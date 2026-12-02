@@ -16,9 +16,7 @@ type MonitorSetting struct {
 }
 
 const (
-	ChannelTestModeScheduledAll    = "scheduled_all"
-	ChannelTestModeAutoBanOnly     = "auto_ban_only"
-	ChannelTestModePassiveRecovery = "passive_recovery"
+	ChannelTestModeScheduledAll = "scheduled_all"
 
 	ChannelTestConcurrencyOptionKey = "monitor_setting.channel_test_concurrency"
 	DefaultChannelTestConcurrency   = 1
@@ -53,11 +51,10 @@ func GetMonitorSetting() *MonitorSetting {
 			monitorSetting.AutoTestChannelEnabled = parsed
 		}
 	}
-	switch monitorSetting.ChannelTestMode {
-	case ChannelTestModeAutoBanOnly, ChannelTestModePassiveRecovery:
-	default:
-		monitorSetting.ChannelTestMode = ChannelTestModeScheduledAll
-	}
+	// M7（design-v1 §19.3）：`auto_ban_only` / `passive_recovery` 是 auto-disable
+	// 渠道状态机的巡检模式，随状态机一并物理删除；历史配置值一律回落为
+	// scheduled_all，不保留兼容分支。
+	monitorSetting.ChannelTestMode = ChannelTestModeScheduledAll
 	monitorSetting.ChannelTestConcurrency = NormalizeChannelTestConcurrency(monitorSetting.ChannelTestConcurrency)
 	return &monitorSetting
 }

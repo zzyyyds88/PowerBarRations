@@ -26,12 +26,10 @@ type ChannelFormErrorMap = Partial<
 
 const ADVANCED_SETTINGS_FIELDS = new Set<FieldPath<ChannelFormValues>>([
   'test_model',
-  'auto_ban',
   'tag',
   'remark',
   'param_override',
   'header_override',
-  'status_code_mapping',
   'advanced_custom',
   'force_format',
   'thinking_to_content',

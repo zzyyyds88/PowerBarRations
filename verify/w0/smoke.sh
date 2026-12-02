@@ -80,7 +80,7 @@ curl -s "${H_ADMIN[@]}" -X POST -d '{
   "mode":"single",
   "channel":{"name":"w0-fake","type":1,"key":"sk-w0-test",
     "base_url":"http://127.0.0.1:'"$UPSTREAM_PORT"'","models":"test-model",
-    "group":"default","status":1,"priority":1,"weight":1,"auto_ban":0}
+    "group":"default","status":1}
 }' "http://127.0.0.1:$PORT/api/channel/" | head -c 400; echo
 
 echo "--- 8) 建 PBR 客户端密钥"

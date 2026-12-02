@@ -39,13 +39,14 @@ func TestUpdateChannelStatusPersistsMultiKeyState(t *testing.T) {
 	}
 	require.NoError(t, DB.Create(&channel).Error)
 
-	changed := UpdateChannelStatus(channel.Id, "key-a", common.ChannelStatusAutoDisabled, "provider rejected key")
+	changed := UpdateChannelStatus(channel.Id, "key-a", common.ChannelStatusManuallyDisabled, "provider rejected key")
 	require.True(t, changed)
 
 	var stored Channel
 	require.NoError(t, DB.First(&stored, channel.Id).Error)
+	// M7：key 级停用不改写渠道 status（渠道没有第二套自动禁用状态）。
 	assert.Equal(t, common.ChannelStatusEnabled, stored.Status)
-	assert.Equal(t, common.ChannelStatusAutoDisabled, stored.ChannelInfo.MultiKeyStatusList[0])
+	assert.Equal(t, common.ChannelStatusManuallyDisabled, stored.ChannelInfo.MultiKeyStatusList[0])
 	assert.Equal(t, "provider rejected key", stored.ChannelInfo.MultiKeyDisabledReason[0])
 	assert.NotZero(t, stored.ChannelInfo.MultiKeyDisabledTime[0])
 	assert.Equal(t, 1, stored.ChannelInfo.MultiKeyPollingIndex)

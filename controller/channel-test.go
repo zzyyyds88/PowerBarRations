@@ -923,39 +923,31 @@ func TestChannel(c *gin.Context) {
 
 // channelTestSummary records the outcome of one channel test cycle so the
 // system task can persist a per-run result for history.
+//
+// M7（design-v1 §19.3）：渠道 auto-disable 状态机已物理删除，巡检结果只产出
+// 健康证据（成功/失败计数），**不再写渠道 status**，因此没有 disabled/enabled
+// 计数。
 type channelTestSummary struct {
 	Tested    int `json:"tested"`
 	Succeeded int `json:"succeeded"`
 	Failed    int `json:"failed"`
-	Disabled  int `json:"disabled"`
-	Enabled   int `json:"enabled"`
 }
 
-// evaluateChannelTest 把一次测试结果折算为失败原因与禁用判定。
+// evaluateChannelTest 把一次测试结果折算为失败原因。
 //
-// 禁用只由 service.ShouldDisableChannel 的分类白名单决定（hard_auth/hard_quota）；
-// localErr（测试没跑起来）与慢响应只影响失败计数，不能成为禁用依据。
-func evaluateChannelTest(result testResult, milliseconds, disableThreshold int64) (*types.NewAPIError, bool) {
+// localErr（测试没跑起来）与慢响应只影响失败计数，不构成禁用依据；慢响应
+// （超过 ChannelDisableThreshold）仍按失败计。
+func evaluateChannelTest(result testResult, milliseconds, disableThreshold int64) *types.NewAPIError {
 	newAPIError := result.newAPIError
-	shouldBanChannel := false
-	if newAPIError != nil {
-		// 不能因 localErr != nil 跳过判定：testChannel 的真实失败路径通常
-		// **同时**设置 localErr 与 newAPIError（SetupContext 失败、DoRequest/
-		// DoResponse 失败等）。禁用仍只由分类白名单决定，本地构造的 5xx/
-		// 慢响应不会命中 hard_auth/hard_quota。
-		shouldBanChannel = service.ShouldDisableChannel(newAPIError)
-	}
-	if result.localErr == nil && newAPIError == nil &&
-		common.AutomaticDisableChannelEnabled && milliseconds > disableThreshold {
+	if result.localErr == nil && newAPIError == nil && milliseconds > disableThreshold {
 		err := fmt.Errorf("响应时间 %.2fs 超过阈值 %.2fs", float64(milliseconds)/1000.0, float64(disableThreshold)/1000.0)
 		newAPIError = types.NewOpenAIError(err, types.ErrorCodeChannelResponseTimeExceeded, http.StatusRequestTimeout)
 	}
-	return newAPIError, shouldBanChannel
+	return newAPIError
 }
 
-func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, testUserID int, allowDisable bool, disableThreshold int64) channelTestSummary {
+func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, testUserID int, disableThreshold int64) channelTestSummary {
 	summary := channelTestSummary{}
-	isChannelEnabled := channel.Status == common.ChannelStatusEnabled
 	tik := time.Now()
 	result := testChannel(ctx, channel, testUserID, "", "", shouldUseStreamForAutomaticChannelTest(channel))
 	milliseconds := time.Since(tik).Milliseconds()
@@ -965,24 +957,14 @@ func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, test
 
 	summary.Tested++
 
-	newAPIError, shouldBanChannel := evaluateChannelTest(result, milliseconds, disableThreshold)
+	newAPIError := evaluateChannelTest(result, milliseconds, disableThreshold)
 
 	// localErr 是"这条测试没跑起来"（不支持的类型、构造请求失败等），
-	// 不是渠道健康样本：必须计失败，但不能据此禁用渠道。
+	// 不是渠道健康样本：只计失败，不改渠道状态。
 	if result.localErr != nil || newAPIError != nil {
 		summary.Failed++
 	} else {
 		summary.Succeeded++
-	}
-
-	if allowDisable && isChannelEnabled && shouldBanChannel && channel.GetAutoBan() {
-		processChannelError(result.context, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, nil)
-		summary.Disabled++
-	}
-
-	if result.localErr == nil && !isChannelEnabled && service.ShouldEnableChannel(newAPIError, channel.Status) {
-		service.EnableChannel(channel.Id, common.GetContextKeyString(result.context, constant.ContextKeyChannelKey), channel.Name)
-		summary.Enabled++
 	}
 
 	// 慢响应但上游成功时仍记录真实耗时；上游失败的耗时不是速度样本。
@@ -1075,8 +1057,6 @@ func runChannelTestWorkers(
 		summary.Tested += result.Tested
 		summary.Succeeded += result.Succeeded
 		summary.Failed += result.Failed
-		summary.Disabled += result.Disabled
-		summary.Enabled += result.Enabled
 		processed++
 		if report != nil && ctx.Err() == nil {
 			report(processed, total)
@@ -1088,7 +1068,7 @@ func runChannelTestWorkers(
 // performChannelTests runs channel health checks with the configured bounded
 // concurrency and honors cancellation when a system-task runner loses its
 // lease.
-func performChannelTests(ctx context.Context, channels []*model.Channel, testUserID int, allowDisable bool, concurrency int, report func(processed, total int)) channelTestSummary {
+func performChannelTests(ctx context.Context, channels []*model.Channel, testUserID int, concurrency int, report func(processed, total int)) channelTestSummary {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -1101,7 +1081,7 @@ func performChannelTests(ctx context.Context, channels []*model.Channel, testUse
 		channels,
 		concurrency,
 		func(ctx context.Context, channel *model.Channel) channelTestSummary {
-			return testChannelForHealthCheck(ctx, channel, testUserID, allowDisable, disableThreshold)
+			return testChannelForHealthCheck(ctx, channel, testUserID, disableThreshold)
 		},
 		report,
 	)
@@ -1110,12 +1090,12 @@ func performChannelTests(ctx context.Context, channels []*model.Channel, testUse
 // runChannelTestTask runs one synchronous channel test cycle for the system task
 // runner (both the scheduled job and the manual "test all channels" trigger go
 // through here). It honors ctx cancellation so a runner that loses its lease
-// stops promptly. mode selects the channel set: an empty mode falls back to the
-// configured monitor ChannelTestMode (scheduled behavior), while a manual
-// trigger passes ChannelTestModeScheduledAll to test every channel. When notify
-// is set the root user is notified on completion. Cross-instance execution is
-// guarded by the system task per-type lock, so no process-local guard is needed.
-func runChannelTestTask(ctx context.Context, mode string, notify bool, report func(processed, total int)) (channelTestSummary, error) {
+// stops promptly. There is only one selection mode since M7 (design-v1 §19.3):
+// every enabled, non-manually-disabled channel is tested — the former
+// auto_ban_only / passive_recovery modes served the deleted auto-disable state
+// machine. Test failures only produce health evidence; they never write channel
+// status. When notify is set the root user is notified on completion.
+func runChannelTestTask(ctx context.Context, notify bool, report func(processed, total int)) (channelTestSummary, error) {
 	testUserID, err := resolveChannelTestUserID(nil)
 	if err != nil {
 		return channelTestSummary{}, err
@@ -1124,29 +1104,19 @@ func runChannelTestTask(ctx context.Context, mode string, notify bool, report fu
 	if err != nil {
 		return channelTestSummary{}, err
 	}
-	if strings.TrimSpace(mode) == "" {
-		mode = operation_setting.GetMonitorSetting().ChannelTestMode
-	}
-	selected := selectChannelsForAutomaticTest(channels, mode)
-	allowDisable := mode != operation_setting.ChannelTestModePassiveRecovery
+	selected := selectChannelsForAutomaticTest(channels)
 	concurrency := operation_setting.GetMonitorSetting().ChannelTestConcurrency
-	summary := performChannelTests(ctx, selected, testUserID, allowDisable, concurrency, report)
+	summary := performChannelTests(ctx, selected, testUserID, concurrency, report)
 	if notify && (ctx == nil || ctx.Err() == nil) {
 		service.NotifyRootUser(dto.NotifyTypeChannelTest, "通道测试完成", "所有通道测试已完成")
 	}
 	return summary, nil
 }
 
-func selectChannelsForAutomaticTest(channels []*model.Channel, mode string) []*model.Channel {
+func selectChannelsForAutomaticTest(channels []*model.Channel) []*model.Channel {
 	selected := make([]*model.Channel, 0, len(channels))
 	for _, channel := range channels {
 		if channel.Status == common.ChannelStatusManuallyDisabled {
-			continue
-		}
-		if mode == operation_setting.ChannelTestModeAutoBanOnly && !channel.GetAutoBan() {
-			continue
-		}
-		if mode == operation_setting.ChannelTestModePassiveRecovery && channel.Status != common.ChannelStatusAutoDisabled {
 			continue
 		}
 		selected = append(selected, channel)
@@ -1159,7 +1129,6 @@ func selectChannelsForAutomaticTest(channels []*model.Channel, mode string) []*m
 // rejected so the caller does not mistake a scheduled run for this manual one.
 func TestAllChannels(c *gin.Context) {
 	task, created, err := service.EnqueueSystemTask(model.SystemTaskTypeChannelTest, channelTestTaskPayload{
-		Mode:   operation_setting.ChannelTestModeScheduledAll,
 		Notify: true,
 	})
 	if err != nil {

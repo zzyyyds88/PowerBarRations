@@ -17,13 +17,24 @@
   键保留但不再生效。
 - **运行态键带 memberId**（ADR 0009 修订）：同车道内"组内成员 + 散成员"重复同一 `(渠道, 模型)` 时
   各自独立冷却/熔断/预算；对外事件与日志的 `member` 标签仍是 `channel/model`。
-- **状态码映射只改对外状态码**（routing-spec §4.1.2）：`status_code_mapping` 不再影响错误分类与
-  重试/冷却；目标码限定 400–599，禁止 2xx 与 503，后端写入口强制校验。
+- **`status_code_mapping` 全链路物理删除**（ADR 0016、M7）：对外状态码只由网关统一投影，渠道配置
+  不得改变。结构体字段、25 处调用点、校验函数、前端表单与配置导出全部移除；`channels` 表历史列由
+  启动迁移删除；旧导出文件里的该字段导入时忽略并计入 `warnings`。
 - **探活语义收紧**：200 + `{"error":...}` 判失败；`unsupported` 是独立错误类型；探活成功会清除
   该成员在所有车道的冷却/熔断；`POST /channels/{name}/test` 与 `POST /lanes/{name}/probe`
   声明为 `reject`，带 `?dry_run=true` 返回 400。
-- **自动禁用按分类白名单**：只有 `hard_auth` / `hard_quota` 可触发自动禁用；429/5xx 不再进入；
-  状态码范围与关键词写入时校验。
+- **渠道 auto-disable 状态机物理删除**（M7、design §19.3）：渠道 `status` 只剩"启用 / 手动停用"两值，
+  `ChannelStatusAutoDisabled(3)`、渠道 `auto_ban` 字段、全局 `AutomaticDisableChannelEnabled` /
+  `AutomaticEnableChannelEnabled` / `automatic_disable_status_codes` 选项、`auto_ban_only` /
+  `passive_recovery` 巡检模式全部移除；请求失败与巡检失败都**不写渠道状态**，运行态回避完全由成员级
+  冷却/熔断承担；多 key 渠道的 key 级停用不再反向改写整渠道 status。`automatic_disable_keywords`
+  保留（唯一消费者是错误分类），状态码档位改由 `route.Classify` 固定规则决定。**升级注意**：历史库中
+  status=3 的渠道不会被自动改写，需自行决定启用或停用；旧审计行的 status=3 仍在日志详情中只读展示。
+- **脱敏模型不再隐式作为构建输入**（M7）：默认 `PBR_EMBED_PII_MODEL=0`，干净 clone 可直接构建，
+  镜像不内置模型；显式内置需同时给 `PBR_EMBED_PII_MODEL=1` + `PBR_PII_MODEL_SRC`（构建机模型目录）
+  + `PBR_PII_MODEL_DIR`（容器内路径），`deploy/release.sh` 构建前校验三个模型文件存在、非空且
+  SHA-256 匹配。**升级注意**：此前镜像默认内置模型；升级后若依赖内置模型，发布时需显式开启内置
+  或预置数据卷，否则脱敏模型按运行时语义回落到数据卷/控制台下载。
 
 ### Added
 - **成员组拖拽排序与空组**（ADR 0009 2026-11-30 修订）：组间 `priority` 决定管理面列表/选料器顺序，`PUT /api/member-groups/order` 整体落库（不参与选路）；成员组允许没有成员，作为可回填的占位配置，创建/更新不再拒绝空组。
@@ -97,7 +108,7 @@
 ### Fixed
 - **车道 `config` 改为键级补丁**：`PUT /lanes/{name}` 只覆盖显式给出的六键，缺席键保持原值；未知键、非整数、负值、超上限一律 400 且不写库。修复"只改首事件超时却把重试间隔静默改成 0"的契约偏差。
 - **流式首事件超时默认改为 120s**：内置默认、`lane_defaults` 兜底与控制台兜底同步；30s 短于推理型上游真实 TTFT（生产首帧 p90 超过 50s）。
-- **自动健康检查假禁用/假成功**：测试本身没跑起来（`localErr`）计失败但不再被当成渠道健康样本；慢响应只计失败，不再虚增 `disabled` 或覆盖渠道响应时间；多 key 渠道首次尝试保留 key 索引，自动禁用收敛到具体 key。
+- **自动健康检查假禁用/假成功**：测试本身没跑起来（`localErr`）计失败但不再被当成渠道健康样本；慢响应只计失败，不虚增失败计数或覆盖渠道响应时间；多 key 渠道首次尝试保留 key 索引。（M7 后巡检不再有禁用/复通写回，本条只剩失败计数语义。）
 - **attempts 真值**：排队成功后不再留下假的 `throttled` 跳过记录，成功/失败尝试都带 `wait_ms`；`upstream_reject` 耗尽时不再伪造 `lane_unavailable` 事件。
 - **统计重建与 outbox**：`stats rebuild` 以明细 id 水位为界，只清水位以内的 outbox，重建期间的新请求由 worker 增量补算；outbox 失败记账写不进去时立即停止本轮，避免空转刷日志。
 - **数据库故障不再误报输入错误**：客户端密钥的 `allow_lanes`/`deny_lanes` 校验在查询失败时返回 5xx，而不是把正确键误报为未知键（422）。

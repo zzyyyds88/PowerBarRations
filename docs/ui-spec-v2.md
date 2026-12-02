@@ -67,7 +67,7 @@ v2 的 IA 只服务这六个问题。
 | client key / token | **API 密钥** |
 | usage log | **请求日志** |
 | disabled（人工） | **已暂停** |
-| auto disabled | **自动暂停** |
+| auto disabled | ~~自动暂停~~（M7 起不再产生该状态；仅历史审计行只读展示） |
 
 内部代码与 API 字段不强制改名；界面不再使用「车道 / 成员 / 成员组 / 令牌」。
 
@@ -309,7 +309,7 @@ v2 的 IA 只服务这六个问题。
 | 降级 / Degraded | 部分成员不可用 | warning |
 | 全部不可用 / Down | 无成员可选，请求 503 | danger |
 | 已暂停 / Paused | 人工停用，保留成员链 | neutral |
-| 自动暂停 / Auto-paused | 系统因连续失败停用 | warning |
+| ~~自动暂停 / Auto-paused~~ | 状态机已删除；渠道级只有启用/暂停两态 | — |
 | 冷却中 / Cooling down | 软故障冷却 | warning |
 | 限流中 / Rate limited | 上游 429 减速中（`paced_until`），成员**仍可用** | info（不是 warning） |
 | 上游拒绝 / Upstream rejected | 连续**配置可疑**拒绝 N 次；成员仍可选，不代表成员故障；请求级 400 不计入 | warning |
@@ -380,7 +380,7 @@ v2 的 IA 只服务这六个问题。
 - 渠道/密钥/路由/共享链编辑器为右侧 Sheet；footer 始终可见。
 - Keys/Audit 表格在 1440px 下不出现逐字换行；窄屏可横向滚动或切卡片。
 - 移动端页头不截断标题；概览 KPI 2 列；任务页不出现 900px 横向表格。
-- 状态词汇统一为 Serving/Degraded/Paused/Auto-paused；手工停用不显示为故障红。
+- 状态词汇统一为 Serving/Degraded/Paused；手工停用不显示为故障红（Auto-paused 已随渠道自动禁用状态机删除）。
 - 日志导出 CSV/NDJSON 可下载，列与限制符合 api-spec §5.5.1；超限错误可读。
 - 审计 / 渠道 / 密钥导出 CSV 可用，且不包含任何明文密钥（api-spec §5.5.2）。
 - 日志实时 tail 档位生效，页面隐藏时暂停；渠道状态自动刷新可开关。

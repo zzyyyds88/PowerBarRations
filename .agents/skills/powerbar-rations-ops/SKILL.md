@@ -398,9 +398,7 @@ curl -s -H "Authorization: Bearer $CK" -H 'Content-Type: application/json' \
 | `circuit_rolling_failure_rate` | 滚动窗口失败率阈值 |
 | `log_retention_days` | 明细日志保留天数（默认 30） |
 | `probe_concurrency` | 逐成员探活并发上限（默认 4） |
-| `automatic_enable_channel_enabled` | 自动恢复渠道开关 |
-| `automatic_disable_channel_enabled` | 自动禁用渠道开关 |
-| `automatic_disable_keywords` | 触发自动禁用的上游错误关键词 |
+| `automatic_disable_keywords` | 失败关键词：只影响错误分类（命中按 `hard_quota` 长冷却），不会停用渠道（M7 起无渠道级自动禁用） |
 | `lane_defaults` | 新建车道 / 未显式配置车道的默认六键 |
 
 **完整**选项（站点/内容/运维）用 `GET /api/system/options/all`，单键写入用

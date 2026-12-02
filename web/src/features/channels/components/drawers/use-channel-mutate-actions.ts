@@ -40,10 +40,6 @@ import {
   validateModelMappingJson,
 } from '../../lib'
 import { getChannelConfigurationSection } from '../../lib/channel-configuration'
-import {
-  collectInvalidStatusCodeEntries,
-  collectNewDisallowedStatusCodeRedirects,
-} from '../../lib/status-code-risk-guard'
 import type { MissingModelsAction } from '../dialogs/missing-models-confirmation-dialog'
 import {
   type ChannelMutateDialogProps,
@@ -68,7 +64,6 @@ export function useChannelMutateActions(
     form,
     initialModelMappingRef,
     initialModelsRef,
-    initialStatusCodeMappingRef,
     isEditing,
     isMultiKeyChannel,
     missingModelsResolveRef,
@@ -89,9 +84,6 @@ export function useChannelMutateActions(
     setReferencedModelsDialogOpen,
     setReferencedModelsGroups,
     setReferencedModelsLanes,
-    setStatusCodeRiskDetailItems,
-    setStatusCodeRiskOpen,
-    statusCodeRiskResolveRef,
     t,
     updateModels,
   } = state
@@ -224,31 +216,8 @@ export function useChannelMutateActions(
     }
   }, [])
 
-  const confirmStatusCodeRisk = useCallback(
-    (detailItems: string[]): Promise<boolean> =>
-      new Promise((resolve) => {
-        statusCodeRiskResolveRef.current = resolve
-        setStatusCodeRiskDetailItems(detailItems)
-        setStatusCodeRiskOpen(true)
-      }),
-    []
-  )
-
-  const handleStatusCodeRiskAction = useCallback((confirmed: boolean) => {
-    setStatusCodeRiskOpen(false)
-    setStatusCodeRiskDetailItems([])
-    if (statusCodeRiskResolveRef.current) {
-      statusCodeRiskResolveRef.current(confirmed)
-      statusCodeRiskResolveRef.current = null
-    }
-  }, [])
-
   useEffect(() => {
     return () => {
-      if (statusCodeRiskResolveRef.current) {
-        statusCodeRiskResolveRef.current(false)
-        statusCodeRiskResolveRef.current = null
-      }
       if (referencedModelsResolveRef.current) {
         referencedModelsResolveRef.current(false)
         referencedModelsResolveRef.current = null
@@ -327,35 +296,6 @@ export function useChannelMutateActions(
         }
       }
 
-      // Validate status_code_mapping entries
-      if (data.status_code_mapping?.trim()) {
-        const invalidEntries = collectInvalidStatusCodeEntries(
-          data.status_code_mapping
-        )
-        if (invalidEntries.length > 0) {
-          const message = t(
-            'Invalid status code mapping entries: {{entries}}',
-            {
-              entries: invalidEntries.join(', '),
-            }
-          )
-          form.setError('status_code_mapping', { type: 'manual', message })
-          setConfigurationSection('other')
-          setPendingErrorFocus('status_code_mapping')
-          toast.error(message)
-          return
-        }
-
-        const riskyRedirects = collectNewDisallowedStatusCodeRedirects(
-          initialStatusCodeMappingRef.current,
-          data.status_code_mapping
-        )
-        if (riskyRedirects.length > 0) {
-          const confirmed = await confirmStatusCodeRisk(riskyRedirects)
-          if (!confirmed) return
-        }
-      }
-
       // Validate model_mapping JSON format
       const hasModelMapping =
         typeof data.model_mapping === 'string' &&
@@ -426,7 +366,6 @@ export function useChannelMutateActions(
       channelData,
       form,
       confirmMissingModelMappings,
-      confirmStatusCodeRisk,
       channelMutation,
       t,
     ]
@@ -491,7 +430,6 @@ export function useChannelMutateActions(
     handleSuccess,
     handleMissingModelsAction,
     handleReferencedModelsAction,
-    handleStatusCodeRiskAction,
     channelMutation,
     isSubmitting,
     onSubmit,

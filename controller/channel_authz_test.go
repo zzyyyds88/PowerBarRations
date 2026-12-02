@@ -155,7 +155,8 @@ func TestUpdateChannelRejectsStatusField(t *testing.T) {
 func TestChannelStatusValidation(t *testing.T) {
 	assert.True(t, isManageableChannelStatus(common.ChannelStatusEnabled))
 	assert.True(t, isManageableChannelStatus(common.ChannelStatusManuallyDisabled))
-	assert.False(t, isManageableChannelStatus(common.ChannelStatusAutoDisabled))
+	// M7：只存在两种可写状态（启用 / 手动停用）；auto-disabled 已物理删除。
+	assert.False(t, isManageableChannelStatus(3))
 	assert.False(t, isManageableChannelStatus(0))
 }
 

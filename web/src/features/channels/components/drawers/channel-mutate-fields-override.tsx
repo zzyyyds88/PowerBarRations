@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import { Code, SlidersHorizontal, Wand2 } from 'lucide-react'
 
 import { JsonCodeEditor } from '@/components/json-code-editor'
-import { JsonEditor } from '@/components/json-editor'
 import { Button } from '@/components/ui/button'
 import {
   FormControl,
@@ -63,36 +62,6 @@ export function ChannelOverrideFields() {
         status={configuration.blocks.overrideRules}
         icon={<Code className='h-3.5 w-3.5' />}
         iconTone='chart-4'
-      />
-
-      <FormField
-        control={form.control}
-        name='status_code_mapping'
-        render={({ field }) => (
-          <FormItem className='space-y-3'>
-            <div className='space-y-1'>
-              <FormLabel>{t('Status Code Mapping')}</FormLabel>
-              <FormDescription>
-                {t('Map upstream status codes to different codes')}
-              </FormDescription>
-            </div>
-            <FormControl>
-              <JsonEditor
-                value={field.value || ''}
-                onChange={field.onChange}
-                disabled={isSubmitting}
-                keyPlaceholder='400'
-                valuePlaceholder='500'
-                keyLabel='Original Code'
-                valueLabel='Mapped Code'
-                emptyMessage={t('No status code mappings configured.')}
-                template={{ '400': '500', '429': '503' }}
-                valueType='string'
-              />
-            </FormControl>
-            <FormMessage />
-          </FormItem>
-        )}
       />
 
       {sensitiveLocked && (

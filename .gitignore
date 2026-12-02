@@ -97,7 +97,9 @@ __pycache__/
 /deploy/.test-env/
 /deploy/.release.lock
 
-# 本地脱敏模型（运行时下载，不入库）
+# 本地脱敏模型（运行时下载/手工预置，不入库）
+# 只是**可选**的显式构建来源：镜像默认不内置模型，干净 clone 不需要本目录
+# （见 Dockerfile 的 pii-model 阶段与 deploy/release.sh 的前置校验）。
 /privacy/
 
 # 本地安装的 git hooks（由 scripts/install-hooks.sh 生成，指向 scripts/pre-commit）

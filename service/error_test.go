@@ -16,43 +16,13 @@ import (
 	"github.com/zzyyyds88/PowerBarRations/relaykit/types"
 )
 
-func TestResetStatusCodeIsNoop(t *testing.T) {
+// ADR 0016 + M7：渠道级 status_code_mapping 已物理删除，对外状态码只由
+// internal/gateway 的唯一投影点决定。这里守住"原始上游码不被就地改写"。
+func TestClientStatusCodeIgnoresChannelMapping(t *testing.T) {
 	t.Parallel()
 
-	newAPIError := &types.NewAPIError{
-		StatusCode:       429,
-		MappedStatusCode: 502,
-	}
-	ResetStatusCode(newAPIError, `{"429":"502"}`)
-	require.Equal(t, 429, newAPIError.StatusCode,
-		"ADR 0016：映射不得改写原始状态码")
-	require.Equal(t, 429, newAPIError.ClientStatusCode(),
-		"ADR 0016：渠道级 status_code_mapping 不再影响对外状态码")
-}
-
-func TestValidateStatusCodeMapping(t *testing.T) {
-	t.Parallel()
-	valid := []string{
-		"",
-		"{}",
-		`{"429":"400"}`,
-		`{"500":502,"429":400}`,
-	}
-	for _, raw := range valid {
-		require.NoError(t, ValidateStatusCodeMapping(raw), "应接受 %q", raw)
-	}
-	invalid := []string{
-		`not-json`,
-		`[]`,
-		`{"abc":"400"}`,
-		`{"429":"200"}`,
-		`{"429":"503"}`,
-		`{"429":"99"}`,
-		`{"429":"bad"}`,
-	}
-	for _, raw := range invalid {
-		require.Error(t, ValidateStatusCodeMapping(raw), "应拒绝 %q", raw)
-	}
+	newAPIError := &types.NewAPIError{StatusCode: 429}
+	require.Equal(t, 429, newAPIError.ClientStatusCode())
 }
 
 func TestRelayErrorHandlerTruncatesInvalidJSONBodyInLog(t *testing.T) {

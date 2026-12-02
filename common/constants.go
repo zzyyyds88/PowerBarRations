@@ -60,15 +60,9 @@ var SMTPAccount = ""
 var SMTPFrom = ""
 var SMTPToken = ""
 
+// ChannelDisableThreshold 渠道巡检的慢响应阈值（秒）。只影响巡检的**失败
+// 计数**，不写任何渠道状态（M7：auto-disable 状态机已物理删除）。
 var ChannelDisableThreshold = 5.0
-var AutomaticDisableChannelEnabled = false
-
-// AutomaticEnableChannelEnabled 自动恢复：design-v1 §7.5 明确"默认 true"。
-//
-// 基座默认为 false，会导致渠道被自动禁用后**没有任何路径能改回 enabled**
-// （恢复逻辑只在渠道测试流程里、且被本开关挡住），而车道成员链只取
-// status=enabled 的渠道，于是该成员从此静默消失——正是本项目要修的线上缺陷。
-var AutomaticEnableChannelEnabled = true
 var QuotaRemindThreshold = 1000
 var PreConsumedQuota = 500
 
@@ -177,7 +171,6 @@ const (
 	ChannelStatusUnknown          = 0
 	ChannelStatusEnabled          = 1 // don't use 0, 0 is the default value!
 	ChannelStatusManuallyDisabled = 2 // also don't use 0
-	ChannelStatusAutoDisabled     = 3
 )
 
 const (

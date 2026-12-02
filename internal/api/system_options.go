@@ -38,8 +38,6 @@ type systemOptions struct {
 	UpstreamBurstWindowSeconds int            `json:"upstream_burst_window_seconds"`
 	LogRetentionDays           int            `json:"log_retention_days"`
 	ProbeConcurrency           int            `json:"probe_concurrency"`
-	AutomaticEnableChannel     bool           `json:"automatic_enable_channel_enabled"`
-	AutomaticDisableChannel    bool           `json:"automatic_disable_channel_enabled"`
 	AutomaticDisableKeywords   []string       `json:"automatic_disable_keywords"`
 	// LaneDefaults 默认六键：新建/一键固化车道写入的初值，也是车道未显式配置时的回落值。
 	// 指针用于区分"配置文件里没有这个字段"（保持原值）与"显式给了值"。
@@ -63,8 +61,6 @@ type systemOptionsPatch struct {
 	UpstreamBurstWindowSeconds *int                   `json:"upstream_burst_window_seconds"`
 	LogRetentionDays           *int                   `json:"log_retention_days"`
 	ProbeConcurrency           *int                   `json:"probe_concurrency"`
-	AutomaticEnableChannel     *bool                  `json:"automatic_enable_channel_enabled"`
-	AutomaticDisableChannel    *bool                  `json:"automatic_disable_channel_enabled"`
 	AutomaticDisableKeywords   *[]string              `json:"automatic_disable_keywords"`
 	LaneDefaults               *model.LaneRelayConfig `json:"lane_defaults"`
 	AllowPrivateUpstream       *bool                  `json:"allow_private_upstream"`
@@ -149,8 +145,6 @@ func currentSystemOptions() systemOptions {
 		UpstreamBurstWindowSeconds: currentUpstreamBurstWindowSeconds(),
 		LogRetentionDays:           CurrentLogRetentionDays(),
 		ProbeConcurrency:           CurrentProbeConcurrency(),
-		AutomaticEnableChannel:     common.AutomaticEnableChannelEnabled,
-		AutomaticDisableChannel:    common.AutomaticDisableChannelEnabled,
 		AutomaticDisableKeywords:   keywords,
 		LaneDefaults:               &laneDefaults,
 		AllowPrivateUpstream:       netguard.AllowPrivateUpstream(),
@@ -209,8 +203,6 @@ func systemOptionsUpdates(options systemOptions) (map[string]string, error) {
 		route.OptionCircuitMaxOpenSeconds:      strconv.Itoa(options.CircuitMaxOpenSeconds),
 		route.OptionUpstreamBurstThreshold:     strconv.Itoa(options.UpstreamBurstThreshold),
 		route.OptionUpstreamBurstWindowSeconds: strconv.Itoa(options.UpstreamBurstWindowSeconds),
-		"AutomaticEnableChannelEnabled":        strconv.FormatBool(options.AutomaticEnableChannel),
-		"AutomaticDisableChannelEnabled":       strconv.FormatBool(options.AutomaticDisableChannel),
 	}
 	if options.LogRetentionDays > 0 {
 		updates[route.OptionLogRetentionDays] = strconv.Itoa(options.LogRetentionDays)
@@ -412,12 +404,6 @@ func PutSystemOptions(c *gin.Context) {
 			return
 		}
 		updates[route.OptionProbeConcurrency] = strconv.Itoa(*patch.ProbeConcurrency)
-	}
-	if patch.AutomaticEnableChannel != nil {
-		updates["AutomaticEnableChannelEnabled"] = strconv.FormatBool(*patch.AutomaticEnableChannel)
-	}
-	if patch.AutomaticDisableChannel != nil {
-		updates["AutomaticDisableChannelEnabled"] = strconv.FormatBool(*patch.AutomaticDisableChannel)
 	}
 	if patch.AutomaticDisableKeywords != nil {
 		keywords := make([]string, 0, len(*patch.AutomaticDisableKeywords))

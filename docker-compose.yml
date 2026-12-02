@@ -26,6 +26,14 @@ services:
         VERSION: ${PBR_VERSION:-dev}
         # 国内源为默认；如需改用官方代理：export PBR_GOPROXY=https://proxy.golang.org,direct
         GOPROXY: ${PBR_GOPROXY:-https://goproxy.cn,direct}
+        # 脱敏模型默认不内置（镜像更小、干净 clone 可构建）。要内置时三项一起给（见 privacy-spec §3.2）：
+        #   PBR_EMBED_PII_MODEL=1
+        #   PBR_PII_MODEL_SRC=<构建上下文内的模型目录>            （默认占位目录 pii-model/ 无模型）
+        #   PBR_PII_RUNTIME_DIR=/app/privacy/astrlink-guard/7216b6a3b897   （容器内路径）
+        # 少给任一项，构建阶段会直接失败并说明缺什么。
+        PBR_EMBED_PII_MODEL: ${PBR_EMBED_PII_MODEL:-0}
+        PBR_PII_MODEL_SRC: ${PBR_PII_MODEL_SRC:-pii-model}
+        PBR_PII_MODEL_DIR: ${PBR_PII_RUNTIME_DIR:-}
     image: powerbar-rations:${PBR_VERSION:-dev}
     container_name: pbr
     restart: unless-stopped

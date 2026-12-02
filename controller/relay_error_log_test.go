@@ -65,7 +65,6 @@ func TestProcessChannelErrorUsesSnapshotWithoutLeakingChannelMetadata(t *testing
 		ChannelId:   101,
 		ChannelType: 1,
 		ChannelName: "snapshot-channel",
-		AutoBan:     false,
 	}
 	apiErr := types.NewOpenAIError(errors.New("upstream failed"), types.ErrorCodeBadResponseStatusCode, http.StatusBadGateway)
 

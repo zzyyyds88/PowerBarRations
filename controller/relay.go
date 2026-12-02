@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -396,7 +395,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 
-		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo)
+		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey)), newAPIError, relayInfo)
 
 		if !shouldRetry(c, newAPIError) {
 			// 不换人（client_error/canceled）时不会有下一轮；probe 与剩余
@@ -592,17 +591,11 @@ func noChannelError(info *relaycommon.RelayInfo, state *pbrroute.State) *types.N
 // 只承载日志与自动禁用所需字段；真正的渠道参数（key/base_url/模型名）由
 // RelayInfo.InitChannelMeta 从上下文读取。首次尝试复用它是既有语义。
 func channelFromSelectedContext(c *gin.Context) *model.Channel {
-	autoBanInt := 1
-	if !c.GetBool("auto_ban") {
-		autoBanInt = 0
-	}
 	return &model.Channel{
-		Id:      c.GetInt("channel_id"),
-		Type:    c.GetInt("channel_type"),
-		Name:    c.GetString("channel_name"),
-		AutoBan: &autoBanInt,
-		// 多 key 渠道的首次尝试也必须保留 IsMultiKey：失败时
-		// processChannelError 依赖它把禁用收敛到具体 key index，而不是整个渠道。
+		Id:   c.GetInt("channel_id"),
+		Type: c.GetInt("channel_type"),
+		Name: c.GetString("channel_name"),
+		// 多 key 渠道的首次尝试保留 IsMultiKey：日志与 key index 归属需要它。
 		ChannelInfo: model.ChannelInfo{
 			IsMultiKey: common.GetContextKeyBool(c, constant.ContextKeyChannelIsMultiKey),
 		},
@@ -648,24 +641,9 @@ func processChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		return
 	}
 	logger.LogError(c, fmt.Sprintf("channel error (channel #%d, status code: %d): %s", channelError.ChannelId, err.StatusCode, common.MaskedLogPreview(err.Error())))
-	// 不要使用 context 获取渠道信息，异步处理时可能会出现渠道信息不一致的情况。
-	if service.ShouldDisableChannel(err) && channelError.AutoBan {
-		channelID := channelError.ChannelId
-		channelName := channelError.ChannelName
-		// 禁用原因会落库并经管理面回显，必须先脱敏（上游错误体可能回显 key）。
-		reason := maskedErrorSummary(err.ErrorWithStatusCode())
-		keyIndex := -1
-		if relayInfo != nil && relayInfo.ChannelMeta != nil && channelError.IsMultiKey {
-			keyIndex = relayInfo.ChannelMeta.ChannelMultiKeyIndex
-		}
-		submitted := common.RelayCtxGo(context.Background(), func() {
-			service.DisableChannelAtKeyIndex(channelID, keyIndex, channelName, reason, true)
-		})
-		if !submitted {
-			// 队列饱和时只同步落库，不在请求线程发送邮件/webhook。
-			service.DisableChannelAtKeyIndex(channelID, keyIndex, channelName, reason, false)
-		}
-	}
+	// M7：渠道 auto-disable 状态机已删除（design §19.3）。失败的运行态处置由
+	// internal/route 的成员级冷却/熔断承担；这里只写日志。异步禁用分支连同
+	// 它的渠道级状态写回一并移除，避免"请求失败即静默关渠道"的第二套状态机。
 
 	if constant.ErrorLogEnabled && types.IsRecordErrorLog(err) {
 		// 保存错误日志到mysql中

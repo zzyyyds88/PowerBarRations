@@ -425,6 +425,12 @@ func migrateDB() error {
 		return err
 	}
 
+	// M7（design-v1 §19.3）：渠道级 status_code_mapping 已随 ADR 0016 的对外
+	// 状态码收敛而物理删除，库内历史列同步移除。
+	if err := migrateDropChannelStatusCodeMapping(DB); err != nil {
+		common.SysError("failed to drop channels.status_code_mapping: " + err.Error())
+	}
+
 	// 渠道名唯一性：无历史重名时建立唯一索引；有重名时仅报告，不阻塞启动。
 	if err := migrateChannelNameUniqueness(DB); err != nil {
 		common.SysError("failed to migrate channel name uniqueness: " + err.Error())

@@ -413,8 +413,7 @@ type LaneRuntime struct {
 - **选路**：换下一成员；同一成员在本请求内不重试；**panic 不覆写**该冷却（§4.5），
   避免"冷却刚写下、panic 立刻又打一次"。
 - **收尾**：`config_invalid` 不是请求结论，**永不作为 §4.2 的透传错误**；全部成员都不可用时按 503 收尾。
-- **自动禁用**：不得触发渠道自动禁用（`ShouldDisableChannel` 白名单只含 `hard_auth`/`hard_quota`）；
-  这是车道成员映射问题，不是渠道凭据问题。
+- **不做渠道级自动禁用**（M7）：任何分类都不得写渠道 `status`，`hard_auth`/`hard_quota` 只决定该成员的长冷却档位。
 - **运维可见性**：健康快照的 `last_error_kind` 可出现 `config_invalid`，`cooldown_reason` 同值；
   车道日志里能直接检索到是哪条腿的哪个模型不匹配，不再把它混进"请求非法"的 400。
 
@@ -741,7 +740,7 @@ type LaneRuntime struct {
 - 必须在响应体读取与等待响应头两个位置都保留错误链，确保 `errors.Is(context.DeadlineExceeded)` 与
   `errors.Is(context.Canceled)` 可判定；展示层不得销毁 cause。
 - 车道级默认 + 成员级覆盖；成员级未设则继承。
-- **`timeout` 不得作为自动禁用依据**：自动禁用只允许 `hard_auth` / `hard_quota`，且必须先于
+- **`timeout` 不得升级成渠道级状态写回**：只有 `hard_auth` / `hard_quota` 影响成员冷却档位，且必须先于
   `channel:` 前缀判定（design-v1 §7.11）；流式首事件超时只走冷却/熔断，不关渠道。
 
 - **请求级选路预算（2026-12-01 立）**：每个模型面请求从入口起有内置 `requestRoutingBudgetSeconds = 240s`

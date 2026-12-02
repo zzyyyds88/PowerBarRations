@@ -203,8 +203,6 @@ func cloneChannel(channel *Channel) *Channel {
 	cloned.TestModel = clonePtr(channel.TestModel)
 	cloned.BaseURL = clonePtr(channel.BaseURL)
 	cloned.ModelMapping = clonePtr(channel.ModelMapping)
-	cloned.StatusCodeMapping = clonePtr(channel.StatusCodeMapping)
-	cloned.AutoBan = clonePtr(channel.AutoBan)
 	cloned.Tag = clonePtr(channel.Tag)
 	cloned.Setting = clonePtr(channel.Setting)
 	cloned.ParamOverride = clonePtr(channel.ParamOverride)

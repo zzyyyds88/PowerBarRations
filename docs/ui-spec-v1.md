@@ -314,13 +314,13 @@
 | 页面 | 分节（实注册） |
 |---|---|
 | 站点 `/system-settings/site` | 站点信息（名称/Logo/页脚/关于/首页内容/服务器地址/法律页）、顶部导航、侧边栏模块 |
-| 模型 `/system-settings/models` | 全局模型配置、路由可靠性（定时渠道测试与自动禁用/恢复开关、失败阈值、失败状态码与关键词表）、默认六键（`lane_defaults`，`GET/PUT /api/system/options`）、Gemini、Claude、Grok |
+| 模型 `/system-settings/models` | 全局模型配置、路由可靠性（定时渠道巡检、慢响应阈值、失败关键词表；自动禁用/恢复开关与失败状态码已随 M7 删除）、默认六键（`lane_defaults`，`GET/PUT /api/system/options`）、Gemini、Claude、Grok |
 | 运维 `/system-settings/operations` | 系统行为、监控与告警、SMTP 邮件、Worker 代理、日志维护（保留天数/手动清理）、性能 |
 | 内容 `/system-settings/content` | 对话预设（「API 地址」分节随 API 信息面板一并删除） |
 
 - **待实现**（后端 API 已存在、前端未接线，接入前不得伪造入口）：**账户**——修改登录口令（说明会改变管理密钥与会话；`PBR_ADMIN_KEY(S)` 生效时接口 409，需禁用表单并说明）、**备份**——导出配置 / 导入（含 dry-run diff，api-spec §5.6）、**Webhook 通知**——多目标编辑 + 「发送测试」+ 最近投递记录（api-spec §5.8）。
 - **删除**：支付设置、合规、OAuth/多用户相关子节；**「系统信息」独立页**（原 `features/system-info`）连同其多节点「实例 / Role / 节点」面板、菜单项、`/api/system-info/**` 与 `system_instances` 表一并物理删除（单节点 SQLite 部署不需要多实例视图）。
-- **验收**：关键词增删回读一致；默认六键保存后回读一致，且新建车道采用该值；"自动恢复"开关默认开启，页面必须写明：该开关只是允许写回 `enabled`，真正复通依赖"自动巡检"（默认关闭）或人工"测试全部渠道"；访问 `/system-info` 与 `/api/system-info/**` 一律 404。
+- **验收**：关键词增删回读一致；默认六键保存后回读一致，且新建车道采用该值；巡检开关与并发/间隔回读一致，失败关键词说明只影响成员冷却档位、不会停用渠道；访问 `/system-info` 与 `/api/system-info/**` 一律 404。
 
 ### 6.8 试打台 `/playground`
 

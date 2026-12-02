@@ -244,12 +244,11 @@ curl -s -X PUT $BASE/api/v1/lanes/lane-1 -H "Authorization: Bearer $ADMIN_KEY" \
   都拒绝**时，才把最后一次的上游错误原样返回客户端——所以下游不该因为某一条腿的内容审查就整体
   降级，只有车道确实没有成员能服务这份请求时才会看到失败。
 - **亲和**：默认 0 = 不做粘滞，故障成员恢复后立刻切回；需要压抖动时按车道显式配置。
-- **自动恢复**：`AutomaticEnableChannelEnabled` 默认 `true`（**与旧系统相反**，旧系统默认关闭）。
-  它只是"允许把自动禁用的渠道写回 `enabled`"的许可；**真正执行复通的是渠道巡检任务**：
-  `monitor_setting.auto_test_channel_enabled` **默认 `false`**（控制台"系统设置 → 系统"里打开），
-  或人工点"测试全部渠道"。默认部署下自动禁用也不会发生（`AutomaticDisableChannelEnabled` 默认
-  `false`），一旦你打开了自动禁用，请同时打开巡检或记住这条人工恢复路径——否则被自动禁用的渠道
-  只会静默地从成员链上消失。
+- **没有渠道级自动禁用**：渠道 `status` 只有"启用 / 手动停用"两态，失败不会把整个渠道关掉。
+  运行态回避完全由**成员级冷却与熔断**承担（进程内、会自愈、重启清空）。渠道巡检
+  （`monitor_setting.auto_test_channel_enabled`，**默认 `false`**）只产出健康证据（成功/失败计数、
+  响应时间），不写渠道状态；失败关键词只提高该成员的冷却档位。因此不存在"被自动禁用的渠道
+  没人重新打开"这类静默消失问题。
 - **全部成员耗尽 → 立即 503 快抛**，不轮询等待、不静默兜底、不跨车道逃逸。
   503 只代表"没有可用渠道"：基座继承的**本机资源过载守卫默认关闭**（`PERFORMANCE_MONITOR_ENABLED=false`），
   避免把"网关所在机器忙"误判成"路由全挂"；需要时可用该环境变量打开并配 `PERFORMANCE_*_THRESHOLD`。
@@ -329,7 +328,7 @@ GET  /api/v1/openapi.json               # 完整契约
   依赖旧 429 冷却语义的告警规则需要调整；
   ② 同车道重复 `(渠道, 模型)` 的运行态按成员条目独立（运行态键带 `memberId`）；
   ③ 对外错误契约按 ADR 0016 统一：不再返回 499；上游故障为 502/504、成员耗尽为带 `code` 的 503；
-     `status_code_mapping` 已删除，渠道配置不再改变对外状态码；
+     `status_code_mapping` 已删除，渠道配置不再改变对外状态码（历史列在启动迁移中物理删除）；
   ④ 探活成功会清除该成员的冷却/熔断，探活端点带 `?dry_run=true` 会返回 400。
   ⑤ 请求生命周期按 ADR 0014 收口：探测改用 `ProbeLease`，Reset 会推进 generation；健康快照新增
   `probe_since` / `probe_lease_until` / `config_error`，坏配置不再被静默清空而是 fail-closed；

@@ -60,14 +60,10 @@ const defaultModelSettings: ModelSettings = {
   GroupGroupRatio: '',
   'group_ratio_setting.group_special_usable_group': '{}',
   ChannelDisableThreshold: '',
-  AutomaticDisableChannelEnabled: false,
-  AutomaticEnableChannelEnabled: false,
   AutomaticDisableKeywords: '',
-  AutomaticDisableStatusCodes: '401',
   'monitor_setting.auto_test_channel_enabled': false,
   'monitor_setting.auto_test_channel_minutes': 10,
   'monitor_setting.channel_test_concurrency': 1,
-  'monitor_setting.channel_test_mode': 'scheduled_all',
 }
 
 export function ModelSettings() {
