@@ -260,7 +260,7 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
         />
       </div>
 
-      <div className='max-h-[26rem] overflow-y-auto px-2 py-2'>
+      <div className='max-h-[20rem] overflow-y-auto px-2 py-2'>
         {props.loading && (
           <div className='flex flex-col gap-1.5 px-2 py-1'>
             {['a', 'b', 'c', 'd'].map((key) => (

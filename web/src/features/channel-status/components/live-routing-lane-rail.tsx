@@ -25,13 +25,13 @@ import { cn } from '@/lib/utils'
 
 import { laneAvailability } from '../lib/live-routing'
 
+/** 可用/总数文本的颜色：只在「有不可用成员」时才上色，健康车道保持中性。 */
 function availabilityTone(
   health: ReturnType<typeof laneAvailability>['health']
 ): string {
-  if (health === 'healthy') return 'bg-success'
-  if (health === 'degraded') return 'bg-warning'
-  if (health === 'unavailable') return 'bg-destructive'
-  return 'bg-muted-foreground/40'
+  if (health === 'unavailable') return 'text-[var(--tone-destructive-text)]'
+  if (health === 'degraded') return 'text-[var(--tone-warning-text)]'
+  return 'text-muted-foreground'
 }
 
 export interface LaneRailProps {
@@ -46,8 +46,11 @@ export interface LaneRailProps {
 }
 
 /**
- * 实时路由左栏：一条车道一张卡，展示运行态可用成员数与模式。
+ * 实时路由左栏：一条车道一行，展示运行态可用成员数与模式。
  *
+ * 2026-12-02 压缩为**单行**：强调色圆点（与连线同色）+ 车道名 + `可用/总数`。
+ * 原来每张卡三行（名字、可用数、进度条），5 条车道就吃掉近 400px；信息量与
+ * 单行等价，可用数按健康状态着色，进度条不再重复表达同一件事。
  * 移动端横向滚动（每张卡固定宽度），桌面端纵向排列；选中态用强调色左边条，
  * 与中间的连线颜色一致，用户不需要读图例就知道线属于哪条车道。
  */
@@ -67,10 +70,6 @@ export function LaneRail(props: LaneRailProps) {
           lane,
           props.snapshots.get(lane.name)
         )
-        const pct =
-          availability.total > 0
-            ? Math.round((availability.available / availability.total) * 100)
-            : 0
         const off = lane.enabled === false
         const mode = lane.mode === 'manual' ? t('Manual') : t('Failover')
 
@@ -84,10 +83,11 @@ export function LaneRail(props: LaneRailProps) {
               ref={(el) => props.registerRef(lane.name, el)}
               type='button'
               aria-pressed={selected}
-              aria-label={`${lane.name} · ${mode} · ${availability.available}/${availability.total}`}
+              aria-label={`${lane.name} · ${mode} · ${availability.available}/${availability.total} ${t('Available')}`}
+              title={off ? `${lane.name} · ${t('Lane disabled')}` : lane.name}
               onClick={() => props.onSelect(lane.name)}
               className={cn(
-                'group w-full rounded-lg border px-3 py-2 text-left transition-colors',
+                'group flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors',
                 selected
                   ? 'border-foreground/25 bg-card shadow-sm'
                   : 'border-border/60 bg-muted/20 hover:border-border hover:bg-muted/40',
@@ -99,49 +99,41 @@ export function LaneRail(props: LaneRailProps) {
                   : undefined
               }
             >
-              <span className='flex min-w-0 items-center gap-2'>
-                <span
-                  aria-hidden='true'
-                  className='size-2.5 shrink-0 rounded-full'
-                  style={{ backgroundColor: accent }}
-                />
-                <span className='min-w-0 flex-1 truncate text-sm font-medium'>
-                  {lane.name}
-                </span>
-                <ChevronRight
-                  aria-hidden='true'
-                  className={cn(
-                    'size-3.5 shrink-0 transition-transform',
-                    selected
-                      ? 'text-foreground'
-                      : 'text-muted-foreground/50 group-hover:translate-x-0.5'
-                  )}
-                />
-              </span>
-              <span className='text-muted-foreground mt-0.5 flex items-center justify-between gap-2 text-[11px]'>
-                <span className='tabular-nums'>
-                  {availability.available}/{availability.total} {t('Available')}
-                </span>
-                {/* 故障切换是默认模式，逐卡重复只会变成噪声；手动模式才标出来。 */}
-                {lane.mode === 'manual' && (
-                  <span className='truncate'>{mode}</span>
+              <span
+                aria-hidden='true'
+                className='size-2.5 shrink-0 rounded-full'
+                style={{ backgroundColor: accent }}
+              />
+              <span
+                className={cn(
+                  'min-w-0 flex-1 truncate text-[13px] font-medium',
+                  off && 'text-muted-foreground line-through decoration-1'
                 )}
+              >
+                {lane.name}
               </span>
-              <span className='bg-muted mt-1.5 block h-1 overflow-hidden rounded-full'>
-                <span
-                  aria-hidden='true'
-                  className={cn(
-                    'block h-full rounded-full transition-[width]',
-                    availabilityTone(availability.health)
-                  )}
-                  style={{ width: `${pct}%` }}
-                />
-              </span>
-              {off && (
-                <span className='text-muted-foreground mt-1.5 block text-[11px]'>
-                  {t('Lane disabled')}
+              {lane.mode === 'manual' && (
+                <span className='text-muted-foreground shrink-0 text-[10px]'>
+                  {mode}
                 </span>
               )}
+              <span
+                className={cn(
+                  'shrink-0 text-[11px] tabular-nums',
+                  availabilityTone(availability.health)
+                )}
+              >
+                {availability.available}/{availability.total}
+              </span>
+              <ChevronRight
+                aria-hidden='true'
+                className={cn(
+                  'size-3.5 shrink-0 transition-transform',
+                  selected
+                    ? 'text-foreground'
+                    : 'text-muted-foreground/50 group-hover:translate-x-0.5'
+                )}
+              />
             </button>
           </div>
         )

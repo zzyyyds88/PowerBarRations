@@ -426,79 +426,89 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
         )}
 
         {lanes.length > 0 && (
+          /*
+           * 拓扑区上限 21rem 并内部滚动（2026-12-02 版式收口）：车道栏原来一张卡
+           * 三行、成员栏按成员数增长，两者都没有上界，14 条车道就能把卡片拉到两屏。
+           * 滚动层放在测量容器之外，连线仍以网格为坐标系，滚动后不需重测。
+           */
           <div
-            ref={containerRef}
-            className='relative grid gap-4 lg:grid-cols-[210px_120px_minmax(0,1fr)] lg:items-start lg:gap-8'
+            data-topology-scroll
+            className='lg:max-h-[21rem] lg:overflow-y-auto lg:overscroll-contain lg:pr-1'
           >
-            <div className='relative z-10 min-w-0'>
-              <LaneRail
-                lanes={lanes}
-                selectedLane={selectedLane}
-                snapshots={runtime.byLane}
-                accents={accents}
-                onSelect={(lane) => props.onLaneChange?.(lane)}
-                registerRef={registerLaneRef}
-              />
-            </div>
-
-            <div className='relative z-10 hidden items-center justify-center self-stretch lg:flex'>
-              <div
-                ref={hubRef}
-                className='border-border/70 bg-card relative flex flex-col items-center gap-1 rounded-2xl border px-4 py-3 shadow-sm'
-              >
-                <span
-                  aria-hidden='true'
-                  className='bg-success absolute top-2 right-2 size-1.5 rounded-full motion-safe:animate-pulse'
+            <div
+              ref={containerRef}
+              className='relative grid gap-4 lg:grid-cols-[210px_120px_minmax(0,1fr)] lg:items-start lg:gap-8'
+            >
+              <div className='relative z-10 min-w-0'>
+                <LaneRail
+                  lanes={lanes}
+                  selectedLane={selectedLane}
+                  snapshots={runtime.byLane}
+                  accents={accents}
+                  onSelect={(lane) => props.onLaneChange?.(lane)}
+                  registerRef={registerLaneRef}
                 />
-                <span className='bg-primary/10 text-primary flex size-10 items-center justify-center rounded-xl'>
-                  <Logo className='size-6' />
-                </span>
-                <span className='text-[11px] font-medium'>PBR</span>
-                <span className='text-muted-foreground text-[10px]'>
-                  {t('Gateway')}
-                </span>
               </div>
-            </div>
 
-            <div className='relative z-10 min-w-0'>
-              <div className='mb-2 flex items-center justify-between gap-2'>
-                <span className='text-muted-foreground text-[11px]'>
-                  {rows.length} {t('Members')}
-                </span>
-                <span className='text-muted-foreground text-[11px]'>
-                  {runtime.sseDriven
-                    ? t('Live updates via SSE')
-                    : t('Falling back to polling')}
-                </span>
+              <div className='relative z-10 hidden items-center justify-center self-stretch lg:flex'>
+                <div
+                  ref={hubRef}
+                  className='border-border/70 bg-card relative flex flex-col items-center gap-1 rounded-2xl border px-4 py-3 shadow-sm'
+                >
+                  <span
+                    aria-hidden='true'
+                    className='bg-success absolute top-2 right-2 size-1.5 rounded-full motion-safe:animate-pulse'
+                  />
+                  <span className='bg-primary/10 text-primary flex size-10 items-center justify-center rounded-xl'>
+                    <Logo className='size-6' />
+                  </span>
+                  <span className='text-[11px] font-medium'>PBR</span>
+                  <span className='text-muted-foreground text-[10px]'>
+                    {t('Gateway')}
+                  </span>
+                </div>
               </div>
-              <MemberRows
-                rows={rows}
-                accent={laneAccent(selectedLane)}
-                registerRef={registerMemberRef}
-                answeredMember={attribution.answered}
-                bypassedMembers={attribution.bypassed}
+
+              <div className='relative z-10 min-w-0'>
+                <div className='mb-2 flex items-center justify-between gap-2'>
+                  <span className='text-muted-foreground text-[11px]'>
+                    {rows.length} {t('Members')}
+                  </span>
+                  <span className='text-muted-foreground text-[11px]'>
+                    {runtime.sseDriven
+                      ? t('Live updates via SSE')
+                      : t('Falling back to polling')}
+                  </span>
+                </div>
+                <MemberRows
+                  rows={rows}
+                  accent={laneAccent(selectedLane)}
+                  registerRef={registerMemberRef}
+                  answeredMember={attribution.answered}
+                  bypassedMembers={attribution.bypassed}
+                />
+              </div>
+
+              <RoutingConnectors
+                containerRef={containerRef}
+                hubRef={hubRef}
+                laneRefs={laneRefs}
+                memberRefs={memberRefs}
+                laneKeys={lanes.map((lane) => lane.name)}
+                memberKeys={rows.map((row) => row.key)}
+                selectedLane={selectedLane}
+                currentMemberKey={currentMemberKey}
+                restingMemberKeys={restingMemberKeys}
+                laneBusy={laneBusy}
+                laneAccent={laneAccent}
               />
             </div>
-
-            <RoutingConnectors
-              containerRef={containerRef}
-              hubRef={hubRef}
-              laneRefs={laneRefs}
-              memberRefs={memberRefs}
-              laneKeys={lanes.map((lane) => lane.name)}
-              memberKeys={rows.map((row) => row.key)}
-              selectedLane={selectedLane}
-              currentMemberKey={currentMemberKey}
-              restingMemberKeys={restingMemberKeys}
-              laneBusy={laneBusy}
-              laneAccent={laneAccent}
-            />
           </div>
         )}
       </div>
 
       {lanes.length > 0 && (
-        <div className='flex flex-col gap-4 px-4 pb-4'>
+        <div className='flex flex-col gap-3 px-4 pb-4'>
           <div className='border-border/60 flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-[11px]'>
             <span className='min-w-0'>
               {selectedSummary?.enabled !== false && firstMember ? (
@@ -549,28 +559,38 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
             </span>
           </div>
 
-          <LiveRequestsList
-            items={requestsQuery.data ?? []}
-            loading={requestsQuery.isPending}
-            error={requestsQuery.error}
-            selectedId={props.pinnedLogId ?? null}
-            onSelect={(id) => props.onPinnedLogChange?.(id)}
-            scope={requestScope}
-            onScopeChange={setRequestScope}
-            todayCount={
-              requestScope === 'today' ? (requestsQuery.data?.length ?? 0) : 0
-            }
-            nowMs={nowMs}
-            onRetry={() => void requestsQuery.refetch()}
-          />
+          {/*
+           * 请求列表与故事区在宽屏左右并排（2026-12-02）：原来的纵向串联让
+           * 「点一行 → 到下面看这条请求怎么走的」要走半屏；并排后是主从布局，
+           * 选中行的归属徽章与右侧叙事在同一视野里。窄屏仍按原顺序堆叠。
+           */}
+          <div
+            data-live-detail-grid
+            className='grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start'
+          >
+            <LiveRequestsList
+              items={requestsQuery.data ?? []}
+              loading={requestsQuery.isPending}
+              error={requestsQuery.error}
+              selectedId={props.pinnedLogId ?? null}
+              onSelect={(id) => props.onPinnedLogChange?.(id)}
+              scope={requestScope}
+              onScopeChange={setRequestScope}
+              todayCount={
+                requestScope === 'today' ? (requestsQuery.data?.length ?? 0) : 0
+              }
+              nowMs={nowMs}
+              onRetry={() => void requestsQuery.refetch()}
+            />
 
-          <LiveRouteStory
-            log={story}
-            pinned={Boolean(props.pinnedLogId)}
-            laneMode={policy.mode}
-            pinnedMissing={pinnedMissing}
-            onBackToLatest={() => props.onPinnedLogChange?.(null)}
-          />
+            <LiveRouteStory
+              log={story}
+              pinned={Boolean(props.pinnedLogId)}
+              laneMode={policy.mode}
+              pinnedMissing={pinnedMissing}
+              onBackToLatest={() => props.onPinnedLogChange?.(null)}
+            />
+          </div>
         </div>
       )}
     </section>
