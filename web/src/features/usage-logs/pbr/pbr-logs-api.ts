@@ -128,6 +128,10 @@ export interface PBRLogFilters {
   success?: boolean
   limit?: number
   cursor?: string
+  /** Unix 秒下界（api-spec §5.5 的 `since`）；「今天」范围用它。 */
+  since?: number
+  /** Unix 秒上界（`until`）；省略表示到此刻。 */
+  until?: number
 }
 
 interface PBRLogListResponse {
@@ -152,6 +156,8 @@ export async function listPBRRequestLogs(
         ? {}
         : { success: filters.success ? 'true' : 'false' }),
       ...(filters.cursor ? { cursor: filters.cursor } : {}),
+      ...(filters.since ? { since: filters.since } : {}),
+      ...(filters.until ? { until: filters.until } : {}),
     },
   })
   return {

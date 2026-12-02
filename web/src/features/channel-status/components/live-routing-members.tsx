@@ -48,11 +48,44 @@ function statusTone(kind: MemberLiveKind): string {
   }
 }
 
+/** 成员卡外观：回答该请求 > 当前成员 > 普通；停用成员整体降透明度。 */
+function memberCardClass(state: {
+  answered: boolean
+  current: boolean
+  muted: boolean
+}): string {
+  if (state.answered) {
+    return cn(
+      'border-success/50 bg-success/5 shadow-sm',
+      state.muted && 'opacity-65'
+    )
+  }
+  if (state.current) {
+    return cn(
+      'border-foreground/25 bg-card shadow-sm ring-1 ring-foreground/10',
+      state.muted && 'opacity-65'
+    )
+  }
+  return cn(
+    'border-border/60 bg-card/60 hover:border-foreground/15 hover:bg-card',
+    state.muted && 'opacity-65'
+  )
+}
+
 export interface MemberRowsProps {
   rows: LiveMemberRow[]
   /** 当前车道强调色（用于选中排位与当前成员描边）。 */
   accent: string
   registerRef: (key: string, el: HTMLDivElement | null) => void
+  /**
+   * 选中请求的归属（`channel/upstream_model` 形态，与 attempts[].member 同源）：
+   * - `answered`：真正回答了这个请求的成员；
+   * - `bypassed`：这次请求里被尝试过但没成的成员（失败/冷却/熔断/跳过）。
+   *
+   * 都为空时只按运行态渲染——不在没有请求可讲时伪造归属。
+   */
+  answeredMember?: string
+  bypassedMembers?: string[]
 }
 
 /**
@@ -135,18 +168,27 @@ export function MemberRows(props: MemberRowsProps) {
           row.state.kind === 'disabled' ||
           row.state.kind === 'channel-disabled' ||
           row.state.kind === 'lane-disabled'
+        // attempts[].member 是 `channel/upstream_model`；成员组没有单一上游模型，
+        // 不参与归属判定（避免把整组错标成"回答了"）。
+        const memberLabel =
+          row.group || !row.channel ? '' : `${row.channel}/${row.upstreamModel}`
+        const answered =
+          memberLabel !== '' && memberLabel === props.answeredMember
+        const bypassed =
+          !answered &&
+          memberLabel !== '' &&
+          (props.bypassedMembers ?? []).includes(memberLabel)
         return (
           <div
             key={row.key}
             role='listitem'
             ref={(el) => props.registerRef(row.key, el)}
             data-current={current || undefined}
+            data-answered={answered || undefined}
+            data-bypassed={bypassed || undefined}
             className={cn(
               'rounded-lg border px-3 py-2.5 transition-colors',
-              current
-                ? 'border-foreground/25 bg-card shadow-sm ring-1 ring-foreground/10'
-                : 'border-border/60 bg-card/60 hover:border-foreground/15 hover:bg-card',
-              muted && 'opacity-65'
+              memberCardClass({ answered, current, muted })
             )}
           >
             <div className='flex min-w-0 items-center gap-2.5'>
@@ -175,18 +217,32 @@ export function MemberRows(props: MemberRowsProps) {
                     : row.upstreamModel || '-'}
                 </span>
               </span>
-              <span
-                className={cn(
-                  'shrink-0 text-right text-xs whitespace-nowrap',
-                  statusTone(row.state.kind)
+              <span className='flex shrink-0 flex-col items-end gap-1'>
+                <span
+                  className={cn(
+                    'text-right text-xs whitespace-nowrap',
+                    statusTone(row.state.kind)
+                  )}
+                  title={
+                    row.state.kind === 'rejected'
+                      ? t(
+                          'Upstream rejected the request (not a channel fault).'
+                        )
+                      : undefined
+                  }
+                >
+                  {statusText(row)}
+                </span>
+                {answered && (
+                  <span className='border-success/40 bg-success/15 rounded-full border px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-success-text)]'>
+                    {t('Answered this request')}
+                  </span>
                 )}
-                title={
-                  row.state.kind === 'rejected'
-                    ? t('Upstream rejected the request (not a channel fault).')
-                    : undefined
-                }
-              >
-                {statusText(row)}
+                {bypassed && (
+                  <span className='border-border/70 text-muted-foreground rounded-full border px-1.5 py-0.5 text-[10px]'>
+                    {t('Bypassed')}
+                  </span>
+                )}
               </span>
             </div>
           </div>

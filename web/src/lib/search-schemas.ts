@@ -92,8 +92,10 @@ export const overviewSearchSchema = z.object({
   lane: z.string().optional().catch(''),
 })
 
-// 实时路由是观察面：只保留 `lane` 深链。历史上的 `range`/`from`/`to`/`window`
-// 参数不再读取（旧链接由 zod 丢弃），因为该页的窗口已固定为实时口径。
+// 实时路由是观察面：`lane` 深链 + `log` 固定具体请求（ui-spec-v2 §实时路由）。
+// 历史上的 `range`/`from`/`to`/`window` 参数不再读取（旧链接由 zod 丢弃），
+// 因为该页的窗口已固定为实时口径。
 export const liveRoutingSearchSchema = z.object({
   lane: z.string().optional().catch(''),
+  log: z.number().optional().catch(undefined),
 })
