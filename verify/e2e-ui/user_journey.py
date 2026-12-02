@@ -900,21 +900,32 @@ def main():
         check("实时路由页只出现一次页面标题",
               cdp.val("[...document.querySelectorAll('h2')].filter(e=>e.textContent.trim()==='Live routing'||e.textContent.trim()==='实时路由').length === 1"),
               body[:300])
-        # 渠道速度面板固定 30s 实时窗口；无流量时只有空闲渠道条带，不能要求
-        # "Requests/s" 之类只在活跃卡片上出现的文案。
-        check("实时路由同页出现渠道速度面板",
-              cdp.val("document.querySelector('section[aria-label=\"Channel speed\"]') !== null")
-              and ("Channel speed" in body or "渠道速度" in body)
-              and ("Output speed" in body or "输出速度" in body), body[-700:])
-        check("实时路由同页出现实时流量",
-              ("Live traffic" in body or "实时流量" in body)
-              or ("Live · 30s · 5s" in body), body[-700:])
+        # 2026-12-02 二次重做：渠道速度并进拓扑（成员行/车道行），独立「渠道速度」
+        # 面板与空闲折叠整体取消；速度值用稳定钩子 data-member-speed 断言。
+        check("实时路由不再有独立渠道速度面板",
+              cdp.val("document.querySelector('section[aria-label=\"Channel speed\"]') === null"),
+              body[-700:])
+        check("成员行带 30s 输出速度（窗口无流量时为 —）",
+              cdp.val("(() => { const rows=[...document.querySelectorAll('[role=listitem][data-member]')];"
+                      " if(rows.length===0) return false;"
+                      " return rows.every(r => r.hasAttribute('data-member-speed')); })()"),
+              body[-700:])
         check("实时仪表盘不再独立为菜单入口",
               cdp.val("![...document.querySelectorAll('button,a')].some(e=>['Live dashboard','实时仪表盘'].includes((e.textContent||'').trim()))"),
               body[:300])
+        # 顶栏收口（ui-spec-v2 §10）：游乐场与搜索只留图标，文字进 aria-label。
+        check("顶栏游乐场与搜索已图标化",
+              cdp.val("(() => {"
+                      " const els=[...document.querySelectorAll('a,button')];"
+                      " const pl=els.find(e=>(e.getAttribute('aria-label')||'')==='Playground');"
+                      " const se=els.find(e=>(e.getAttribute('aria-label')||'')==='Search');"
+                      " if(!pl || !se) return false;"
+                      " const txt=e=>{const t=(e.textContent||'').replace(/[⌘K\\s]/g,'');return t.length===0;};"
+                      " return txt(pl) && txt(se); })()"),
+              body[:300])
 
-        # 2026-12-02 版式重做（ui-spec-v2 §实时路由）：拓扑条下方是「实时请求」列表，
-        # 再下面是「最近一个请求是怎么路由的」故事区。两段都是可见面，必须真渲染。
+        # 2026-12-02 二次重做（ui-spec-v2 §实时路由）：装配顺序是
+        # 拓扑 → 统计行 → 路由故事（全宽纯文本）→ 实时请求列表（全宽）。
         check("实时路由出现实时请求列表",
               cdp.val("document.querySelector('section[aria-label=\"Requests\"]') !== null"),
               body[-900:])
@@ -979,12 +990,13 @@ def main():
                       " const h=w.getBoundingClientRect().height;"
                       " return h > 0 && h <= 340; })()"),
               body[-900:])
-        check("请求列表与故事区左右并排",
-              cdp.val("(() => { const g=document.querySelector('[data-live-detail-grid]');"
-                      " if(!g || g.children.length < 2) return false;"
-                      " const l=g.children[0].getBoundingClientRect();"
-                      " const s=g.children[1].getBoundingClientRect();"
-                      " return s.left >= l.right && s.top < l.bottom; })()"),
+        check("路由故事在请求列表之前且同宽",
+              cdp.val("(() => { const s=%s;"
+                      " const l=document.querySelector('section[aria-label=\"Requests\"]');"
+                      " if(!s || !l) return false;"
+                      " const before=(s.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;"
+                      " const sw=s.getBoundingClientRect().width, lw=l.getBoundingClientRect().width;"
+                      " return before && Math.abs(sw - lw) < 2; })()" % STORY),
               body[-900:])
         check("实时路由卡高度不超过一屏",
               cdp.val("(() => { const c=document.querySelector('section[aria-label=\"Live routing\"]');"

@@ -19,11 +19,17 @@ For commercial licensing, please contact support@quantumnous.com
 import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import type { ChannelSpeedItem } from '@/features/channel-speed/api'
 import type { PBRLaneSummary } from '@/features/routes/api'
+import { formatTokenRate } from '@/lib/format'
 import type { LaneHealthSnapshot } from '@/lib/route-events'
 import { cn } from '@/lib/utils'
 
-import { laneAvailability } from '../lib/live-routing'
+import {
+  laneAvailability,
+  laneChannelNames,
+  sumChannelSpeed,
+} from '../lib/live-routing'
 
 /** 可用/总数文本的颜色：只在「有不可用成员」时才上色，健康车道保持中性。 */
 function availabilityTone(
@@ -40,6 +46,8 @@ export interface LaneRailProps {
   snapshots: ReadonlyMap<string, LaneHealthSnapshot>
   /** 车道名 → SVG/圆点强调色（按车道稳定分配）。 */
   accents: ReadonlyMap<string, string>
+  /** 渠道名 → 30s 实时速度；车道行展示本车道成员渠道的合计。 */
+  speedByChannel: ReadonlyMap<string, ChannelSpeedItem>
   onSelect: (lane: string) => void
   /** 连线锚点注册（父组件持有 ref Map）。 */
   registerRef: (lane: string, el: HTMLButtonElement | null) => void
@@ -72,6 +80,10 @@ export function LaneRail(props: LaneRailProps) {
         )
         const off = lane.enabled === false
         const mode = lane.mode === 'manual' ? t('Manual') : t('Failover')
+        const laneSpeed = sumChannelSpeed(
+          laneChannelNames(lane, props.snapshots.get(lane.name)),
+          props.speedByChannel
+        )
 
         return (
           <div
@@ -125,6 +137,14 @@ export function LaneRail(props: LaneRailProps) {
               >
                 {availability.available}/{availability.total}
               </span>
+              {laneSpeed > 0 && (
+                <span
+                  className='text-muted-foreground shrink-0 text-[10px] tabular-nums'
+                  title={t('Output speed')}
+                >
+                  {formatTokenRate(laneSpeed)}
+                </span>
+              )}
               <ChevronRight
                 aria-hidden='true'
                 className={cn(

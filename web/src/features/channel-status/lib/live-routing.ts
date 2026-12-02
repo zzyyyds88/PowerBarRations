@@ -332,18 +332,56 @@ export function resolveLanePolicy(
   }
 }
 
-/** 把剩余秒数拆成时/分/秒，供 i18n 文案组合。 */
-export function remainingParts(totalSeconds: number): {
-  hours: number
-  minutes: number
-  seconds: number
-} {
+/**
+ * 紧凑倒计时：`45s` / `1m20s` / `2h5m`（ui-spec-v2 §实时路由，2026-12-02）。
+ *
+ * 剩余时长只作为状态短标签的附加信息，不再拼成「· 还剩 N 分 N 秒」的句子；
+ * 整分/整时不补零，避免 `1m0s` 这类噪声。
+ */
+export function formatCountdown(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds))
-  return {
-    hours: Math.floor(safe / 3600),
-    minutes: Math.floor((safe % 3600) / 60),
-    seconds: safe % 60,
+  if (safe < 60) return `${safe}s`
+  if (safe < 3600) {
+    const minutes = Math.floor(safe / 60)
+    const seconds = safe % 60
+    return seconds > 0 ? `${minutes}m${seconds}s` : `${minutes}m`
   }
+  const hours = Math.floor(safe / 3600)
+  const minutes = Math.floor((safe % 3600) / 60)
+  return minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`
+}
+
+/**
+ * 车道涉及的渠道名（去重）：优先用运行态快照（成员组会展开成真实渠道），
+ * 快照未到时只能用摘要里的散成员——组引用没有单一渠道名，不猜。
+ */
+export function laneChannelNames(
+  lane: PBRLaneSummary,
+  snapshot?: LaneHealthSnapshot
+): string[] {
+  const names = new Set<string>()
+  if (snapshot) {
+    for (const member of snapshot.members) {
+      if (member.channel) names.add(member.channel)
+    }
+  } else {
+    for (const member of lane.members) {
+      if (!member.group && member.channel) names.add(member.channel)
+    }
+  }
+  return [...names]
+}
+
+/** 渠道集合的 30s 输出速度合计（无数据为 0，由展示层折叠成 `—`）。 */
+export function sumChannelSpeed(
+  channels: readonly string[],
+  byChannel: ReadonlyMap<string, { output_tokens_per_second: number }>
+): number {
+  let total = 0
+  for (const channel of channels) {
+    total += byChannel.get(channel)?.output_tokens_per_second ?? 0
+  }
+  return total
 }
 
 /** 车道窗口统计（从 /api/stats?group_by=lane 的小时桶汇总）。 */

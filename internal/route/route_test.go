@@ -497,6 +497,34 @@ func TestCircuitBackoffGrowsOnRepeatedOpen(t *testing.T) {
 	assert.Equal(t, []int64{1, 2, 4}, durations)
 }
 
+// 默认退避上限：OpenSeconds=0 时基数取成员冷却 60s，连续打开按 60/120/120
+// 增长，第三次触顶 120s 而不是继续翻倍到 240s（routing-spec §5.2）。
+func TestCircuitBackoffCapsAtDefaultMaxOpen(t *testing.T) {
+	withFakeClock(t)
+	resolved := testRoute(t, "lane-backoff-default-cap", 1, 1)
+	resolved.Config.MemberCooldownSeconds = 60
+	runtime := Default.For(resolved.Model)
+	settings := DefaultCircuitSettings()
+	require.Equal(t, 120, settings.MaxOpenSeconds, "默认回避上限应为 120s")
+	require.Zero(t, settings.OpenSeconds, "默认基数应取成员冷却")
+
+	key := memberKeyOf(&resolved.Members[0])
+	var durations []int64
+	for i := 0; i < 3; i++ {
+		runtime.withLock(func() {
+			circuit := runtime.Circuits[key]
+			if circuit == nil {
+				circuit = &Circuit{State: CircuitClosed}
+				runtime.Circuits[key] = circuit
+			}
+			runtime.openCircuit(key, circuit, nowMs(), resolved.Config.MemberCooldownSeconds, settings)
+			durations = append(durations, (circuit.OpenUntil-nowMs())/1000)
+		})
+	}
+	assert.Equal(t, []int64{60, 120, 120}, durations,
+		"第三次打开必须封顶到默认 120s，不得为 60/120/240")
+}
+
 // ---------- 亲和 ----------
 
 // 亲和默认 0：不做粘滞，高优先级成员恢复后立刻切回（design-v1 §7.3）。

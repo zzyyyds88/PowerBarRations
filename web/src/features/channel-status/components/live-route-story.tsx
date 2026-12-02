@@ -187,7 +187,8 @@ export function LiveRouteStory(props: LiveRouteStoryProps) {
     return (
       <section
         aria-label={heading}
-        className='border-border/70 bg-card rounded-xl border px-4 py-3'
+        data-live-route-story
+        className='border-border/60 border-t pt-3 pb-3'
       >
         <h3 className='text-sm font-semibold'>{heading}</h3>
         <p className='text-muted-foreground mt-2 text-xs'>
@@ -211,9 +212,10 @@ export function LiveRouteStory(props: LiveRouteStoryProps) {
   return (
     <section
       aria-label={heading}
-      className='border-border/70 bg-card rounded-xl border'
+      data-live-route-story
+      className='border-border/60 border-t pt-3'
     >
-      <header className='border-border/60 flex flex-wrap items-center gap-2 border-b px-4 py-2.5'>
+      <header className='flex flex-wrap items-center gap-2'>
         <h3 className='text-sm font-semibold'>{heading}</h3>
         {props.pinnedMissing && (
           <span className='text-[11px] text-[var(--tone-warning-text)]'>
@@ -233,7 +235,7 @@ export function LiveRouteStory(props: LiveRouteStoryProps) {
         )}
       </header>
 
-      <div className='px-4 py-3'>
+      <div className='py-3'>
         <ol className='flex flex-col gap-1.5 text-[12px]'>
           <li className='flex min-w-0 flex-wrap items-center gap-1'>
             <span className='text-muted-foreground'>{source}</span>

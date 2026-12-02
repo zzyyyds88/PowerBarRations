@@ -24,6 +24,7 @@ For commercial licensing, please contact support@quantumnous.com
 - 运行态：SSE /api/v1/route-events + 30s 健康轮询（useLaneRuntime）；
 - 车道策略六键：GET /api/v1/lanes/{name}（失败回落内置默认）；
 - 车道窗口统计：GET /api/stats?group_by=lane（小时桶，from/to 在 queryFn 内对齐）；
+- 渠道速度：GET /api/channel-speed（30s 窗口，5s 刷新，内联在拓扑行上）；
 - 最近一次请求：GET /api/v1/logs?lane=...&limit=1（含 attempts 链）。
 */
 import { useQuery } from '@tanstack/react-query'
@@ -35,6 +36,7 @@ import { useTranslation } from 'react-i18next'
 import { Logo } from '@/assets/logo'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useChannelSpeed } from '@/features/channel-speed/lib/use-channel-speed'
 import { formatSuccessRate } from '@/features/channels/lib/channel-status-display'
 import { getPBRStats } from '@/features/dashboard/pbr-stats-api'
 import {
@@ -45,6 +47,7 @@ import {
 import { useLaneRuntime } from '@/features/routes/hooks/use-lane-runtime'
 import { listPBRRequestLogs } from '@/features/usage-logs/pbr/pbr-logs-api'
 import { getChartColor } from '@/lib/colors'
+import { formatTokenRate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import {
@@ -56,10 +59,12 @@ import {
 import {
   buildMemberRows,
   firstAvailableMember,
+  laneChannelNames,
   laneStatsMap,
   pickDefaultLane,
   resolveLanePolicy,
   sortLanesForRail,
+  sumChannelSpeed,
   type LaneWindowStats,
 } from '../lib/live-routing'
 import { LiveRequestsList } from './live-requests-list'
@@ -87,7 +92,7 @@ export interface LiveRoutingStatsRange {
 
 function LiveRoutingSkeleton() {
   return (
-    <div className='grid gap-4 lg:grid-cols-[210px_120px_minmax(0,1fr)] lg:gap-8'>
+    <div className='grid gap-4 lg:grid-cols-[232px_112px_minmax(0,1fr)] lg:gap-8'>
       <div className='flex flex-col gap-2'>
         {['one', 'two', 'three', 'four'].map((key) => (
           <Skeleton key={key} className='h-[34px] rounded-lg' />
@@ -138,11 +143,6 @@ export interface LiveRoutingCardProps {
   range?: LiveRoutingStatsRange
   lane?: string
   onLaneChange?: (lane: string) => void
-  /**
-   * 独立页用 `ConsolePage` 承担标题，卡片不再重复渲染 `h2`；Live 徽章、车道数
-   * 与当前车道信息仍保留在卡片头部。默认 false 保持卡片自带标题。
-   */
-  hideTitle?: boolean
   /** 深链固定的请求 id（`?log=`）；由页面从 search 传入。 */
   pinnedLogId?: number | null
   onPinnedLogChange?: (id: number | null) => void
@@ -166,6 +166,8 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     [lanesQuery.data]
   )
   const laneNames = useMemo(() => lanes.map((lane) => lane.name), [lanes])
+  // 30s 渠道输出速度：成员行显示单渠道，车道行显示本车道合计。
+  const speed = useChannelSpeed()
   // `sseDriven` 比“连接已建立”更准确：SSE 连上但帧过期时仍按轮询展示。
   const { runtime, nowMs } = useLaneRuntime(laneNames)
 
@@ -213,6 +215,11 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     (lane) => lane.name === selectedLane
   )
   const snapshot = runtime.byLane.get(selectedLane)
+  const selectedChannels = useMemo(
+    () => (selectedSummary ? laneChannelNames(selectedSummary, snapshot) : []),
+    [selectedSummary, snapshot]
+  )
+  const selectedLaneSpeed = sumChannelSpeed(selectedChannels, speed.byChannel)
   const rows = useMemo(
     () =>
       selectedSummary
@@ -353,6 +360,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     void lanesQuery.refetch()
     void statsQuery.refetch()
     void requestsQuery.refetch()
+    speed.refetch()
     if (selectedLane) {
       void laneConfigQuery.refetch()
     }
@@ -366,9 +374,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
       <header className='border-border/60 flex flex-col gap-2 border-b px-4 py-3'>
         <div className='flex flex-wrap items-center gap-2'>
           <Waypoints className='text-primary size-4' aria-hidden='true' />
-          {!props.hideTitle && (
-            <h2 className='text-sm font-semibold'>{t('Live routing')}</h2>
-          )}
+          <h2 className='text-sm font-semibold'>{t('Live routing')}</h2>
           <LiveBadge connected={runtime.sseDriven} />
           {lanes.length > 0 && (
             <span className='text-muted-foreground text-[11px]'>
@@ -427,17 +433,17 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
 
         {lanes.length > 0 && (
           /*
-           * 拓扑区上限 21rem 并内部滚动（2026-12-02 版式收口）：车道栏原来一张卡
+           * 拓扑区上限 19rem 并内部滚动（2026-12-02 版式收口）：车道栏原来一张卡
            * 三行、成员栏按成员数增长，两者都没有上界，14 条车道就能把卡片拉到两屏。
            * 滚动层放在测量容器之外，连线仍以网格为坐标系，滚动后不需重测。
            */
           <div
             data-topology-scroll
-            className='lg:max-h-[21rem] lg:overflow-y-auto lg:overscroll-contain lg:pr-1'
+            className='lg:max-h-[19rem] lg:overflow-y-auto lg:overscroll-contain lg:pr-1'
           >
             <div
               ref={containerRef}
-              className='relative grid gap-4 lg:grid-cols-[210px_120px_minmax(0,1fr)] lg:items-start lg:gap-8'
+              className='relative grid gap-4 lg:grid-cols-[232px_112px_minmax(0,1fr)] lg:items-start lg:gap-8'
             >
               <div className='relative z-10 min-w-0'>
                 <LaneRail
@@ -445,6 +451,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
                   selectedLane={selectedLane}
                   snapshots={runtime.byLane}
                   accents={accents}
+                  speedByChannel={speed.byChannel}
                   onSelect={(lane) => props.onLaneChange?.(lane)}
                   registerRef={registerLaneRef}
                 />
@@ -486,6 +493,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
                   registerRef={registerMemberRef}
                   answeredMember={attribution.answered}
                   bypassedMembers={attribution.bypassed}
+                  speedByChannel={speed.byChannel}
                 />
               </div>
 
@@ -508,8 +516,8 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
       </div>
 
       {lanes.length > 0 && (
-        <div className='flex flex-col gap-3 px-4 pb-4'>
-          <div className='border-border/60 flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-[11px]'>
+        <div className='flex flex-col'>
+          <div className='border-border/60 mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 pb-3 text-[11px]'>
             <span className='min-w-0'>
               {selectedSummary?.enabled !== false && firstMember ? (
                 <span className='inline-flex min-w-0 items-center gap-1.5'>
@@ -556,18 +564,37 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
                   {t('Success rate')}
                 </span>
               </span>
+              <span aria-hidden='true' className='text-muted-foreground/40'>
+                ·
+              </span>
+              <span>
+                <span className='text-foreground font-medium'>
+                  {formatTokenRate(selectedLaneSpeed)}
+                </span>{' '}
+                <span className='text-muted-foreground'>
+                  {t('Total output speed')}
+                </span>
+              </span>
             </span>
           </div>
 
           {/*
-           * 请求列表与故事区在宽屏左右并排（2026-12-02）：原来的纵向串联让
-           * 「点一行 → 到下面看这条请求怎么走的」要走半屏；并排后是主从布局，
-           * 选中行的归属徽章与右侧叙事在同一视野里。窄屏仍按原顺序堆叠。
+           * 路由故事在统计行正下方、请求列表之上，全宽纯文本（2026-12-02 二次重做）：
+           * 原来与列表左右分栏，两列高度不一致，故事被压窄后换行更多反而更长。
+           * 顺序固定为「拓扑 → 统计行 → 故事 → 请求」，列表回到全宽。
            */}
-          <div
-            data-live-detail-grid
-            className='grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start'
-          >
+          {/* 与请求列表同一 16px 内缩：两段左边缘对齐（分隔线仍由 story 自己画满宽）。 */}
+          <div className='px-4'>
+            <LiveRouteStory
+              log={story}
+              pinned={Boolean(props.pinnedLogId)}
+              laneMode={policy.mode}
+              pinnedMissing={pinnedMissing}
+              onBackToLatest={() => props.onPinnedLogChange?.(null)}
+            />
+          </div>
+
+          <div className='px-4 pt-3 pb-4'>
             <LiveRequestsList
               items={requestsQuery.data ?? []}
               loading={requestsQuery.isPending}
@@ -581,14 +608,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
               }
               nowMs={nowMs}
               onRetry={() => void requestsQuery.refetch()}
-            />
-
-            <LiveRouteStory
-              log={story}
-              pinned={Boolean(props.pinnedLogId)}
-              laneMode={policy.mode}
-              pinnedMissing={pinnedMissing}
-              onBackToLatest={() => props.onPinnedLogChange?.(null)}
             />
           </div>
         </div>

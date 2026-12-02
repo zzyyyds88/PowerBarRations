@@ -228,10 +228,35 @@ const LOG = {
 
 const RANGE = { from: 1790000000, to: 1790086400, key: '24h' }
 
+// 30s 输出速度：alpha 有流量（50000/30 ≈ 1.7k tok/s），beta 窗口内 0 请求（显示 —）。
+const SPEED = [
+  {
+    channel: 'alpha',
+    enabled: true,
+    requests: 100,
+    successes: 100,
+    failures: 0,
+    success_rate: 1,
+    output_tokens_per_second: 50000 / 30,
+  },
+  {
+    channel: 'beta',
+    enabled: true,
+    requests: 0,
+    successes: 0,
+    failures: 0,
+    success_rate: 0,
+    output_tokens_per_second: 0,
+  },
+]
+
 function stubCard(options: { lanes?: unknown[] } = {}) {
   mockedGet.mockImplementation(async (url: string) => {
     if (url === '/api/v1/lane-summaries') {
       return { data: { items: options.lanes ?? LANES } } as never
+    }
+    if (url === '/api/channel-speed') {
+      return { data: { from: 1, to: 2, items: SPEED } } as never
     }
     if (url === '/api/stats') {
       return {
@@ -279,8 +304,14 @@ describe('实时路由卡', () => {
 
     expect(await screen.findByText('Live routing')).toBeInTheDocument()
     expect(await screen.findByText('Current member')).toBeInTheDocument()
+    // 状态话术统一为短标签 + 紧凑时长（`Rate limited` + `30s`），不再拼句子。
     expect(screen.getByText(/Rate limited/)).toBeInTheDocument()
+    expect(screen.getByText(/^\d+s$/)).toBeInTheDocument()
+    expect(screen.queryByText(/left/)).not.toBeInTheDocument()
     expect(screen.getByText(/First available/)).toBeInTheDocument()
+    // 渠道速度并入拓扑：成员行 alpha 显示 1.7k tok/s，beta 无流量显示 —。
+    expect(screen.getAllByText('1.7k tok/s').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('Total output speed')).toBeInTheDocument()
     // 2026-12-02 版式重做：页脚换成「实时请求」列表 + 「路由故事」两段。
     expect(
       await screen.findByText('How the last request was routed')
@@ -304,20 +335,24 @@ describe('实时路由卡', () => {
     ).toBeInTheDocument()
   })
 
-  it('hides its own heading when the page already provides one', async () => {
+  it('renders the page title once, in the topology card header', async () => {
     stubCard()
-    renderConsolePage(<LiveRoutingCard range={RANGE} hideTitle />, {
+    const { container } = renderConsolePage(<LiveRoutingCard range={RANGE} />, {
       path: '/live-routing',
     })
 
     expect(await screen.findByText('Current member')).toBeInTheDocument()
     expect(
-      screen.queryByRole('heading', { name: 'Live routing' })
-    ).not.toBeInTheDocument()
+      screen.getAllByRole('heading', { name: 'Live routing' })
+    ).toHaveLength(1)
     expect(screen.getByText(/^(Live|Polling)$/)).toBeInTheDocument()
+    // 卡片标题与 Live 徽章/车道数/当前车道同一行。
+    expect(
+      container.querySelector('section[aria-label="Live routing"] h2')
+    ).not.toBeNull()
   })
 
-  it('bounds the card: scrollable topology, side-by-side list and story', async () => {
+  it('stacks story above a full-width request list', async () => {
     stubCard()
     const { container } = renderConsolePage(
       <LiveRoutingCard range={RANGE} lane='lane-a' />,
@@ -328,19 +363,27 @@ describe('实时路由卡', () => {
     // 拓扑区必须有高度上限并内部滚动：车道/成员增减不再把整卡拉长。
     const topology = container.querySelector('[data-topology-scroll]')
     expect(topology).not.toBeNull()
-    expect(topology?.className).toContain('lg:max-h-[21rem]')
+    expect(topology?.className).toContain('lg:max-h-[19rem]')
     expect(topology?.className).toContain('lg:overflow-y-auto')
 
-    // 请求列表与故事区是同一网格的两列（xl 以上），不是上下两段。
-    const detail = container.querySelector('[data-live-detail-grid]')
-    expect(detail).not.toBeNull()
-    expect(detail?.className).toContain('xl:grid-cols-[minmax(0,1fr)_24rem]')
-    expect(detail?.children).toHaveLength(2)
+    const story = container.querySelector(
+      'section[aria-label^="How the last request"]'
+    )
+    const requests = container.querySelector('section[aria-label="Requests"]')
+    const storyEl = story as Element
+    const requestsEl = requests as Element
+    expect(story).not.toBeNull()
+    expect(requests).not.toBeNull()
+    // 故事在请求列表之前（DOM 顺序），且不再有左右分栏网格。
     expect(
-      detail?.querySelector('section[aria-label="Requests"]')
-    ).not.toBeNull()
-    expect(
-      detail?.querySelector('section[aria-label^="How the last request"]')
-    ).not.toBeNull()
+      storyEl.compareDocumentPosition(requestsEl) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(container.querySelector('[data-live-detail-grid]')).toBeNull()
+    // 请求列表容器回到全宽（父级不是两列 grid）。
+    expect(requests?.parentElement?.className).not.toContain('grid')
+    // 故事区是卡内分段，没有独立卡片边框。
+    expect(story?.className).toContain('border-t')
+    expect(story?.className).not.toContain('rounded-xl')
   })
 })
