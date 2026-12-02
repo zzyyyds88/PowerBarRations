@@ -204,7 +204,7 @@ func DefaultCircuitSettings() CircuitSettings {
 	return CircuitSettings{
 		FailureThreshold:      5,
 		OpenSeconds:           0,
-		MaxOpenSeconds:        1800,
+		MaxOpenSeconds:        120,
 		RollingMinSamples:     rollingMinSamples,
 		RollingFailureRate:    rollingFailureRateThreshold,
 		HalfOpenSuccesses:     2,
