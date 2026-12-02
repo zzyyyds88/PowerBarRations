@@ -971,6 +971,26 @@ def main():
         check("单次成功请求不误标已绕过",
               cdp.val("document.querySelector('[role=listitem][data-bypassed]') === null"),
               body[-900:])
+        # 版式收口（2026-12-02）：拓扑区封顶内滚、列表与故事并排、整卡不超过一屏。
+        # 三条都是布局事实，只在真实浏览器量，class 字符串证明不了。
+        check("拓扑区有高度上限（不随车道/成员数拉长）",
+              cdp.val("(() => { const w=document.querySelector('[data-topology-scroll]');"
+                      " if(!w) return false;"
+                      " const h=w.getBoundingClientRect().height;"
+                      " return h > 0 && h <= 340; })()"),
+              body[-900:])
+        check("请求列表与故事区左右并排",
+              cdp.val("(() => { const g=document.querySelector('[data-live-detail-grid]');"
+                      " if(!g || g.children.length < 2) return false;"
+                      " const l=g.children[0].getBoundingClientRect();"
+                      " const s=g.children[1].getBoundingClientRect();"
+                      " return s.left >= l.right && s.top < l.bottom; })()"),
+              body[-900:])
+        check("实时路由卡高度不超过一屏",
+              cdp.val("(() => { const c=document.querySelector('section[aria-label=\"Live routing\"]');"
+                      " if(!c) return false;"
+                      " return c.getBoundingClientRect().height <= window.innerHeight; })()"),
+              body[-900:])
         # 点选最后一行（不是第一行）：固定态必须精确写入该行的 id。
         pinned_id = cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
                             " if(!s) return null;"

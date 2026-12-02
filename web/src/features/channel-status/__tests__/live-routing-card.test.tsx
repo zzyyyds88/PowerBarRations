@@ -316,4 +316,31 @@ describe('实时路由卡', () => {
     ).not.toBeInTheDocument()
     expect(screen.getByText(/^(Live|Polling)$/)).toBeInTheDocument()
   })
+
+  it('bounds the card: scrollable topology, side-by-side list and story', async () => {
+    stubCard()
+    const { container } = renderConsolePage(
+      <LiveRoutingCard range={RANGE} lane='lane-a' />,
+      { path: '/overview' }
+    )
+    await screen.findByText('Current member')
+
+    // 拓扑区必须有高度上限并内部滚动：车道/成员增减不再把整卡拉长。
+    const topology = container.querySelector('[data-topology-scroll]')
+    expect(topology).not.toBeNull()
+    expect(topology?.className).toContain('lg:max-h-[21rem]')
+    expect(topology?.className).toContain('lg:overflow-y-auto')
+
+    // 请求列表与故事区是同一网格的两列（xl 以上），不是上下两段。
+    const detail = container.querySelector('[data-live-detail-grid]')
+    expect(detail).not.toBeNull()
+    expect(detail?.className).toContain('xl:grid-cols-[minmax(0,1fr)_24rem]')
+    expect(detail?.children).toHaveLength(2)
+    expect(
+      detail?.querySelector('section[aria-label="Requests"]')
+    ).not.toBeNull()
+    expect(
+      detail?.querySelector('section[aria-label^="How the last request"]')
+    ).not.toBeNull()
+  })
 })
