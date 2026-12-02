@@ -360,11 +360,13 @@ describe('实时路由卡', () => {
     )
     await screen.findByText('Current member')
 
-    // 拓扑区必须有高度上限并内部滚动：车道/成员增减不再把整卡拉长。
-    const topology = container.querySelector('[data-topology-scroll]')
-    expect(topology).not.toBeNull()
-    expect(topology?.className).toContain('lg:max-h-[19rem]')
-    expect(topology?.className).toContain('lg:overflow-y-auto')
+    // 拓扑区完整展示、不封顶：不再有内滚窗口裁掉成员行。
+    const laneButton = screen.getByRole('button', { name: /lane-a/ })
+    const topologyParent = laneButton.closest('div.grid')
+    expect(topologyParent).not.toBeNull()
+    expect(topologyParent?.className).not.toContain('max-h-')
+    expect(topologyParent?.className).not.toContain('overflow-y-auto')
+    expect(container.querySelector('[data-topology-scroll]')).toBeNull()
 
     const story = container.querySelector(
       'section[aria-label^="How the last request"]'
