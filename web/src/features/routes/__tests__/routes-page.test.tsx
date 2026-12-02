@@ -24,7 +24,15 @@ For commercial licensing, please contact support@quantumnous.com
 测试资源为空表，i18n 文案即 key 本身。
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -51,6 +59,8 @@ vi.mock('@/lib/route-events', async (importOriginal) => {
 
 const mockedGet = vi.mocked(api.get)
 const mockedDelete = vi.mocked(api.delete)
+const mockedPut = vi.mocked(api.put)
+const mockedPost = vi.mocked(api.post)
 
 function renderPage() {
   const client = new QueryClient({
@@ -181,21 +191,120 @@ describe('路由与故障切换页', () => {
   // 2026-12-02 用户反馈：卡片被同行最高卡片拉伸、单卡被撑到半屏宽。
   // 布局契约：网格按内容定高（items-start）、列宽封顶 24rem、剩余空间居中；
   // 成员链超长时在卡内滚动，不把整张卡撑高。
-  test('卡片网格不被拉伸：按内容定高、列宽封顶、成员链卡内滚动', async () => {
+  // 2026-12-02 用户裁决：卡片网格改列表（行内看成员链，行首拖动排序）。
+  test('车道以列表呈现：每行一条车道并直接给出成员链', async () => {
     mockRouteKeys()
     const { container } = renderPage()
     await screen.findByText('model-1')
 
-    const grid = container.querySelector('.grid')
-    expect(grid).not.toBeNull()
-    expect(grid?.className).toContain('items-start')
-    expect(grid?.className).toContain('24rem')
-    expect(grid?.className).toContain('justify-start')
+    const rows = container.querySelectorAll('[data-lane-row]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].getAttribute('data-lane-row')).toBe('model-1')
+    // 行内直接可读成员顺序（不是点开才看）。
+    expect(
+      within(rows[0] as HTMLElement).getByText(/1\. channel-a/)
+    ).toBeInTheDocument()
+    expect(
+      within(rows[0] as HTMLElement).getByText(/2\. channel-b/)
+    ).toBeInTheDocument()
+    // 行首有拖动手柄。
+    expect(
+      within(rows[0] as HTMLElement).getByRole('button', {
+        name: 'Drag to reorder',
+      })
+    ).toBeInTheDocument()
+  })
 
-    // 成员链容器：限高 + 纵向滚动（长链不撑高卡片）。
-    const memberList = container.querySelector('ol.max-h-56')
-    expect(memberList).not.toBeNull()
-    expect(memberList?.className).toContain('overflow-y-auto')
+  test('拖动车道调用 PUT /lanes/order，顺序按落点提交', async () => {
+    mockRouteKeys()
+    mockedPut.mockResolvedValue({ data: { changed: 1 } } as never)
+    const { container } = renderPage()
+    await screen.findByText('model-1')
+
+    const rows = container.querySelectorAll('[data-lane-row]')
+    const source = rows[0] as HTMLElement
+    const target = rows[1] as HTMLElement
+
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      setData: vi.fn(),
+      getData: vi.fn(),
+    }
+    fireEvent.dragStart(
+      within(source).getByRole('button', { name: 'Drag to reorder' }),
+      { dataTransfer }
+    )
+    // 调试：dragStart 必须让源行进入 dragging 态
+    expect(source.getAttribute('data-drag-state')).toBe('dragging')
+    // 落在目标行下半 → 插到它后面。
+    const rect = {
+      top: 0,
+      height: 100,
+      bottom: 100,
+      left: 0,
+      right: 0,
+      width: 0,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }
+    Object.defineProperty(target, 'getBoundingClientRect', {
+      value: () => rect,
+    })
+    const overEvent = createEvent.dragOver(target, { dataTransfer })
+    Object.defineProperty(overEvent, 'clientY', { value: 90 })
+    fireEvent(target, overEvent)
+    const dropEvent = createEvent.drop(target, { dataTransfer })
+    fireEvent(target, dropEvent)
+
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalledWith('/api/v1/lanes/order', {
+        names: ['model-2', 'model-1'],
+      })
+    })
+  })
+
+  test('「立即探活」调用车道探活端点并提示清除数', async () => {
+    mockRouteKeys()
+    mockedPost.mockResolvedValue({
+      data: { lane: 'model-1', probed: 2, penalty_cleared: { members: 1 } },
+    } as never)
+    const { container } = renderPage()
+    await screen.findByText('model-1')
+
+    const row = container.querySelector(
+      '[data-lane-row="model-1"]'
+    ) as HTMLElement
+    await userEvent
+      .setup()
+      .click(within(row).getByRole('button', { name: 'Probe now' }))
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith('/api/v1/lanes/model-1/probe')
+    })
+  })
+
+  test('「清除冷却/熔断」调用运行态重置端点', async () => {
+    mockRouteKeys()
+    mockedPost.mockResolvedValue({ data: { reset: 3 } } as never)
+    const { container } = renderPage()
+    await screen.findByText('model-1')
+
+    const row = container.querySelector(
+      '[data-lane-row="model-1"]'
+    ) as HTMLElement
+    await userEvent
+      .setup()
+      .click(
+        within(row).getByRole('button', { name: 'Clear cooldown and circuit' })
+      )
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith(
+        '/api/v1/lanes/model-1/circuits/reset'
+      )
+    })
   })
 
   test('卡片「编辑成员链」打开两栏编排器并载入该车道成员', async () => {

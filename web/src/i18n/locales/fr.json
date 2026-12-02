@@ -3584,6 +3584,9 @@
     "{{count}}+ today": "{{count}}+ aujourd’hui",
     "That request is no longer in the live window; showing the latest.": "Cette requête n’est plus dans la fenêtre temps réel ; affichage de la plus récente.",
     "Lane policy is unavailable right now.": "La politique de la voie est indisponible pour le moment.",
-    "Showing the latest request": "Affichage de la dernière requête"
+    "Showing the latest request": "Affichage de la dernière requête",
+    "Clear cooldown and circuit": "Effacer refroidissement et disjonction",
+    "Probed {{probed}} members; cleared penalties on {{cleared}}.": "{{probed}} membres sondés ; pénalités effacées sur {{cleared}}.",
+    "Cleared {{count}} cooldowns and circuits.": "{{count}} refroidissements et disjonctions effacés."
   }
 }

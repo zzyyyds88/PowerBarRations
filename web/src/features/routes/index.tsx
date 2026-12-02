@@ -24,7 +24,7 @@ PowerBarRations —— 「路由与故障切换」独立页（ui-spec §6.3、AD
 编排器；未配车道的路由键点开即可组链。渠道声明/新增模型不会自动建车道。
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Waypoints } from 'lucide-react'
+import { Plus, RefreshCw, Waypoints } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -36,6 +36,7 @@ import { ConsolePage } from '@/components/layout'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks'
+import { cn } from '@/lib/utils'
 
 import {
   cleanupPBROrphanMembers,
@@ -44,10 +45,13 @@ import {
   listPBRMemberGroups,
   listPBRModels,
   pbrModelsQueryKey,
+  probePBRLane,
+  reorderPBRLanes,
+  resetPBRLaneCircuits,
   type PBRModelSummary,
 } from './api'
-import { LaneCard } from './components/lane-card'
 import { LaneEditorDialog } from './components/lane-editor-dialog'
+import { LaneListRow } from './components/lane-list-row'
 import { MemberGroupPanel } from './components/member-group-panel'
 import { useLaneRuntime } from './hooks/use-lane-runtime'
 
@@ -118,6 +122,16 @@ export function Routes(
   const laneSummaries = new Map(
     (lanesQuery.data ?? []).map((lane) => [lane.name, lane])
   )
+  // 列表顺序以后端 `lane-summaries` 的 priority 顺序为准（后端已排好），
+  // 不在前端重复实现排序规则；没有摘要的车道（异常态）排到最后。
+  const laneOrder = new Map(
+    (lanesQuery.data ?? []).map((lane, index) => [lane.name, index])
+  )
+  const orderedModels = [...models].sort(
+    (a, b) =>
+      (laneOrder.get(a.model) ?? Number.MAX_SAFE_INTEGER) -
+      (laneOrder.get(b.model) ?? Number.MAX_SAFE_INTEGER)
+  )
   const orphanLanes = (lanesQuery.data ?? []).filter(
     (lane) => lane.orphan_member_count > 0
   )
@@ -164,6 +178,77 @@ export function Routes(
       await queryClient.invalidateQueries({ queryKey: laneSummariesKey })
       await queryClient.invalidateQueries({ queryKey: ['pbr-member-groups'] })
       await queryClient.invalidateQueries({ queryKey: ['pbr-route'] })
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : String(error))
+    },
+  })
+
+  // ── 车道拖拽排序（ui-spec §路由）：顺序落库，只影响本页排列，不参与选路 ──
+  const [draggedLane, setDraggedLane] = useState('')
+  const [dragOverLane, setDragOverLane] = useState('')
+  const [dragOverPosition, setDragOverPosition] = useState<'before' | 'after'>(
+    'before'
+  )
+  const resetDrag = () => {
+    setDraggedLane('')
+    setDragOverLane('')
+    setDragOverPosition('before')
+  }
+  const reorder = useMutation({
+    mutationFn: (names: string[]) => reorderPBRLanes(names),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: laneSummariesKey })
+    },
+    onError: (error: unknown) => {
+      // 失败即回滚：invalidate 会重取后端真实顺序，不把乐观结果留在界面上。
+      void queryClient.invalidateQueries({ queryKey: laneSummariesKey })
+      toast.error(error instanceof Error ? error.message : String(error))
+    },
+  })
+  const moveLane = (target: string, position: 'before' | 'after') => {
+    const dragged = draggedLane
+    if (!dragged || dragged === target) return
+    const names = models.map((row) => row.model)
+    const from = names.indexOf(dragged)
+    if (from < 0) return
+    names.splice(from, 1)
+    const targetIndex = names.indexOf(target)
+    if (targetIndex < 0) return
+    names.splice(
+      position === 'after' ? targetIndex + 1 : targetIndex,
+      0,
+      dragged
+    )
+    reorder.mutate(names)
+  }
+
+  // ── 探活 / 清除冷却熔断：卡住成员的既有恢复路径（routing-spec §5.4、§5.6）──
+  const probe = useMutation({
+    mutationFn: (lane: string) => probePBRLane(lane),
+    onSuccess: async (result) => {
+      const cleared = result.penalty_cleared?.members ?? 0
+      toast.success(
+        t('Probed {{probed}} members; cleared penalties on {{cleared}}.', {
+          probed: result.probed,
+          cleared,
+        })
+      )
+      await queryClient.invalidateQueries({ queryKey: laneSummariesKey })
+      await queryClient.invalidateQueries({ queryKey: pbrModelsQueryKey })
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : String(error))
+    },
+  })
+  const resetCircuits = useMutation({
+    mutationFn: (lane: string) => resetPBRLaneCircuits(lane),
+    onSuccess: async (reset) => {
+      toast.success(
+        t('Cleared {{count}} cooldowns and circuits.', { count: reset })
+      )
+      await queryClient.invalidateQueries({ queryKey: laneSummariesKey })
+      await queryClient.invalidateQueries({ queryKey: pbrModelsQueryKey })
     },
     onError: (error: unknown) => {
       toast.error(error instanceof Error ? error.message : String(error))
@@ -219,15 +304,19 @@ export function Routes(
     )
   } else {
     content = (
-      // 卡片按自身内容定高（items-start），不被同行最高卡片拉伸；列宽封顶
-      // 24rem，宽屏多排一列而不是把卡片撑大（2026-12-02 用户反馈）。
-      // 左对齐：卡片紧跟左侧成员组面板，末行剩余空间留在末尾（标准网格行为）；
-      // 居中会让单张卡片浮在面板与空白中间，反而像没排好。
-      <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),24rem))] items-start justify-start gap-4 pb-4'>
-        {models.map((row) => {
+      // 列表（ui-spec §路由，2026-12-02 用户裁决）：每行一条车道，行首拖动排序。
+      <ul className='flex flex-col gap-2 pb-4'>
+        {orderedModels.map((row) => {
           const laneSummary = laneSummaries.get(row.model)
+          let dragState: 'idle' | 'dragging' | 'over-before' | 'over-after' =
+            'idle'
+          if (draggedLane === row.model) dragState = 'dragging'
+          else if (dragOverLane === row.model) {
+            dragState =
+              dragOverPosition === 'after' ? 'over-after' : 'over-before'
+          }
           return (
-            <LaneCard
+            <LaneListRow
               key={row.model}
               summary={row}
               members={laneSummary?.members ?? []}
@@ -238,10 +327,43 @@ export function Routes(
               now={nowMs}
               onEdit={() => openCard(row)}
               onDelete={() => setPendingDelete(row)}
+              onProbe={() => probe.mutate(row.model)}
+              probePending={probe.isPending && probe.variables === row.model}
+              onResetCircuits={() => resetCircuits.mutate(row.model)}
+              resetPending={
+                resetCircuits.isPending && resetCircuits.variables === row.model
+              }
+              dragState={dragState}
+              dragHandleProps={{
+                draggable: true,
+                onDragStart: (event) => {
+                  setDraggedLane(row.model)
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', row.model)
+                },
+                onDragEnd: resetDrag,
+              }}
+              onDragOver={(event) => {
+                if (!draggedLane || draggedLane === row.model) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                const rect = event.currentTarget.getBoundingClientRect()
+                const after = event.clientY > rect.top + rect.height / 2
+                setDragOverLane(row.model)
+                setDragOverPosition(after ? 'after' : 'before')
+              }}
+              onDragLeave={() => {
+                if (dragOverLane === row.model) setDragOverLane('')
+              }}
+              onDrop={(event) => {
+                event.preventDefault()
+                moveLane(row.model, dragOverPosition)
+                resetDrag()
+              }}
             />
           )
         })}
-      </div>
+      </ul>
     )
   }
 
@@ -253,10 +375,27 @@ export function Routes(
           'Route keys, their ordered fallback chains and shared chains.'
         )}
         actions={
-          <Button size='sm' onClick={() => openNewLane()}>
-            <Plus className='size-4' />
-            {t('New lane')}
-          </Button>
+          <div className='flex items-center gap-2'>
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => void refresh()}
+              disabled={modelsQuery.isFetching || lanesQuery.isFetching}
+            >
+              <RefreshCw
+                className={cn(
+                  'size-4',
+                  (modelsQuery.isFetching || lanesQuery.isFetching) &&
+                    'animate-spin'
+                )}
+              />
+              {t('Refresh')}
+            </Button>
+            <Button size='sm' onClick={() => openNewLane()}>
+              <Plus className='size-4' />
+              {t('New lane')}
+            </Button>
+          </div>
         }
         fixedContent
         stackActionsOnMobile

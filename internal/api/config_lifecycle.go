@@ -1573,6 +1573,9 @@ func openAPIPaths() gin.H {
 		"/lanes": gin.H{
 			"get": secured("get", "车道列表", nil)["get"],
 		},
+		"/lanes/order": gin.H{
+			"put": secured("put", "整体重排车道展示顺序（names 必须覆盖全部车道名；不参与选路）", []gin.H{dryRunParam})["put"],
+		},
 		"/lanes/cleanup-members": gin.H{
 			"post": secured("post", "清理渠道已不存在的悬空车道成员（成员清空的车道整条删除）", []gin.H{dryRunParam})["post"],
 		},

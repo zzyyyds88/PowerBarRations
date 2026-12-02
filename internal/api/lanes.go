@@ -160,6 +160,43 @@ func laneResponse(c *gin.Context, lane *model.Lane) gin.H {
 	}
 }
 
+// ReorderLanes PUT /api/v1/lanes/order：整体重排车道间展示顺序（api-spec §5.7）。
+//
+// body 必须恰好包含全部车道名各一次，按数组顺序写 priority=N..1。
+// **只改展示顺序，不参与选路**（车道是彼此独立的路由键，design-v1 §7.1）。
+func ReorderLanes(c *gin.Context) {
+	var payload struct {
+		Names []string `json:"names"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		apierr.BadRequest(c, "invalid json body")
+		return
+	}
+	if err := model.ValidateLaneOrder(payload.Names); err != nil {
+		if errors.Is(err, model.ErrLaneOrderInvalid) {
+			apierr.Validation(c, "names must list every lane exactly once")
+			return
+		}
+		writeAPIError(c, err)
+		return
+	}
+	if dryRun(c) {
+		dryRunResult(c, "lanes", "update", "order")
+		return
+	}
+	changed, err := model.ReorderLanes(payload.Names)
+	if err != nil {
+		if errors.Is(err, model.ErrLaneOrderInvalid) {
+			apierr.Validation(c, "names must list every lane exactly once")
+			return
+		}
+		writeAPIError(c, err)
+		return
+	}
+	writeAudit(c, "update", "lane", "order", gin.H{"changed": changed})
+	c.JSON(http.StatusOK, gin.H{"changed": changed})
+}
+
 // CleanupLaneMembers POST /api/v1/lanes/members/cleanup
 //
 // 清理"渠道已不存在"的悬空成员（历史数据修复入口）：散成员与成员组内成员一并
@@ -267,6 +304,13 @@ func PutLane(c *gin.Context) {
 	name := strings.TrimSpace(c.Param("name"))
 	if name == "" {
 		apierr.Validation(c, "lane name is required")
+		return
+	}
+	// 车道名是寻址键（/lanes/{name}），不得等于静态段（order / cleanup-members，
+	// M4 T4.3）：否则 PUT /lanes/order 永远命中重排端点，该车道再也改不了。
+	if IsReservedResourceName(resourceLanes, name) {
+		e := reservedNameError(resourceLanes, name)
+		apierr.Write(c, e.status, e.code, e.message, e.hint)
 		return
 	}
 	var payload lanePayload

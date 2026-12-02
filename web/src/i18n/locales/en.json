@@ -3584,6 +3584,9 @@
     "{{count}}+ today": "{{count}}+ today",
     "That request is no longer in the live window; showing the latest.": "That request is no longer in the live window; showing the latest.",
     "Lane policy is unavailable right now.": "Lane policy is unavailable right now.",
-    "Showing the latest request": "Showing the latest request"
+    "Showing the latest request": "Showing the latest request",
+    "Clear cooldown and circuit": "Clear cooldown and circuit",
+    "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Probed {{probed}} members; cleared penalties on {{cleared}}.",
+    "Cleared {{count}} cooldowns and circuits.": "Cleared {{count}} cooldowns and circuits."
   }
 }

@@ -224,6 +224,11 @@ export interface PBRLaneSummaryMember {
 
 export interface PBRLaneSummary {
   name: string
+  /**
+   * 车道间**展示顺序**（数字大者靠前，同值按创建时间；api-spec §4.2）。
+   * 后端已按此排序返回；**不参与选路**。
+   */
+  priority?: number
   members: PBRLaneSummaryMember[]
   /** 渠道已不存在的悬空成员数（历史数据；可用「清理悬空成员」修复）。 */
   orphan_member_count: number
@@ -542,6 +547,46 @@ export async function updatePBRMemberGroup(
 }
 
 /** 整体重排成员组展示顺序（names 必须覆盖全部组名）。 */
+/** 逐成员探活（`POST /lanes/{name}/probe`）：成功按 routing-spec §5.4 清该成员冷却/熔断。 */
+export interface PBRLaneProbeResult {
+  lane: string
+  probed: number
+  penalty_cleared?: {
+    lanes: string[]
+    members: number
+    probe_busy_lanes: string[]
+  }
+  results?: {
+    channel: string
+    upstream_model: string
+    ok: boolean
+    error?: string
+  }[]
+}
+
+export async function probePBRLane(lane: string): Promise<PBRLaneProbeResult> {
+  const res = await api.post<PBRLaneProbeResult>(
+    `/api/v1/lanes/${encodeURIComponent(lane)}/probe`
+  )
+  return res.data
+}
+
+/** 清除该车道全部冷却与熔断（`POST /lanes/{name}/circuits/reset`，api-spec §6.6）。 */
+export async function resetPBRLaneCircuits(lane: string): Promise<number> {
+  const res = await api.post<{ reset?: number }>(
+    `/api/v1/lanes/${encodeURIComponent(lane)}/circuits/reset`
+  )
+  return res.data.reset ?? 0
+}
+
+/** 整体重排车道展示顺序（只影响路由页排列，不参与选路）。 */
+export async function reorderPBRLanes(names: string[]): Promise<number> {
+  const res = await api.put<{ changed?: number }>('/api/v1/lanes/order', {
+    names,
+  })
+  return res.data.changed ?? 0
+}
+
 export async function reorderPBRMemberGroups(names: string[]): Promise<number> {
   const res = await api.put<{ changed?: number }>(
     '/api/v1/member-groups/order',

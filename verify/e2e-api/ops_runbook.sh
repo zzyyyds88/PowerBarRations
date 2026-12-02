@@ -560,6 +560,84 @@ KM=$(curl -s "${A[@]}" "$BASE/api/v1/stats?granularity=hour&group_by=key_model")
 assert_json "stats 支持 group_by=key_model（令牌 × 模型维度）" "$KM" "all('␟' in i['group'] for i in d['items'])"
 
 echo
+echo "=== 运维 24：车道展示顺序（拖拽落库；不参与选路；api-spec §5.7）==="
+ORDER_REPORT=$(python3 - "$BASE" "$ADMIN_KEY" <<'PY'
+import json, sys, urllib.error, urllib.request
+
+base, key = sys.argv[1], sys.argv[2]
+
+
+def call(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(base + path, data=data, method=method)
+    req.add_header("Authorization", "Bearer " + key)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read()
+            return resp.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, (json.loads(raw) if raw else {})
+        except Exception:
+            return e.code, {}
+
+
+report = []
+
+
+def add(desc, ok, detail=""):
+    report.append({"desc": desc, "ok": bool(ok), "detail": str(detail)[:300]})
+
+
+status, before = call("GET", "/api/v1/lane-summaries")
+items = before.get("items") or []
+names = [i["name"] for i in items]
+add("lane-summaries 回传 priority 字段",
+    status == 200 and len(items) >= 2 and all("priority" in i for i in items), names)
+
+reversed_names = list(reversed(names))
+status, dry = call("PUT", "/api/v1/lanes/order?dry_run=true", {"names": reversed_names})
+add("车道排序 dry-run 返回 preview", status == 200 and dry.get("dry_run") is True, dry)
+
+status, after = call("GET", "/api/v1/lane-summaries")
+now = [i["name"] for i in (after.get("items") or [])]
+add("dry-run 后顺序未变", now == names, now)
+
+status, ok = call("PUT", "/api/v1/lanes/order", {"names": reversed_names})
+add("车道排序落库成功", status == 200 and ok.get("changed", 0) >= 1, ok)
+
+status, after2 = call("GET", "/api/v1/lane-summaries")
+now2 = [i["name"] for i in (after2.get("items") or [])]
+add("写后回读：顺序按提交反转", now2 == reversed_names, now2)
+
+status, bad = call("PUT", "/api/v1/lanes/order", {"names": ["only-one-lane"]})
+add("缺名/未知名 → 400 validation_failed",
+    status == 400 and (bad.get("error") or {}).get("code") == "validation_failed", bad)
+
+call("PUT", "/api/v1/lanes/order", {"names": names})
+status, restored = call("GET", "/api/v1/lane-summaries")
+now3 = [i["name"] for i in (restored.get("items") or [])]
+add("复原原始顺序", now3 == names, now3)
+
+print(json.dumps(report, ensure_ascii=False))
+PY
+)
+echo "$ORDER_REPORT" | python3 -c '
+import json, sys
+for x in json.load(sys.stdin):
+    if x["ok"]:
+        print("  PASS: " + x["desc"])
+    else:
+        print("  FAIL: " + x["desc"])
+        print("        实际: " + x["detail"])
+'
+PASS=$((PASS + $(echo "$ORDER_REPORT" | python3 -c 'import json,sys;print(sum(1 for x in json.load(sys.stdin) if x["ok"]))')))
+FAIL=$((FAIL + $(echo "$ORDER_REPORT" | python3 -c 'import json,sys;print(sum(1 for x in json.load(sys.stdin) if not x["ok"]))')))
+
+echo
 
 echo "=== 结果：PASS=$PASS FAIL=$FAIL ==="
 if [[ $FAIL -eq 0 ]]; then echo "PASS: L2 真实 API 运维全部通过"; else

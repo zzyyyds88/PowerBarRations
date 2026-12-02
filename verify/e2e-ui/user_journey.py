@@ -1231,6 +1231,19 @@ def main():
         cdp.nav(base + "/routes", wait=5)
         card_body = cdp.val("document.body.innerText") or ""
         check("卡片摘要标出被人工停用的成员", "Manually disabled" in card_body, card_body[-300:])
+        # 2026-12-02 用户裁决：卡片网格改列表，行首可拖动排序，并提供刷新/探活/清冷却。
+        check("路由页以列表呈现车道",
+              cdp.val("document.querySelectorAll('[data-lane-row]').length > 0"),
+              card_body[-300:])
+        check("车道行有拖动手柄",
+              cdp.val("document.querySelector('[data-lane-row] [aria-label=\"Drag to reorder\"]') !== null"),
+              card_body[-300:])
+        check("车道行有「立即探活」与「清除冷却/熔断」",
+              ("Probe now" in card_body) and ("Clear cooldown and circuit" in card_body),
+              card_body[-300:])
+        check("路由页页头有手动刷新",
+              cdp.val("!![...document.querySelectorAll('button')].find(e=>['Refresh','刷新'].includes((e.textContent||'').trim()))"),
+              card_body[:300])
         cdp.shot("15-card-disabled-member")
         # 复原（供后续日志/设置动作使用）。
         cdp.val(js_click_exact(["Edit members", "编辑成员链"]))

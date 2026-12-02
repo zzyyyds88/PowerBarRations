@@ -3584,6 +3584,9 @@
     "{{count}}+ today": "{{count}}+ сегодня",
     "That request is no longer in the live window; showing the latest.": "Этот запрос больше не в окне реального времени; показан последний.",
     "Lane policy is unavailable right now.": "Политика канала сейчас недоступна.",
-    "Showing the latest request": "Показан последний запрос"
+    "Showing the latest request": "Показан последний запрос",
+    "Clear cooldown and circuit": "Сбросить охлаждение и предохранитель",
+    "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Опрошено {{probed}} участников; снято ограничений у {{cleared}}.",
+    "Cleared {{count}} cooldowns and circuits.": "Сброшено {{count}} охлаждений и предохранителей."
   }
 }

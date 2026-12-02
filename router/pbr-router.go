@@ -129,6 +129,8 @@ func registerPBRAPIRoutes(group *gin.RouterGroup) {
 		api.RegisterDryRun(http.MethodDelete, "/api/v1/channels/:name", api.DryRunPreview, "diff.channels")
 		api.RegisterDryRun(http.MethodPost, "/api/v1/channels/:name/sync-models", api.DryRunPreview,
 			"diff.models + referenced_by")
+		api.RegisterDryRun(http.MethodPut, "/api/v1/lanes/order", api.DryRunPreview,
+			"只校验车道名全集与顺序，不落库")
 		api.RegisterDryRun(http.MethodPut, "/api/v1/lanes/:name", api.DryRunPreview, "diff.lanes")
 		api.RegisterDryRun(http.MethodPut, "/api/v1/lanes/:name/members", api.DryRunPreview, "diff.lanes")
 		api.RegisterDryRun(http.MethodDelete, "/api/v1/lanes/:name", api.DryRunPreview, "diff.lanes")
@@ -209,6 +211,7 @@ func registerPBRAPIRoutes(group *gin.RouterGroup) {
 		// 车道：唯一路由入口（ADR 0005）
 		authed.GET("/lanes", api.ListLanes)
 		authed.GET("/lanes/:name", api.GetLane)
+		authed.PUT("/lanes/order", api.ReorderLanes)
 		authed.PUT("/lanes/:name", api.PutLane)
 		authed.POST("/lanes/cleanup-members", api.CleanupLaneMembers)
 		authed.DELETE("/lanes/:name", api.DeleteLane)

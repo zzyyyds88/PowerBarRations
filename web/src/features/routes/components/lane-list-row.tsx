@@ -17,16 +17,19 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /*
-车道卡片（ui-spec §6.3、ADR 0006/0007）：/routes 页以卡片网格展示每条车道。
-路由页只列真实车道，卡片操作固定为「编辑成员链 / 删除车道」。
+车道列表行（ui-spec §路由，2026-12-02 用户裁决：取代卡片网格）。
+
+每行一条车道：行首拖动手柄（上下移动并落库）、车道名 + 状态徽章、成员数、
+完整成员链（组引用展开、停用成员标灰）、运行态，右端是探活/清除冷却/编辑/删除。
+列表占满内容宽度，成员链在行内换行，不再有卡片宽度与高度约束。
 */
-import { Pencil, Trash2 } from 'lucide-react'
+import { GripVertical, Pencil, RotateCcw, Trash2, Zap } from 'lucide-react'
+import type { DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { LaneHealthSnapshot } from '@/lib/route-events'
 import { cn } from '@/lib/utils'
 
@@ -37,9 +40,9 @@ import type {
 } from '../api'
 import { LaneRuntimeCell } from './lane-runtime-cell'
 
-export interface LaneCardProps {
+export interface LaneListRowProps {
   summary: PBRModelSummary
-  /** 车道成员（有序）。`enabled=false` = 被人工停用，标灰并加短标记（ui-spec §6.3）。 */
+  /** 车道成员（有序）。`enabled=false` = 被人工停用，标灰（ui-spec §6.3）。 */
   members: PBRLaneSummaryMember[]
   /** 成员组目录（左栏共享数据源）：组引用行默认展开组内成员清单。 */
   groups?: PBRMemberGroup[]
@@ -50,6 +53,22 @@ export interface LaneCardProps {
   now: number
   onEdit: () => void
   onDelete: () => void
+  /** 逐成员探活（`POST /lanes/{name}/probe`）；成功会清该成员的冷却/熔断。 */
+  onProbe: () => void
+  probePending?: boolean
+  /** 清除该车道全部冷却与熔断（`POST /lanes/{name}/circuits/reset`）。 */
+  onResetCircuits: () => void
+  resetPending?: boolean
+  /** 拖动状态：本行是否正在被拖、以及拖到本行的上半还是下半。 */
+  dragState: 'idle' | 'dragging' | 'over-before' | 'over-after'
+  dragHandleProps: {
+    draggable: boolean
+    onDragStart: (event: DragEvent<HTMLButtonElement>) => void
+    onDragEnd: () => void
+  }
+  onDragOver: (event: DragEvent<HTMLLIElement>) => void
+  onDragLeave: () => void
+  onDrop: (event: DragEvent<HTMLLIElement>) => void
 }
 
 /** manual 点名是否仍能解析到当前展开链里的某个成员（含组内成员）。 */
@@ -123,7 +142,7 @@ function manualActiveDisabled(
   return false
 }
 
-export function LaneCard(props: LaneCardProps) {
+export function LaneListRow(props: LaneListRowProps) {
   const { t } = useTranslation()
   const row = props.summary
   const groups = props.groups
@@ -212,8 +231,7 @@ export function LaneCard(props: LaneCardProps) {
     )
   }
 
-  // 同一组可被引用多次（组不排他）：按出现次序生成稳定 key（组名 # 第 n 次），
-  // 避免 no-array-index-key（index 只用于序号显示与排序语义，不作为身份）。
+  // 同一组可被引用多次（组不排他）：按出现次序生成稳定 key（组名 # 第 n 次）。
   const groupOccurrence = new Map<string, number>()
   const groupKeyOf = (name: string): string => {
     const n = (groupOccurrence.get(name) ?? 0) + 1
@@ -222,45 +240,103 @@ export function LaneCard(props: LaneCardProps) {
   }
 
   return (
-    <Card data-card-hover='true' className='flex flex-col overflow-hidden'>
-      <CardHeader className='flex-row items-start justify-between gap-2 py-2.5'>
-        <div className='flex min-w-0 items-center gap-1'>
-          <CardTitle className='truncate font-mono text-sm' title={row.model}>
-            {row.model}
-          </CardTitle>
-          <CopyButton value={row.model} className='size-6 shrink-0' />
-        </div>
-        {statusBadge}
-      </CardHeader>
-      <CardContent className='flex flex-col gap-2 pt-0'>
-        {manualPinMissing && (
-          <p className='text-warning text-xs' role='alert'>
-            {t(
-              'Manual lane has no valid active member. Open Edit members and pick one; requests return no available member until then.'
-            )}
-          </p>
-        )}
-        {manualPinDisabled && (
-          <p className='text-warning text-xs' role='alert'>
-            {t(
-              'The active member is disabled or its group is off; requests return no available member.'
-            )}
-          </p>
-        )}
-        <div className='text-xs'>
-          <div className='text-sm'>
-            {t('{{count}} members', { count: row.member_count })}
-            {unavailable > 0 && (
-              <span className='text-destructive ml-1 text-xs'>
-                {t('({{count}} unavailable)', { count: unavailable })}
-              </span>
-            )}
+    <li
+      data-lane-row={row.model}
+      data-drag-state={props.dragState}
+      onDragOver={props.onDragOver}
+      onDragLeave={props.onDragLeave}
+      onDrop={props.onDrop}
+      className={cn(
+        'border-border/70 bg-card rounded-lg border transition-colors',
+        props.dragState === 'dragging' && 'opacity-50',
+        props.dragState === 'over-before' && 'border-t-primary border-t-2',
+        props.dragState === 'over-after' && 'border-b-primary border-b-2'
+      )}
+    >
+      <div className='flex items-start gap-2 px-3 py-2.5'>
+        <button
+          type='button'
+          aria-label={t('Drag to reorder')}
+          title={t('Drag to reorder')}
+          className='text-muted-foreground hover:text-foreground mt-0.5 cursor-grab active:cursor-grabbing'
+          {...props.dragHandleProps}
+        >
+          <GripVertical className='size-4' />
+        </button>
+
+        <div className='min-w-0 flex-1'>
+          <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+            <span
+              className='truncate font-mono text-sm font-medium'
+              title={row.model}
+            >
+              {row.model}
+            </span>
+            <CopyButton value={row.model} className='size-6 shrink-0' />
+            {statusBadge}
+            <span className='text-muted-foreground text-xs'>
+              {t('{{count}} members', { count: row.member_count })}
+              {unavailable > 0 && (
+                <span className='text-destructive ml-1'>
+                  {t('({{count}} unavailable)', { count: unavailable })}
+                </span>
+              )}
+            </span>
+            <span className='ml-auto flex flex-wrap items-center gap-1.5'>
+              <LaneRuntimeCell snapshot={props.snapshot} now={props.now} />
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={props.onProbe}
+                disabled={props.probePending}
+              >
+                <Zap className='size-3.5' />
+                {t('Probe now')}
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={props.onResetCircuits}
+                disabled={props.resetPending}
+              >
+                <RotateCcw className='size-3.5' />
+                {t('Clear cooldown and circuit')}
+              </Button>
+              <Button size='sm' variant='outline' onClick={props.onEdit}>
+                <Pencil className='size-3.5' />
+                {t('Edit members')}
+              </Button>
+              <Button
+                size='sm'
+                variant='ghost'
+                className='text-destructive hover:text-destructive'
+                onClick={props.onDelete}
+              >
+                <Trash2 className='size-3.5' />
+                {t('Delete lane')}
+              </Button>
+            </span>
           </div>
+
+          {manualPinMissing && (
+            <p className='text-warning mt-1 text-xs' role='alert'>
+              {t(
+                'Manual lane has no valid active member. Open Edit members and pick one; requests return no available member until then.'
+              )}
+            </p>
+          )}
+          {manualPinDisabled && (
+            <p className='text-warning mt-1 text-xs' role='alert'>
+              {t(
+                'The active member is disabled or its group is off; requests return no available member.'
+              )}
+            </p>
+          )}
+
           {props.members.length > 0 && (
-            <ol className='text-muted-foreground mt-1 max-h-56 space-y-0.5 overflow-y-auto pr-1'>
+            <ol className='text-muted-foreground mt-1.5 space-y-0.5 text-xs'>
               {props.members.map((member, index) => {
-                // 组引用元素（ADR 0009）：组名行 + **默认展开**的组内成员清单
-                // （ui-spec §6.3，2026-10-25：卡片上直接看到组内有哪些成员）。
+                // 组引用元素（ADR 0009）：组名行 + 默认展开的组内成员清单。
                 // 组被全局关或本车道引用被关时整组标灰。
                 if (member.group) {
                   const groupOff =
@@ -279,7 +355,7 @@ export function LaneCard(props: LaneCardProps) {
                       className={cn('font-mono', groupOff && 'opacity-50')}
                       title={groupTitle}
                     >
-                      <div className='truncate'>
+                      <span className='truncate'>
                         {index + 1}.{' '}
                         <span className='inline-flex items-center gap-1'>
                           {t('Group')} {member.group}
@@ -287,8 +363,8 @@ export function LaneCard(props: LaneCardProps) {
                             ({member.group_member_count ?? '-'})
                           </span>
                         </span>
-                      </div>
-                      <ul className='border-border/60 mt-0.5 ml-4 space-y-0.5 border-l-2 pl-2'>
+                      </span>
+                      <ul className='border-border/60 mt-0.5 ml-4 flex flex-wrap gap-x-3 gap-y-0.5 border-l-2 pl-2'>
                         {(groupDef?.members ?? []).map((item) => (
                           <li
                             key={`${item.channel}\u0000${item.model}`}
@@ -308,11 +384,9 @@ export function LaneCard(props: LaneCardProps) {
                     </li>
                   )
                 }
-                // 被人工停用的成员仍留在链里（开关不是删除别名），但要可见地标灰，
-                // 否则卡片看起来"一切正常"而实际不参与选路（ui-spec §6.3）。
+                // 被人工停用的成员仍留在链里（开关不是删除别名），但要可见地标灰。
                 const disabled = member.enabled === false
-                // 成员身份 = 所选模型（ADR 0008）；`upstream_model` 是它经渠道映射
-                // 派生出的只读真名，仅在改名时补出来（两者相同就不重复占位）。
+                // 成员身份 = 所选模型（ADR 0008）；`upstream_model` 是派生只读真名。
                 const renamed = member.upstream_model !== member.model
                 return (
                   <li
@@ -347,28 +421,7 @@ export function LaneCard(props: LaneCardProps) {
             </ol>
           )}
         </div>
-
-        <div>
-          <LaneRuntimeCell snapshot={props.snapshot} now={props.now} />
-        </div>
-      </CardContent>
-      <div className='flex items-center justify-end gap-1.5 border-t px-3 py-2'>
-        <Button size='sm' variant='outline' onClick={props.onEdit}>
-          <Pencil className='size-3.5' />
-          {t('Edit members')}
-        </Button>
-        {/* Destructive action: tinted like every other destructive affordance in
-          the console so it does not read as a peer of "Edit members". */}
-        <Button
-          size='sm'
-          variant='ghost'
-          className='text-destructive hover:text-destructive'
-          onClick={props.onDelete}
-        >
-          <Trash2 className='size-3.5' />
-          {t('Delete lane')}
-        </Button>
       </div>
-    </Card>
+    </li>
   )
 }

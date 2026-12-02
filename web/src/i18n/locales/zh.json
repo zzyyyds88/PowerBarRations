@@ -3584,6 +3584,9 @@
     "{{count}}+ today": "今天 {{count}} 条以上",
     "That request is no longer in the live window; showing the latest.": "该请求已不在实时窗口内，这里显示最新一条。",
     "Lane policy is unavailable right now.": "车道策略暂时读不到。",
-    "Showing the latest request": "显示最近 1 条请求"
+    "Showing the latest request": "显示最近 1 条请求",
+    "Clear cooldown and circuit": "清除冷却/熔断",
+    "Probed {{probed}} members; cleared penalties on {{cleared}}.": "已探活 {{probed}} 个成员，清除 {{cleared}} 个惩罚态。",
+    "Cleared {{count}} cooldowns and circuits.": "已清除 {{count}} 个冷却与熔断。"
   }
 }
