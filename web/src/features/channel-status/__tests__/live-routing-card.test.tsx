@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 /*
 实时路由卡（已迁入概览）：车道选择、当前成员/限流倒计时、最近请求 attempts 链。
@@ -49,6 +49,7 @@ vi.mock('@/lib/route-events', async (importOriginal) => {
 })
 
 const mockedGet = vi.mocked(api.get)
+const mockedPost = vi.mocked(api.post)
 
 const LANES = [
   {
@@ -333,6 +334,24 @@ describe('实时路由卡', () => {
     expect(
       screen.getByRole('link', { name: 'Open routing' })
     ).toBeInTheDocument()
+  })
+
+  it('probes the selected lane from the card header', async () => {
+    stubCard()
+    mockedPost.mockResolvedValue({
+      data: { lane: 'lane-a', probed: 2, penalty_cleared: { members: 1 } },
+    } as never)
+    renderConsolePage(<LiveRoutingCard range={RANGE} lane='lane-a' />, {
+      path: '/overview',
+    })
+    await screen.findByText('Current member')
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole('button', { name: 'Probe now' }))
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith('/api/v1/lanes/lane-a/probe')
+    })
   })
 
   it('renders the page title once, in the topology card header', async () => {
