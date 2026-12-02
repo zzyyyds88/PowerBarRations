@@ -54,6 +54,7 @@ import { LaneEditorDialog } from './components/lane-editor-dialog'
 import { LaneListRow } from './components/lane-list-row'
 import { MemberGroupPanel } from './components/member-group-panel'
 import { useLaneRuntime } from './hooks/use-lane-runtime'
+import { reorderLaneNames } from './lib/lane-order'
 
 // 车道顺序摘要挂在同一前缀 queryKey 下：编排器保存/删除后 invalidate 会一并刷新。
 const laneSummariesKey = [...pbrModelsQueryKey, 'lane-summaries'] as const
@@ -207,19 +208,15 @@ export function Routes(
     },
   })
   const moveLane = (target: string, position: 'before' | 'after') => {
-    const dragged = draggedLane
-    if (!dragged || dragged === target) return
-    const names = models.map((row) => row.model)
-    const from = names.indexOf(dragged)
-    if (from < 0) return
-    names.splice(from, 1)
-    const targetIndex = names.indexOf(target)
-    if (targetIndex < 0) return
-    names.splice(
-      position === 'after' ? targetIndex + 1 : targetIndex,
-      0,
-      dragged
+    // 基准是**屏幕上的展示顺序**（orderedModels），不是 /api/v1/models 的
+    // 返回顺序——两者顺序不同时后者会算出错误排列。
+    const names = reorderLaneNames(
+      orderedModels.map((row) => row.model),
+      draggedLane,
+      target,
+      position
     )
+    if (names === orderedModels.map((row) => row.model)) return
     reorder.mutate(names)
   }
 
