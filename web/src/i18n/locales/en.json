@@ -3484,14 +3484,11 @@
     "Channel speed": "Channel speed",
     "Idle channels": "Idle channels",
     "Lane topology, member state and per-channel output speed in real time.": "Lane topology, member state and per-channel output speed in real time.",
-    "Total tokens (input + output) processed over the last 15 minutes, including retries.": "Total tokens (input + output) processed over the last 15 minutes, including retries.",
     "Total tokens per second over the last 15 minutes (input + output, including retries).": "Total tokens per second over the last 15 minutes (input + output, including retries).",
     "Output speed = all completion tokens produced by this channel in the window / window seconds.": "Output speed = all completion tokens produced by this channel in the window / window seconds.",
     "Output speed = all completion tokens in the window / window seconds.": "Output speed = all completion tokens in the window / window seconds.",
     "Generation speed (tok/s)": "Generation speed (tok/s)",
-    "Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.": "Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.",
     "This window": "This window",
-    "Fixed 15m": "Fixed 15m",
     "Generation speed = all completion tokens / generation time across every request in the window, so concurrent streams add up.": "Generation speed = all completion tokens / generation time across every request in the window, so concurrent streams add up.",
     "Generation speed": "Generation speed",
     "Apply recommended": "Apply recommended",
@@ -3587,6 +3584,8 @@
     "Showing the latest request": "Showing the latest request",
     "Clear cooldown and circuit": "Clear cooldown and circuit",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Probed {{probed}} members; cleared penalties on {{cleared}}.",
-    "Cleared {{count}} cooldowns and circuits.": "Cleared {{count}} cooldowns and circuits."
+    "Cleared {{count}} cooldowns and circuits.": "Cleared {{count}} cooldowns and circuits.",
+    "Total tokens (input + output) in the same 30s window, including retries.": "Total tokens (input + output) in the same 30s window, including retries.",
+    "Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window.": "Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window."
   }
 }

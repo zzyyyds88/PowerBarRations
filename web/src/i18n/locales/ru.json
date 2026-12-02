@@ -3484,14 +3484,11 @@
     "Channel speed": "Скорость каналов",
     "Idle channels": "Каналы в простое",
     "Lane topology, member state and per-channel output speed in real time.": "Топология полос, состояние участников и скорость вывода по каналам в реальном времени.",
-    "Total tokens (input + output) processed over the last 15 minutes, including retries.": "Всего обработанных токенов (вход + выход) за последние 15 минут, включая повторные попытки.",
     "Total tokens per second over the last 15 minutes (input + output, including retries).": "Всего токенов в секунду, обработанных за последние 15 минут (вход + выход, включая повторные попытки).",
     "Output speed = all completion tokens produced by this channel in the window / window seconds.": "Скорость вывода = все токены вывода, произведённые каналом в окне / длительность окна в секундах.",
     "Output speed = all completion tokens in the window / window seconds.": "Скорость вывода = все токены вывода в окне / длительность окна в секундах.",
     "Generation speed (tok/s)": "Скорость генерации (tok/s)",
-    "Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.": "Скорость вывода = все токены вывода в окне; живой трафик = входные + выходные токены за последние 15 минут.",
     "This window": "Текущее окно",
-    "Fixed 15m": "Фиксированные 15 мин",
     "Generation speed = all completion tokens / generation time across every request in the window, so concurrent streams add up.": "Скорость генерации = все токены вывода / суммарное время генерации в окне (параллельные потоки складываются).",
     "Generation speed": "Скорость генерации",
     "Apply recommended": "Применить рекомендуемые",
@@ -3587,6 +3584,8 @@
     "Showing the latest request": "Показан последний запрос",
     "Clear cooldown and circuit": "Сбросить охлаждение и предохранитель",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Опрошено {{probed}} участников; снято ограничений у {{cleared}}.",
-    "Cleared {{count}} cooldowns and circuits.": "Сброшено {{count}} охлаждений и предохранителей."
+    "Cleared {{count}} cooldowns and circuits.": "Сброшено {{count}} охлаждений и предохранителей.",
+    "Total tokens (input + output) in the same 30s window, including retries.": "Всего токенов (вход + выход) в том же окне 30 с, включая повторы.",
+    "Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window.": "Скорость вывода = все выходные токены в окне 30 с; живой трафик = входные + выходные токены в том же окне."
   }
 }

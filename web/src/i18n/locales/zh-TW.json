@@ -3484,14 +3484,11 @@
     "Channel speed": "渠道速度",
     "Idle channels": "閒置渠道",
     "Lane topology, member state and per-channel output speed in real time.": "即時檢視車道路由、成員狀態與各渠道輸出速度。",
-    "Total tokens (input + output) processed over the last 15 minutes, including retries.": "近 15 分鐘處理的輸入 + 輸出 token 總量（含重試）。",
     "Total tokens per second over the last 15 minutes (input + output, including retries).": "近 15 分鐘每秒處理的輸入 + 輸出 token 總量（含重試）。",
     "Output speed = all completion tokens produced by this channel in the window / window seconds.": "輸出速度 = 該渠道在視窗內產出的全部 completion_tokens / 視窗秒數。",
     "Output speed = all completion tokens in the window / window seconds.": "輸出速度 = 視窗內全部 completion_tokens / 視窗秒數。",
     "Generation speed (tok/s)": "生成速度 (tok/s)",
-    "Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.": "輸出速度 = 視窗內全部 completion tokens；即時流量 = 近 15 分鐘輸入 + 輸出 token。",
     "This window": "目前視窗",
-    "Fixed 15m": "固定 15 分鐘",
     "Generation speed = all completion tokens / generation time across every request in the window, so concurrent streams add up.": "生成速度 = 視窗內全部 completion tokens / 生成耗時合計（並行流會疊加）。",
     "Generation speed": "生成速度",
     "Apply recommended": "套用推薦設定",
@@ -3587,6 +3584,8 @@
     "Showing the latest request": "顯示最近 1 筆請求",
     "Clear cooldown and circuit": "清除冷卻/熔斷",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "已探活 {{probed}} 個成員，清除 {{cleared}} 個懲罰態。",
-    "Cleared {{count}} cooldowns and circuits.": "已清除 {{count}} 個冷卻與熔斷。"
+    "Cleared {{count}} cooldowns and circuits.": "已清除 {{count}} 個冷卻與熔斷。",
+    "Total tokens (input + output) in the same 30s window, including retries.": "同一 30s 視窗內的輸入+輸出 token（含重試）。",
+    "Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window.": "輸出速度 = 30s 視窗內全部 completion token；即時流量 = 同一視窗的輸入+輸出 token。"
   }
 }

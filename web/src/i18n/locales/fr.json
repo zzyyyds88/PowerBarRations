@@ -3484,14 +3484,11 @@
     "Channel speed": "Vitesse des canaux",
     "Idle channels": "Canaux inactifs",
     "Lane topology, member state and per-channel output speed in real time.": "Topologie des voies, état des membres et débit de sortie par canal en temps réel.",
-    "Total tokens (input + output) processed over the last 15 minutes, including retries.": "Total des tokens (entrée + sortie) traités sur les 15 dernières minutes, y compris les nouvelles tentatives.",
     "Total tokens per second over the last 15 minutes (input + output, including retries).": "Total de tokens par seconde traités sur les 15 dernières minutes (entrée + sortie, y compris les nouvelles tentatives).",
     "Output speed = all completion tokens produced by this channel in the window / window seconds.": "Vitesse de sortie = tous les tokens de sortie produits par ce canal dans la fenêtre / durée de la fenêtre en secondes.",
     "Output speed = all completion tokens in the window / window seconds.": "Vitesse de sortie = tous les tokens de sortie dans la fenêtre / durée de la fenêtre en secondes.",
     "Generation speed (tok/s)": "Vitesse de génération (tok/s)",
-    "Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.": "Vitesse de sortie = tous les tokens de sortie dans la fenêtre ; trafic en direct = tokens d’entrée + de sortie sur les 15 dernières minutes.",
     "This window": "Fenêtre actuelle",
-    "Fixed 15m": "15 min fixe",
     "Generation speed = all completion tokens / generation time across every request in the window, so concurrent streams add up.": "Vitesse de génération = tous les tokens de sortie / temps de génération cumulé sur la fenêtre (les flux simultanés s’additionnent).",
     "Generation speed": "Vitesse de génération",
     "Apply recommended": "Appliquer la configuration recommandée",
@@ -3587,6 +3584,8 @@
     "Showing the latest request": "Affichage de la dernière requête",
     "Clear cooldown and circuit": "Effacer refroidissement et disjonction",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "{{probed}} membres sondés ; pénalités effacées sur {{cleared}}.",
-    "Cleared {{count}} cooldowns and circuits.": "{{count}} refroidissements et disjonctions effacés."
+    "Cleared {{count}} cooldowns and circuits.": "{{count}} refroidissements et disjonctions effacés.",
+    "Total tokens (input + output) in the same 30s window, including retries.": "Tokens totaux (entrée + sortie) sur la même fenêtre de 30 s, relances incluses.",
+    "Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window.": "Débit de sortie = tous les tokens de complétion de la fenêtre de 30 s ; trafic en direct = tokens d’entrée + sortie sur la même fenêtre."
   }
 }

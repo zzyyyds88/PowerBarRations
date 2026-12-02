@@ -3484,14 +3484,11 @@
     "Channel speed": "Tốc độ kênh",
     "Idle channels": "Kênh nhàn rỗi",
     "Lane topology, member state and per-channel output speed in real time.": "Sơ đồ làn, trạng thái thành viên và tốc độ đầu ra theo từng kênh theo thời gian thực.",
-    "Total tokens (input + output) processed over the last 15 minutes, including retries.": "Tổng token (đầu vào + đầu ra) đã xử lý trong 15 phút gần nhất, bao gồm cả lần thử lại.",
     "Total tokens per second over the last 15 minutes (input + output, including retries).": "Tổng token mỗi giây đã xử lý trong 15 phút gần nhất (đầu vào + đầu ra, bao gồm cả lần thử lại).",
     "Output speed = all completion tokens produced by this channel in the window / window seconds.": "Tốc độ đầu ra = tổng token đầu ra kênh này tạo ra trong cửa sổ / số giây của cửa sổ.",
     "Output speed = all completion tokens in the window / window seconds.": "Tốc độ đầu ra = tổng token đầu ra trong cửa sổ / số giây của cửa sổ.",
     "Generation speed (tok/s)": "Tốc độ tạo (tok/s)",
-    "Output speed = all completion tokens in the window; live traffic = input + output tokens over the last 15 minutes.": "Tốc độ đầu ra = tổng token đầu ra trong cửa sổ; lưu lượng trực tiếp = token đầu vào + đầu ra trong 15 phút gần nhất.",
     "This window": "Cửa sổ hiện tại",
-    "Fixed 15m": "15 phút cố định",
     "Generation speed = all completion tokens / generation time across every request in the window, so concurrent streams add up.": "Tốc độ tạo = tổng token đầu ra / tổng thời gian tạo trong cửa sổ (các luồng song song được cộng dồn).",
     "Generation speed": "Tốc độ tạo",
     "Apply recommended": "Áp dụng cấu hình đề xuất",
@@ -3587,6 +3584,8 @@
     "Showing the latest request": "Đang hiển thị yêu cầu gần nhất",
     "Clear cooldown and circuit": "Xóa hạ nhiệt và ngắt mạch",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Đã kiểm tra {{probed}} thành viên; xóa hình phạt trên {{cleared}}.",
-    "Cleared {{count}} cooldowns and circuits.": "Đã xóa {{count}} hạ nhiệt và ngắt mạch."
+    "Cleared {{count}} cooldowns and circuits.": "Đã xóa {{count}} hạ nhiệt và ngắt mạch.",
+    "Total tokens (input + output) in the same 30s window, including retries.": "Tổng token (vào + ra) trong cùng cửa sổ 30 giây, gồm cả lần thử lại.",
+    "Output speed = all completion tokens in the 30s window; live traffic = input + output tokens in the same window.": "Tốc độ xuất = toàn bộ token hoàn thành trong cửa sổ 30 giây; lưu lượng trực tiếp = token vào + ra trong cùng cửa sổ."
   }
 }
