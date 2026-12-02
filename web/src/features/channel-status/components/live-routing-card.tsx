@@ -90,7 +90,7 @@ function LiveRoutingSkeleton() {
     <div className='grid gap-4 lg:grid-cols-[210px_120px_minmax(0,1fr)] lg:gap-8'>
       <div className='flex flex-col gap-2'>
         {['one', 'two', 'three', 'four'].map((key) => (
-          <Skeleton key={key} className='h-[74px] rounded-lg' />
+          <Skeleton key={key} className='h-[34px] rounded-lg' />
         ))}
       </div>
       <div className='hidden items-center justify-center lg:flex'>
