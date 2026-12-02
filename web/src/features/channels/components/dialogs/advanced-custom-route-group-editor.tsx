@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -202,6 +203,18 @@ export function ManagementRouteEditor({
   )
 }
 
+/** 行拖拽外观：被拖 / 拖到上半 / 拖到下半。 */
+function rowDragState(
+  draggedIndex: number | null,
+  dragOverIndex: number | null,
+  dragOverPosition: 'before' | 'after',
+  index: number
+): 'idle' | 'dragging' | 'over-before' | 'over-after' {
+  if (draggedIndex === index) return 'dragging'
+  if (dragOverIndex !== index) return 'idle'
+  return dragOverPosition === 'after' ? 'over-after' : 'over-before'
+}
+
 export function RouteGroupEditor({
   group,
   usedIncomingPaths,
@@ -210,6 +223,7 @@ export function RouteGroupEditor({
   onAddRoute,
   onIncomingPathChange,
   onMoveRoute,
+  onMoveRouteTo,
   onMoveRouteToEnd,
   onRemoveRoute,
   onRouteChange,
@@ -221,11 +235,24 @@ export function RouteGroupEditor({
   onAddRoute: () => void
   onIncomingPathChange: (incomingPath: string | null) => void
   onMoveRoute: (index: number, direction: -1 | 1) => void
+  onMoveRouteTo: (index: number, targetIndex: number) => void
   onMoveRouteToEnd: (index: number) => void
   onRemoveRoute: (index: number) => void
   onRouteChange: (index: number, patch: Partial<AdvancedCustomRoute>) => void
 }) {
   const { t } = useTranslation()
+  // 行间拖拽（与车道列表/成员组编辑器同一交互）：落点按被拖行与目标行的相对位置
+  // 变成一次 move；箭头保留给键盘与精确微调。
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null)
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
+  const [dragOverPosition, setDragOverPosition] = useState<'before' | 'after'>(
+    'before'
+  )
+  const resetDrag = () => {
+    setDraggedIndex(null)
+    setDragOverIndex(null)
+    setDragOverPosition('before')
+  }
   const incomingPath = group.incomingPath || '/v1/chat/completions'
   const isModelListGroup = incomingPath === ADVANCED_CUSTOM_MODEL_LIST_PATH
   const catchAllRoute = group.routeRows.find((routeRow) =>
@@ -360,6 +387,45 @@ export function RouteGroupEditor({
               route={routeRow.route}
               index={routeRow.index}
               errorMessage={routeErrorMessage}
+              dragState={rowDragState(
+                draggedIndex,
+                dragOverIndex,
+                dragOverPosition,
+                routeRow.index
+              )}
+              dragHandleProps={{
+                draggable: true,
+                onDragStart: (event) => {
+                  setDraggedIndex(routeRow.index)
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData(
+                    'text/plain',
+                    String(routeRow.index)
+                  )
+                },
+                onDragEnd: resetDrag,
+              }}
+              onRowDragOver={(event) => {
+                if (draggedIndex === null || draggedIndex === routeRow.index) {
+                  return
+                }
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                const rect = event.currentTarget.getBoundingClientRect()
+                const after = event.clientY > rect.top + rect.height / 2
+                setDragOverIndex(routeRow.index)
+                setDragOverPosition(after ? 'after' : 'before')
+              }}
+              onRowDragLeave={() => {
+                if (dragOverIndex === routeRow.index) setDragOverIndex(null)
+              }}
+              onRowDrop={(event) => {
+                event.preventDefault()
+                if (draggedIndex !== null) {
+                  onMoveRouteTo(draggedIndex, routeRow.index)
+                }
+                resetDrag()
+              }}
               canMoveUp={canMoveUp}
               canMoveDown={canMoveDown}
               catchAllOutOfOrder={catchAllOutOfOrder}

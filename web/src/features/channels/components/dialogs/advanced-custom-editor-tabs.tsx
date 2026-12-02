@@ -95,6 +95,7 @@ interface AdvancedCustomEditorTabsProps {
   ) => void
   addRouteForIncomingPath: (incomingPath: string) => void
   moveRouteWithinGroup: (index: number, direction: -1 | 1) => void
+  moveRouteTo: (index: number, targetIndex: number) => void
   moveRouteToGroupEnd: (index: number) => void
   removeRoute: (index: number) => void
   updateRoute: (index: number, patch: Partial<AdvancedCustomRoute>) => void
@@ -309,6 +310,7 @@ export function AdvancedCustomEditorTabs(props: AdvancedCustomEditorTabsProps) {
                   onMoveRoute={(index, direction) =>
                     props.moveRouteWithinGroup(index, direction)
                   }
+                  onMoveRouteTo={props.moveRouteTo}
                   onMoveRouteToEnd={props.moveRouteToGroupEnd}
                   onRemoveRoute={props.removeRoute}
                   onRouteChange={props.updateRoute}

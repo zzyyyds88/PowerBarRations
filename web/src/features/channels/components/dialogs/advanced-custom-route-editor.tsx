@@ -16,8 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowDown, ArrowDownToLine, ArrowUp, Trash2 } from 'lucide-react'
-import { useMemo } from 'react'
+import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  GripVertical,
+  Trash2,
+} from 'lucide-react'
+import { useMemo, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
@@ -81,6 +87,11 @@ export function RouteEditor({
   onMoveDown,
   onMoveCatchAllToEnd,
   onRemove,
+  dragState = 'idle',
+  dragHandleProps,
+  onRowDragOver,
+  onRowDragLeave,
+  onRowDrop,
 }: {
   route: AdvancedCustomRoute
   index: number
@@ -93,6 +104,17 @@ export function RouteEditor({
   onMoveDown: () => void
   onMoveCatchAllToEnd: () => void
   onRemove: () => void
+  /** 拖拽状态（本行是否被拖 / 拖到上半或下半）。 */
+  dragState?: 'idle' | 'dragging' | 'over-before' | 'over-after'
+  /** 挂在行首拖动手柄上的事件（由父级分组持有拖拽状态）。 */
+  dragHandleProps?: {
+    draggable: boolean
+    onDragStart: (event: DragEvent<HTMLElement>) => void
+    onDragEnd: () => void
+  }
+  onRowDragOver?: (event: DragEvent<HTMLDivElement>) => void
+  onRowDragLeave?: () => void
+  onRowDrop?: (event: DragEvent<HTMLDivElement>) => void
 }) {
   const { t } = useTranslation()
   const converter = route.converter || 'none'
@@ -160,11 +182,29 @@ export function RouteEditor({
     })
   }
 
+  const dragHandle = dragHandleProps ? (
+    <button
+      type='button'
+      aria-label={t('Drag to reorder')}
+      title={t('Drag to reorder')}
+      className='text-muted-foreground hover:text-foreground shrink-0 cursor-grab active:cursor-grabbing'
+      {...dragHandleProps}
+    >
+      <GripVertical className='size-3.5' />
+    </button>
+  ) : null
+
   return (
     <div
+      onDragOver={onRowDragOver}
+      onDragLeave={onRowDragLeave}
+      onDrop={onRowDrop}
       className={cn(
         'flex flex-col gap-4 px-4 py-4 lg:gap-2 lg:px-3 lg:py-3',
-        errorMessage && 'bg-destructive/5'
+        errorMessage && 'bg-destructive/5',
+        dragState === 'dragging' && 'opacity-50',
+        dragState === 'over-before' && 'border-t-primary border-t-2',
+        dragState === 'over-after' && 'border-b-primary border-b-2'
       )}
     >
       <div
@@ -191,6 +231,7 @@ export function RouteEditor({
             </div>
           </div>
           <div className='flex shrink-0 items-center gap-1 lg:hidden'>
+            {dragHandle}
             <TooltipIconButton
               label={t('Move route up')}
               icon={ArrowUp}
@@ -365,6 +406,7 @@ export function RouteEditor({
         </FieldBlock>
 
         <div className='hidden items-center justify-end gap-1 lg:flex'>
+          {dragHandle}
           <TooltipIconButton
             label={t('Move route up')}
             icon={ArrowUp}
