@@ -91,7 +91,10 @@ function AttemptLine(props: { attempt: PBRAttempt }) {
   }
   return (
     <li
-      className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1'
+      // 尝试横向排布（2026-12-02 用户裁决）：6 次尝试曾竖排成 6 行，把故事区拉长一倍。
+      // 失败原因（msg）改为悬浮 title，不再独占整行；完整报文仍在请求详情里。
+      className='border-border/60 bg-muted/20 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border px-1.5 py-0.5'
+      title={attempt.msg || undefined}
       data-attempt-member={attempt.member || undefined}
       data-attempt-status={attempt.status}
     >
@@ -99,7 +102,9 @@ function AttemptLine(props: { attempt: PBRAttempt }) {
       <span className='text-muted-foreground shrink-0 text-[10px] tabular-nums'>
         #{attempt.attempt_num}
       </span>
-      <span className='truncate font-mono text-[11px]'>{attempt.member}</span>
+      <span className='max-w-[16rem] truncate font-mono text-[11px]'>
+        {attempt.member}
+      </span>
       <span
         className={cn(
           'shrink-0 rounded px-1 text-[10px] font-medium',
@@ -116,16 +121,6 @@ function AttemptLine(props: { attempt: PBRAttempt }) {
       {attempt.error_kind && !ok && (
         <span className='text-muted-foreground shrink-0 text-[10px]'>
           {attempt.error_kind}
-        </span>
-      )}
-      {attempt.msg && !ok && (
-        <span
-          className='text-muted-foreground min-w-0 flex-1 basis-full truncate text-[10px]'
-          title={attempt.msg}
-        >
-          {attempt.msg.length > 120
-            ? `${attempt.msg.slice(0, 120)}…`
-            : attempt.msg}
         </span>
       )}
     </li>
@@ -260,7 +255,7 @@ export function LiveRouteStory(props: LiveRouteStoryProps) {
 
           {log.attempts.length > 0 && (
             <li>
-              <ol className='mt-1 flex flex-col gap-1'>
+              <ol className='mt-1.5 flex flex-wrap items-center gap-1.5'>
                 {log.attempts.map((attempt) => (
                   <AttemptLine
                     key={`${attempt.attempt_num}-${attempt.member}-${attempt.status}`}

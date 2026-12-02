@@ -60,7 +60,6 @@ vi.mock('@/lib/route-events', async (importOriginal) => {
 const mockedGet = vi.mocked(api.get)
 const mockedDelete = vi.mocked(api.delete)
 const mockedPut = vi.mocked(api.put)
-const mockedPost = vi.mocked(api.post)
 
 function renderPage() {
   const client = new QueryClient({
@@ -265,47 +264,6 @@ describe('路由与故障切换页', () => {
     })
   })
 
-  test('「立即探活」调用车道探活端点并提示清除数', async () => {
-    mockRouteKeys()
-    mockedPost.mockResolvedValue({
-      data: { lane: 'model-1', probed: 2, penalty_cleared: { members: 1 } },
-    } as never)
-    const { container } = renderPage()
-    await screen.findByText('model-1')
-
-    const row = container.querySelector(
-      '[data-lane-row="model-1"]'
-    ) as HTMLElement
-    await userEvent
-      .setup()
-      .click(within(row).getByRole('button', { name: 'Probe now' }))
-
-    await waitFor(() => {
-      expect(mockedPost).toHaveBeenCalledWith('/api/v1/lanes/model-1/probe')
-    })
-  })
-
-  test('「清除冷却/熔断」调用运行态重置端点', async () => {
-    mockRouteKeys()
-    mockedPost.mockResolvedValue({ data: { reset: 3 } } as never)
-    const { container } = renderPage()
-    await screen.findByText('model-1')
-
-    const row = container.querySelector(
-      '[data-lane-row="model-1"]'
-    ) as HTMLElement
-    await userEvent
-      .setup()
-      .click(
-        within(row).getByRole('button', { name: 'Clear cooldown and circuit' })
-      )
-
-    await waitFor(() => {
-      expect(mockedPost).toHaveBeenCalledWith(
-        '/api/v1/lanes/model-1/circuits/reset'
-      )
-    })
-  })
 
   test('卡片「编辑成员链」打开两栏编排器并载入该车道成员', async () => {
     mockRouteKeys()

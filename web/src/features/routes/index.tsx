@@ -45,9 +45,7 @@ import {
   listPBRMemberGroups,
   listPBRModels,
   pbrModelsQueryKey,
-  probePBRLane,
   reorderPBRLanes,
-  resetPBRLaneCircuits,
   type PBRModelSummary,
 } from './api'
 import { LaneEditorDialog } from './components/lane-editor-dialog'
@@ -220,37 +218,8 @@ export function Routes(
     reorder.mutate(names)
   }
 
-  // ── 探活 / 清除冷却熔断：卡住成员的既有恢复路径（routing-spec §5.4、§5.6）──
-  const probe = useMutation({
-    mutationFn: (lane: string) => probePBRLane(lane),
-    onSuccess: async (result) => {
-      const cleared = result.penalty_cleared?.members ?? 0
-      toast.success(
-        t('Probed {{probed}} members; cleared penalties on {{cleared}}.', {
-          probed: result.probed,
-          cleared,
-        })
-      )
-      await queryClient.invalidateQueries({ queryKey: laneSummariesKey })
-      await queryClient.invalidateQueries({ queryKey: pbrModelsQueryKey })
-    },
-    onError: (error: unknown) => {
-      toast.error(error instanceof Error ? error.message : String(error))
-    },
-  })
-  const resetCircuits = useMutation({
-    mutationFn: (lane: string) => resetPBRLaneCircuits(lane),
-    onSuccess: async (reset) => {
-      toast.success(
-        t('Cleared {{count}} cooldowns and circuits.', { count: reset })
-      )
-      await queryClient.invalidateQueries({ queryKey: laneSummariesKey })
-      await queryClient.invalidateQueries({ queryKey: pbrModelsQueryKey })
-    },
-    onError: (error: unknown) => {
-      toast.error(error instanceof Error ? error.message : String(error))
-    },
-  })
+  // 恢复动作只有一个入口，已移到实时路由（2026-12-02 用户裁决）：
+  // 探活成功会自动清冷却/熔断，路由管理页不再放「立即探活 / 清除冷却熔断」两个按钮。
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: pbrModelsQueryKey })
@@ -324,12 +293,6 @@ export function Routes(
               now={nowMs}
               onEdit={() => openCard(row)}
               onDelete={() => setPendingDelete(row)}
-              onProbe={() => probe.mutate(row.model)}
-              probePending={probe.isPending && probe.variables === row.model}
-              onResetCircuits={() => resetCircuits.mutate(row.model)}
-              resetPending={
-                resetCircuits.isPending && resetCircuits.variables === row.model
-              }
               dragState={dragState}
               dragHandleProps={{
                 draggable: true,

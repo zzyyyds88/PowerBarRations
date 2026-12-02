@@ -27,11 +27,12 @@ For commercial licensing, please contact support@quantumnous.com
 - 渠道速度：GET /api/channel-speed（30s 窗口，5s 刷新，内联在拓扑行上）；
 - 最近一次请求：GET /api/v1/logs?lane=...&limit=1（含 attempts 链）。
 */
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { RefreshCw, Waypoints } from 'lucide-react'
+import { RefreshCw, Waypoints, Zap } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { Logo } from '@/assets/logo'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -42,6 +43,7 @@ import { getPBRStats } from '@/features/dashboard/pbr-stats-api'
 import {
   getPBRLane,
   listPBRLaneSummaries,
+  probePBRLane,
   type PBRLaneSummary,
 } from '@/features/routes/api'
 import { useLaneRuntime } from '@/features/routes/hooks/use-lane-runtime'
@@ -320,33 +322,24 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const stats = statsByLane.get(selectedLane) ?? EMPTY_STATS
   const modeLabel = policy.mode === 'manual' ? t('Manual') : t('Failover')
 
-  // 策略文案只在车道配置真的读回来之后才渲染：配置 pending/失败时用硬编码默认值
-  // 报出具体冷却秒数/尝试次数，等于把猜测当事实（前端不得私造业务真相）。
-  let policyText = ''
-  if (selectedSummary && laneConfigQuery.isSuccess) {
-    if (selectedSummary.enabled === false) {
-      policyText = t('Lane disabled: this lane is not accepting traffic.')
-    } else if (policy.mode === 'manual') {
-      policyText = t(
-        'Manual policy: always uses the pinned member. If it is unavailable, traffic is not rerouted.'
+  // 恢复动作只有一个入口（2026-12-02 用户裁决）：探活成功后按 routing-spec §5.4
+  // 自动清冷却/熔断，所以不再单独提供「清除冷却熔断」按钮，也不把它留在路由管理页。
+  const probe = useMutation({
+    mutationFn: (lane: string) => probePBRLane(lane),
+    onSuccess: async (result) => {
+      const cleared = result.penalty_cleared?.members ?? 0
+      toast.success(
+        t('Probed {{probed}} members; cleared penalties on {{cleared}}.', {
+          probed: result.probed,
+          cleared,
+        })
       )
-    } else {
-      const base = t(
-        'Failover policy: tries members by priority, cools a failed member for {{cooldown}}s, and attempts up to {{attempts}} members per request.',
-        {
-          cooldown: policy.cooldownSeconds,
-          attempts: policy.maxAttempts,
-        }
-      )
-      policyText =
-        policy.affinitySeconds > 0
-          ? `${base} ${t(
-              'Affinity policy: keeps a conversation on the last successful member for {{seconds}}s.',
-              { seconds: policy.affinitySeconds }
-            )}`
-          : base
-    }
-  }
+      await lanesQuery.refetch()
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : String(error))
+    },
+  })
 
   const registerLaneRef = (lane: string, el: HTMLButtonElement | null) => {
     if (el) laneRefs.current.set(lane, el)
@@ -383,6 +376,23 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
           )}
           <span className='ml-auto' />
           {selectedSummary && (
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              disabled={probe.isPending}
+              title={t(
+                'Probe every member; a successful probe clears its cooldown and circuit.'
+              )}
+              onClick={() => probe.mutate(selectedSummary.name)}
+            >
+              <Zap
+                className={cn('size-3.5', probe.isPending && 'animate-pulse')}
+              />
+              {t('Probe now')}
+            </Button>
+          )}
+          {selectedSummary && (
             <span className='text-muted-foreground inline-flex items-center gap-1.5 text-[11px]'>
               <span className='text-foreground font-mono'>
                 {selectedSummary.name}
@@ -393,11 +403,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
             </span>
           )}
         </div>
-        {policyText && (
-          <p className='text-muted-foreground max-w-5xl text-xs leading-relaxed'>
-            {policyText}
-          </p>
-        )}
         {selectedSummary && laneConfigQuery.isError && (
           <p className='text-xs text-[var(--tone-warning-text)]'>
             {t('Lane policy is unavailable right now.')}
@@ -440,7 +445,8 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
             ref={containerRef}
             className='relative grid gap-4 lg:grid-cols-[232px_112px_minmax(0,1fr)] lg:items-start lg:gap-8'
           >
-            <div className='relative z-10 min-w-0'>
+            {/* 车道栏相对成员栏垂直居中：成员多时左栏不再挂在顶部（2026-12-02）。 */}
+            <div className='relative z-10 min-w-0 lg:self-center'>
               <LaneRail
                 lanes={lanes}
                 selectedLane={selectedLane}

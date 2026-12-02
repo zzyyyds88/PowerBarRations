@@ -883,6 +883,8 @@ def main():
               (cdp.val("location.pathname") == "/live-routing")
               and ("Live routing" in body or "实时路由" in body), cdp.val("location.pathname"))
         check("实时路由独立页渲染车道拓扑", MODEL in body, body[-500:])
+        check("实时路由卡头有「立即探活」",
+              ("Probe now" in body) or ("立即探活" in body), body[-600:])
         check("实时路由页只出现一次页面标题",
               cdp.val("[...document.querySelectorAll('h2')].filter(e=>e.textContent.trim()==='Live routing'||e.textContent.trim()==='实时路由').length === 1"),
               body[:300])
@@ -1240,8 +1242,10 @@ def main():
         check("车道行有拖动手柄",
               cdp.val("document.querySelector('[data-lane-row] [aria-label=\"Drag to reorder\"]') !== null"),
               card_body[-300:])
-        check("车道行有「立即探活」与「清除冷却/熔断」",
-              ("Probe now" in card_body) and ("Clear cooldown and circuit" in card_body),
+        # 2026-12-02：恢复动作统一到实时路由卡头，路由管理页不再放探活/清冷却按钮。
+        check("路由管理页不再有探活/清冷却按钮",
+              ("Probe now" not in card_body)
+              and ("Clear cooldown and circuit" not in card_body),
               card_body[-300:])
         check("路由页页头有手动刷新",
               cdp.val("!![...document.querySelectorAll('button')].find(e=>['Refresh','刷新'].includes((e.textContent||'').trim()))"),

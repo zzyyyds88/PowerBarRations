@@ -20,10 +20,11 @@ For commercial licensing, please contact support@quantumnous.com
 车道列表行（ui-spec §路由，2026-12-02 用户裁决：取代卡片网格）。
 
 每行一条车道：行首拖动手柄（上下移动并落库）、车道名 + 状态徽章、成员数、
-完整成员链（组引用展开、停用成员标灰）、运行态，右端是探活/清除冷却/编辑/删除。
+完整成员链（组引用展开、停用成员标灰）、运行态，右端是编辑/删除；
+探活与冷却/熔断恢复统一在实时路由页操作（2026-12-02）。
 列表占满内容宽度，成员链在行内换行，不再有卡片宽度与高度约束。
 */
-import { GripVertical, Pencil, RotateCcw, Trash2, Zap } from 'lucide-react'
+import { GripVertical, Pencil, Trash2 } from 'lucide-react'
 import type { DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -53,12 +54,7 @@ export interface LaneListRowProps {
   now: number
   onEdit: () => void
   onDelete: () => void
-  /** 逐成员探活（`POST /lanes/{name}/probe`）；成功会清该成员的冷却/熔断。 */
-  onProbe: () => void
-  probePending?: boolean
   /** 清除该车道全部冷却与熔断（`POST /lanes/{name}/circuits/reset`）。 */
-  onResetCircuits: () => void
-  resetPending?: boolean
   /** 拖动状态：本行是否正在被拖、以及拖到本行的上半还是下半。 */
   dragState: 'idle' | 'dragging' | 'over-before' | 'over-after'
   dragHandleProps: {
@@ -284,24 +280,6 @@ export function LaneListRow(props: LaneListRowProps) {
             </span>
             <span className='ml-auto flex flex-wrap items-center gap-1.5'>
               <LaneRuntimeCell snapshot={props.snapshot} now={props.now} />
-              <Button
-                size='sm'
-                variant='outline'
-                onClick={props.onProbe}
-                disabled={props.probePending}
-              >
-                <Zap className='size-3.5' />
-                {t('Probe now')}
-              </Button>
-              <Button
-                size='sm'
-                variant='outline'
-                onClick={props.onResetCircuits}
-                disabled={props.resetPending}
-              >
-                <RotateCcw className='size-3.5' />
-                {t('Clear cooldown and circuit')}
-              </Button>
               <Button size='sm' variant='outline' onClick={props.onEdit}>
                 <Pencil className='size-3.5' />
                 {t('Edit members')}

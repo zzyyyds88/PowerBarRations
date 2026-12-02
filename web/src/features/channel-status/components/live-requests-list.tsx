@@ -119,7 +119,7 @@ function SegmentGroup<T extends string>(props: {
         const picked = next[0] as T | undefined
         if (picked !== undefined) props.onChange(picked)
       }}
-      className='border-border/70 bg-muted/30 inline-flex w-fit items-center gap-0.5 rounded-lg border p-0.5'
+      className='border-border/70 bg-muted/30 inline-flex w-fit shrink-0 items-center gap-0.5 rounded-lg border p-0.5'
     >
       {props.options.map((option) => (
         <ToggleGroupItem
@@ -231,7 +231,7 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
       aria-label={t('Requests')}
       className='border-border/70 bg-card overflow-hidden rounded-xl border'
     >
-      <div className='border-border/60 flex flex-wrap items-center gap-2 border-b px-4 py-2.5'>
+      <div className='border-border/60 flex flex-wrap items-center gap-2 border-b px-4 py-2.5 md:flex-nowrap'>
         <SegmentGroup
           ariaLabel={t('Range')}
           options={SCOPE_OPTIONS}

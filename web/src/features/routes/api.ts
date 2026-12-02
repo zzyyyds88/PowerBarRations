@@ -546,7 +546,6 @@ export async function updatePBRMemberGroup(
   return res.data
 }
 
-/** 整体重排成员组展示顺序（names 必须覆盖全部组名）。 */
 /** 逐成员探活（`POST /lanes/{name}/probe`）：成功按 routing-spec §5.4 清该成员冷却/熔断。 */
 export interface PBRLaneProbeResult {
   lane: string
@@ -571,14 +570,6 @@ export async function probePBRLane(lane: string): Promise<PBRLaneProbeResult> {
   return res.data
 }
 
-/** 清除该车道全部冷却与熔断（`POST /lanes/{name}/circuits/reset`，api-spec §6.6）。 */
-export async function resetPBRLaneCircuits(lane: string): Promise<number> {
-  const res = await api.post<{ reset?: number }>(
-    `/api/v1/lanes/${encodeURIComponent(lane)}/circuits/reset`
-  )
-  return res.data.reset ?? 0
-}
-
 /** 整体重排车道展示顺序（只影响路由页排列，不参与选路）。 */
 export async function reorderPBRLanes(names: string[]): Promise<number> {
   const res = await api.put<{ changed?: number }>('/api/v1/lanes/order', {
@@ -587,6 +578,7 @@ export async function reorderPBRLanes(names: string[]): Promise<number> {
   return res.data.changed ?? 0
 }
 
+/** 整体重排成员组展示顺序（names 必须覆盖全部组名）。 */
 export async function reorderPBRMemberGroups(names: string[]): Promise<number> {
   const res = await api.put<{ changed?: number }>(
     '/api/v1/member-groups/order',
