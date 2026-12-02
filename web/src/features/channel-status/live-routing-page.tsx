@@ -19,15 +19,17 @@ For commercial licensing, please contact support@quantumnous.com
 import { useTranslation } from 'react-i18next'
 
 import { ConsolePage } from '@/components/layout'
-import { ChannelSpeedPanel } from '@/features/channel-speed'
 
 import { LiveRoutingCard } from './components/live-routing-card'
 
 /**
- * 实时路由独立页（ui-spec §6 实时路由）。
+ * 实时路由独立页（ui-spec-v2 §实时路由）。
  *
- * 概览只保留健康/成本/用量；拓扑与故障转移观察放到本页。页面只负责壳与 `lane`
- * 深链，卡片继续复用渠道状态 owner 的实现。
+ * 概览只保留健康/成本/用量；拓扑、路由故事与实时请求放到本页。页面只负责壳与
+ * `lane` 深链，卡片继续复用渠道状态 owner 的实现。
+ *
+ * 2026-12-02 二次重做：页面**没有独立标题块**，标题只在拓扑卡卡头出现一次；
+ * 渠道速度已并入拓扑的成员行/车道行，不再有独立面板。
  *
  * 本页**不提供时间区间选择**：拓扑与渠道速度都是实时量，窗口固定
  * （车道统计 24h、渠道速度 30s），避免「实时」页面上挂一个会误导的历史区间。
@@ -42,22 +44,13 @@ export function LiveRoutingPage(props: {
   const { t } = useTranslation()
 
   return (
-    <ConsolePage
-      title={t('Live routing')}
-      description={t(
-        'Lane topology, member state and per-channel output speed in real time.'
-      )}
-    >
-      <div className='space-y-(--density-grid)'>
-        <LiveRoutingCard
-          hideTitle
-          lane={props.lane}
-          onLaneChange={props.onLaneChange}
-          pinnedLogId={props.logId ?? null}
-          onPinnedLogChange={props.onLogChange}
-        />
-        <ChannelSpeedPanel />
-      </div>
+    <ConsolePage headerless title={t('Live routing')}>
+      <LiveRoutingCard
+        lane={props.lane}
+        onLaneChange={props.onLaneChange}
+        pinnedLogId={props.logId ?? null}
+        onPinnedLogChange={props.onLogChange}
+      />
     </ConsolePage>
   )
 }

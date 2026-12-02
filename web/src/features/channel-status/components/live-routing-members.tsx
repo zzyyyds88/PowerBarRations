@@ -18,10 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import type { ChannelSpeedItem } from '@/features/channel-speed/api'
+import { formatTokenRate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import {
-  remainingParts,
+  formatCountdown,
   type LiveMemberRow,
   type MemberLiveKind,
 } from '../lib/live-routing'
@@ -86,6 +88,8 @@ export interface MemberRowsProps {
    */
   answeredMember?: string
   bypassedMembers?: string[]
+  /** 渠道名 → 30s 实时速度；成员组没有单一渠道，速度按 `—` 处理。 */
+  speedByChannel: ReadonlyMap<string, ChannelSpeedItem>
 }
 
 /**
@@ -98,26 +102,12 @@ export interface MemberRowsProps {
 export function MemberRows(props: MemberRowsProps) {
   const { t } = useTranslation()
 
-  const remaining = (seconds: number): string => {
-    const parts = remainingParts(seconds)
-    if (parts.hours > 0) {
-      return t('{{hours}}h {{minutes}}m', {
-        hours: parts.hours,
-        minutes: parts.minutes,
-      })
-    }
-    if (parts.minutes > 0) {
-      return t('{{minutes}}m {{seconds}}s', {
-        minutes: parts.minutes,
-        seconds: parts.seconds,
-      })
-    }
-    return t('{{value}}s', { value: parts.seconds })
-  }
-
-  const statusText = (row: LiveMemberRow): string => {
+  /**
+   * 短标签 + 独立时长（2026-12-02）：不再拼「熔断 · 还剩 8 分 32 秒」，
+   * 时长只在冷却/限流/熔断三态出现，并由 `formatCountdown` 压成 `1m20s`。
+   */
+  const statusLabel = (row: LiveMemberRow): string => {
     const state = row.state
-    const time = state.secondsLeft !== null ? remaining(state.secondsLeft) : ''
     switch (state.kind) {
       case 'lane-disabled':
         return t('Lane disabled')
@@ -126,17 +116,15 @@ export function MemberRows(props: MemberRowsProps) {
       case 'channel-disabled':
         return t('Channel disabled')
       case 'circuit-open':
-        return state.secondsLeft !== null
-          ? t('Circuit open · {{time}} left', { time })
-          : t('Circuit open')
+        return t('Circuit open')
       case 'rate-limited':
-        return t('Rate limited · {{time}} left', { time })
+        return t('Rate limited')
       case 'cooldown':
-        return t('Cooling down · {{time}} left', { time })
+        return t('Cooldown')
       case 'probing':
-        return t('Probing…')
+        return t('Probing')
       case 'half-open':
-        return t('Half-open · waiting for recovery')
+        return t('Half-open')
       case 'rejected':
         return t('Upstream rejected · {{count}} in a row', {
           count: state.streak ?? 0,
@@ -150,6 +138,18 @@ export function MemberRows(props: MemberRowsProps) {
       default:
         return t('Unavailable')
     }
+  }
+
+  const statusCountdown = (row: LiveMemberRow): number | null => {
+    const kind = row.state.kind
+    if (
+      kind !== 'cooldown' &&
+      kind !== 'rate-limited' &&
+      kind !== 'circuit-open'
+    ) {
+      return null
+    }
+    return row.state.secondsLeft
   }
 
   if (props.rows.length === 0) {
@@ -175,6 +175,12 @@ export function MemberRows(props: MemberRowsProps) {
           !answered &&
           row.label !== '' &&
           (props.bypassedMembers ?? []).includes(row.label)
+        const countdown = statusCountdown(row)
+        // 成员组没有单一渠道，无法对应 `/api/channel-speed` 的条目。
+        const speed = row.group
+          ? 0
+          : (props.speedByChannel.get(row.channel)?.output_tokens_per_second ??
+            0)
         return (
           <div
             key={row.key}
@@ -184,6 +190,8 @@ export function MemberRows(props: MemberRowsProps) {
             data-answered={answered || undefined}
             data-bypassed={bypassed || undefined}
             data-member={row.label || undefined}
+            // 稳定钩子：该成员的 30s 输出速度（验收脚本据此断言速度已内联；组行为空）。
+            data-member-speed={row.group ? '' : formatTokenRate(speed)}
             className={cn(
               'rounded-lg border px-3 py-2.5 transition-colors',
               memberCardClass({ answered, current, muted })
@@ -216,20 +224,32 @@ export function MemberRows(props: MemberRowsProps) {
                 </span>
               </span>
               <span className='flex shrink-0 flex-col items-end gap-1'>
-                <span
-                  className={cn(
-                    'text-right text-xs whitespace-nowrap',
-                    statusTone(row.state.kind)
+                <span className='flex items-baseline gap-1.5 text-xs whitespace-nowrap'>
+                  <span
+                    className={cn('text-right', statusTone(row.state.kind))}
+                    title={
+                      row.state.kind === 'rejected'
+                        ? t(
+                            'Upstream rejected the request (not a channel fault).'
+                          )
+                        : undefined
+                    }
+                  >
+                    {statusLabel(row)}
+                    {countdown !== null && (
+                      <span className='ml-1 tabular-nums'>
+                        {formatCountdown(countdown)}
+                      </span>
+                    )}
+                  </span>
+                  {speed > 0 && (
+                    <span
+                      className='text-muted-foreground text-[11px] tabular-nums'
+                      title={t('Output speed')}
+                    >
+                      {formatTokenRate(speed)}
+                    </span>
                   )}
-                  title={
-                    row.state.kind === 'rejected'
-                      ? t(
-                          'Upstream rejected the request (not a channel fault).'
-                        )
-                      : undefined
-                  }
-                >
-                  {statusText(row)}
                 </span>
                 {answered && (
                   <span className='border-success/40 bg-success/15 rounded-full border px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-success-text)]'>

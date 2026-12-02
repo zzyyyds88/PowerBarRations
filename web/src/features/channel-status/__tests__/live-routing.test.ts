@@ -26,13 +26,13 @@ import type { LaneHealthSnapshot, LaneMemberHealth } from '@/lib/route-events'
 import {
   buildMemberRows,
   firstAvailableMember,
+  formatCountdown,
   laneAvailability,
   laneMemberCount,
   laneStatsMap,
   laneWindowStats,
   memberLabel,
   pickDefaultLane,
-  remainingParts,
   resolveLanePolicy,
   resolveMemberLiveState,
   secondsUntil,
@@ -418,12 +418,10 @@ describe('lane policy and stats', () => {
     expect(laneStatsMap(buckets).get('lane-b')?.requests).toBe(100)
   })
 
-  it('splits remaining seconds for i18n composition', () => {
-    expect(remainingParts(3661)).toEqual({
-      hours: 1,
-      minutes: 1,
-      seconds: 1,
-    })
+  it('formats countdowns compactly', () => {
+    expect(formatCountdown(45)).toBe('45s')
+    expect(formatCountdown(80)).toBe('1m20s')
+    expect(formatCountdown(7500)).toBe('2h5m')
   })
 })
 
