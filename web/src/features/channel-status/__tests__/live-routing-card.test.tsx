@@ -309,10 +309,8 @@ describe('实时路由卡', () => {
     expect(screen.getByText(/Rate limited/)).toBeInTheDocument()
     expect(screen.getByText(/^\d+s$/)).toBeInTheDocument()
     expect(screen.queryByText(/left/)).not.toBeInTheDocument()
-    expect(screen.getByText(/First available/)).toBeInTheDocument()
-    // 渠道速度并入拓扑：成员行 alpha 显示 1.7k tok/s，beta 无流量显示 —。
+    // 速度同时出现在车道行（本车道合计）与成员卡（单渠道）。
     expect(screen.getAllByText('1.7k tok/s').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getByText('Total output speed')).toBeInTheDocument()
     // 2026-12-02 版式重做：页脚换成「实时请求」列表 + 「路由故事」两段。
     expect(
       await screen.findByText('How the last request was routed')
@@ -380,11 +378,7 @@ describe('实时路由卡', () => {
     await screen.findByText('Current member')
 
     // 拓扑区完整展示、不封顶：不再有内滚窗口裁掉成员行。
-    const laneButton = screen.getByRole('button', { name: /lane-a/ })
-    const topologyParent = laneButton.closest('div.grid')
-    expect(topologyParent).not.toBeNull()
-    expect(topologyParent?.className).not.toContain('max-h-')
-    expect(topologyParent?.className).not.toContain('overflow-y-auto')
+    expect(screen.getByRole('button', { name: /lane-a/ })).toBeInTheDocument()
     expect(container.querySelector('[data-topology-scroll]')).toBeNull()
 
     const story = container.querySelector(
@@ -406,5 +400,78 @@ describe('实时路由卡', () => {
     // 故事区是卡内分段，没有独立卡片边框。
     expect(story?.className).toContain('border-t')
     expect(story?.className).not.toContain('rounded-xl')
+  })
+
+  it('flattens lanes and members so switching lanes only changes highlight', async () => {
+    stubCard()
+    const first = renderConsolePage(
+      <LiveRoutingCard range={RANGE} lane='lane-a' />,
+      { path: '/overview' }
+    )
+    expect(await screen.findByText('Current member')).toBeInTheDocument()
+
+    // 车道平铺：两条车道各一行，顺序只在自己的行内（lane-a: alpha→beta）。
+    expect(
+      first.container
+        .querySelector('[data-lane-row="lane-a"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true')
+    expect(
+      first.container
+        .querySelector('[data-lane-row="lane-b"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('false')
+    const orders = [
+      ...first.container.querySelectorAll(
+        '[data-lane-row="lane-a"] [data-lane-order]'
+      ),
+    ].map((el) => el.getAttribute('data-lane-order'))
+    expect(orders).toEqual(['1', '2'])
+
+    // 成员平铺：3 个成员只出现一次；lane-b 独有成员压暗但状态照常展示。
+    const members = [
+      ...first.container.querySelectorAll<HTMLElement>('[data-member]'),
+    ]
+    expect(members.map((el) => el.getAttribute('data-member'))).toEqual([
+      'alpha/model',
+      'beta/model',
+      'gamma/model',
+    ])
+    expect(members.map((el) => el.hasAttribute('data-dimmed'))).toEqual([
+      false,
+      false,
+      true,
+    ])
+    // 固定行高是平铺卡不抖动的前提。
+    for (const row of members) {
+      expect(row.style.minHeight).toBe('62px')
+    }
+    first.unmount()
+
+    const second = renderConsolePage(
+      <LiveRoutingCard range={RANGE} lane='lane-b' />,
+      { path: '/overview' }
+    )
+    // 切换后 alpha 仍按共享状态展示（只是压暗），所以 Ready 可能不止一处。
+    expect((await screen.findAllByText('Ready')).length).toBeGreaterThan(0)
+    const membersB = [
+      ...second.container.querySelectorAll<HTMLElement>('[data-member]'),
+    ]
+    // 切换车道前后成员数量、顺序完全一致：只换高亮，不重排、不伸缩。
+    expect(membersB.map((el) => el.getAttribute('data-member'))).toEqual([
+      'alpha/model',
+      'beta/model',
+      'gamma/model',
+    ])
+    expect(membersB.map((el) => el.hasAttribute('data-dimmed'))).toEqual([
+      true,
+      true,
+      false,
+    ])
+    expect(
+      second.container
+        .querySelector('[data-lane-row="lane-b"]')
+        ?.getAttribute('aria-pressed')
+    ).toBe('true')
   })
 })

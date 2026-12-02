@@ -93,7 +93,7 @@ function AttemptLine(props: { attempt: PBRAttempt }) {
     <li
       // 尝试横向排布（2026-12-02 用户裁决）：6 次尝试曾竖排成 6 行，把故事区拉长一倍。
       // 失败原因（msg）改为悬浮 title，不再独占整行；完整报文仍在请求详情里。
-      className='border-border/60 bg-muted/20 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border px-1.5 py-0.5'
+      className='border-border/60 bg-muted/20 inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border px-1.5 py-0.5'
       title={attempt.msg || undefined}
       data-attempt-member={attempt.member || undefined}
       data-attempt-status={attempt.status}

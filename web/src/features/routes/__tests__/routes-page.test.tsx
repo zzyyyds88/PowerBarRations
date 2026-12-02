@@ -264,7 +264,6 @@ describe('路由与故障切换页', () => {
     })
   })
 
-
   test('卡片「编辑成员链」打开两栏编排器并载入该车道成员', async () => {
     mockRouteKeys()
     renderPage()

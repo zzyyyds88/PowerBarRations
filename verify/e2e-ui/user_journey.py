@@ -874,21 +874,32 @@ def main():
               body[:300])
         cdp.shot("09d-overview-insights")
 
-        # ---- 用户动作 7a3：实时路由单页（拓扑 + 同页渠道速度）----
+        # ---- 用户动作 7a3：实时路由单页（车道/成员平铺 + 渠道速度内联）----
         log("")
-        log("=== 用户动作 7a3：实时路由（拓扑 + 渠道速度同页）===")
+        log("=== 用户动作 7a3：实时路由（车道/成员平铺 + 速度内联）===")
         cdp.nav(base + "/live-routing", wait=6)
         body = cdp.val("document.body.innerText") or ""
         check("实时路由可从菜单进入",
               (cdp.val("location.pathname") == "/live-routing")
               and ("Live routing" in body or "实时路由" in body), cdp.val("location.pathname"))
-        check("实时路由独立页渲染车道拓扑", MODEL in body, body[-500:])
+        check("实时路由独立页渲染车道平铺", MODEL in body, body[-500:])
         check("实时路由卡头有「立即探活」",
               ("Probe now" in body) or ("立即探活" in body), body[-600:])
+        # magpie 同构（2026-12-02）：车道平铺行内带顺序 chip；成员平铺每成员只出现一次。
+        check("车道平铺行内按序列出成员",
+              cdp.val("(() => { const row=document.querySelector('[data-lane-row]');"
+                      " return !!row && row.querySelectorAll('[data-lane-order]').length > 0; })()"),
+              body[-700:])
+        check("成员平铺区每个成员只出现一次",
+              cdp.val("(() => { const cards=[...document.querySelectorAll('[role=listitem][data-member]')];"
+                      " if(cards.length===0) return false;"
+                      " const keys=cards.map(c=>c.getAttribute('data-member'));"
+                      " return new Set(keys).size===keys.length; })()"),
+              body[-700:])
         check("实时路由页只出现一次页面标题",
               cdp.val("[...document.querySelectorAll('h2')].filter(e=>e.textContent.trim()==='Live routing'||e.textContent.trim()==='实时路由').length === 1"),
               body[:300])
-        # 2026-12-02 二次重做：渠道速度并进拓扑（成员行/车道行），独立「渠道速度」
+        # 2026-12-02 重做：渠道速度内联在成员卡/车道行，独立「渠道速度」
         # 面板与空闲折叠整体取消；速度值用稳定钩子 data-member-speed 断言。
         check("实时路由不再有独立渠道速度面板",
               cdp.val("document.querySelector('section[aria-label=\"Channel speed\"]') === null"),
@@ -913,7 +924,7 @@ def main():
               body[:300])
 
         # 2026-12-02 二次重做（ui-spec-v2 §实时路由）：装配顺序是
-        # 拓扑 → 统计行 → 路由故事（全宽纯文本）→ 实时请求列表（全宽）。
+        # 车道平铺 → 成员平铺 → 路由故事（全宽纯文本）→ 实时请求列表（全宽）。
         check("实时路由出现实时请求列表",
               cdp.val("document.querySelector('section[aria-label=\"Requests\"]') !== null"),
               body[-900:])
@@ -934,14 +945,16 @@ def main():
         check("实时路由出现「最近一个请求是怎么路由的」故事区",
               ("How the last request was routed" in body)
               or ("最近一个请求是怎么路由的" in body), body[-900:])
-        # 拓扑联动（用户明确要的观察面）：该请求的成员在拓扑上标成「回答了这个请求」。
-        check("拓扑标出回答了这个请求的成员",
+        # 归属联动（用户明确要的观察面）：该请求的成员卡标成「回答了这个请求」。
+        # 横排卡把徽章收成图标，文案在 aria-label（读屏/悬浮可取）。
+        check("成员卡标出回答了这个请求的成员",
               cdp.val("document.querySelector('[role=listitem][data-answered]') !== null"),
               body[-900:])
-        check("拓扑徽章文案可见",
-              ("Answered this request" in body) or ("回答了这个请求" in body),
+        check("归属标记带无障碍文案",
+              cdp.val("(() => { const el=document.querySelector('[role=listitem][data-answered] [aria-label]');"
+                      " return !!el && (el.getAttribute('aria-label')||'').length > 0; })()"),
               body[-900:])
-        # 故事区断言全部限定在该 section 内：`MODEL in body` 会被页头/车道栏的
+        # 故事区断言全部限定在该 section 内：`MODEL in body` 会被页头/车道行的
         # 同名路由键满足，证明不了故事区讲了什么。
         STORY = ("[...document.querySelectorAll('section')]"
                  ".find(e=>(e.getAttribute('aria-label')||'').startsWith('How the'))")

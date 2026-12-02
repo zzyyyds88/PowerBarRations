@@ -17,28 +17,32 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /*
-实时路由卡（magpie 风格）：车道 → 网关 → 成员，右侧是运行态结论。
+实时路由卡（2026-12-02 magpie 同构）：车道平铺 + 成员平铺。
+
+magpie 的处理逻辑：顺序属于路由组（车道），状态属于 provider（成员）。
+PBR 对应为两个平铺区——上半区每条车道一行、行内按顺序列出成员 chip；
+下半区每个成员（渠道×模型）只出现一次，展示共享运行态与 30s 速度。
+顺序不同不会冲突（chip 名次在各自车道行里），切换车道只改高亮、不重排、
+不改卡片高度。
 
 数据源（全部只读，无后端改动）：
 - 车道列表：GET /api/v1/lane-summaries；
 - 运行态：SSE /api/v1/route-events + 30s 健康轮询（useLaneRuntime）；
 - 车道策略六键：GET /api/v1/lanes/{name}（失败回落内置默认）；
 - 车道窗口统计：GET /api/stats?group_by=lane（小时桶，from/to 在 queryFn 内对齐）；
-- 渠道速度：GET /api/channel-speed（30s 窗口，5s 刷新，内联在拓扑行上）；
+- 渠道速度：GET /api/channel-speed（30s 窗口，5s 刷新）；
 - 最近一次请求：GET /api/v1/logs?lane=...&limit=1（含 attempts 链）。
 */
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { RefreshCw, Waypoints, Zap } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { Logo } from '@/assets/logo'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useChannelSpeed } from '@/features/channel-speed/lib/use-channel-speed'
-import { formatSuccessRate } from '@/features/channels/lib/channel-status-display'
 import { getPBRStats } from '@/features/dashboard/pbr-stats-api'
 import {
   getPBRLane,
@@ -49,7 +53,6 @@ import {
 import { useLaneRuntime } from '@/features/routes/hooks/use-lane-runtime'
 import { listPBRRequestLogs } from '@/features/usage-logs/pbr/pbr-logs-api'
 import { getChartColor } from '@/lib/colors'
-import { formatTokenRate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import {
@@ -59,27 +62,17 @@ import {
   type LiveRequestScope,
 } from '../lib/live-requests'
 import {
-  buildMemberRows,
-  firstAvailableMember,
-  laneChannelNames,
+  flattenMembers,
+  laneMemberRows,
   laneStatsMap,
   pickDefaultLane,
   resolveLanePolicy,
   sortLanesForRail,
-  sumChannelSpeed,
-  type LaneWindowStats,
 } from '../lib/live-routing'
 import { LiveRequestsList } from './live-requests-list'
 import { LiveRouteStory } from './live-route-story'
-import { LaneRail } from './live-routing-lane-rail'
+import { LiveRoutingLanes } from './live-routing-lanes'
 import { MemberRows } from './live-routing-members'
-import { RoutingConnectors } from './routing-connectors'
-
-const EMPTY_STATS: LaneWindowStats = {
-  requests: 0,
-  failures: 0,
-  successRate: null,
-}
 
 const LIVE_QUERY_PREFIX = ['pbr-channel-status-live'] as const
 
@@ -94,17 +87,14 @@ export interface LiveRoutingStatsRange {
 
 function LiveRoutingSkeleton() {
   return (
-    <div className='grid gap-4 lg:grid-cols-[232px_112px_minmax(0,1fr)] lg:gap-8'>
-      <div className='flex flex-col gap-2'>
+    <div className='flex flex-col gap-4'>
+      <div className='flex flex-col gap-1.5'>
         {['one', 'two', 'three', 'four'].map((key) => (
           <Skeleton key={key} className='h-[34px] rounded-lg' />
         ))}
       </div>
-      <div className='hidden items-center justify-center lg:flex'>
-        <Skeleton className='size-20 rounded-2xl' />
-      </div>
-      <div className='flex flex-col gap-2'>
-        {['a', 'b', 'c', 'd', 'e'].map((key) => (
+      <div className='grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'>
+        {['a', 'b', 'c', 'd', 'e', 'f'].map((key) => (
           <Skeleton key={key} className='h-[62px] rounded-lg' />
         ))}
       </div>
@@ -152,10 +142,6 @@ export interface LiveRoutingCardProps {
 
 export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const { t } = useTranslation()
-  const containerRef = useRef<HTMLDivElement>(null)
-  const hubRef = useRef<HTMLDivElement>(null)
-  const laneRefs = useRef(new Map<string, HTMLButtonElement>())
-  const memberRefs = useRef(new Map<string, HTMLDivElement>())
 
   const lanesQuery = useQuery({
     queryKey: [...LIVE_QUERY_PREFIX, 'lanes'],
@@ -216,54 +202,20 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const selectedSummary: PBRLaneSummary | undefined = lanes.find(
     (lane) => lane.name === selectedLane
   )
-  const snapshot = runtime.byLane.get(selectedLane)
-  const selectedChannels = useMemo(
-    () => (selectedSummary ? laneChannelNames(selectedSummary, snapshot) : []),
-    [selectedSummary, snapshot]
+  // 车道平铺：每条车道各自按顺序解析成员（顺序属于车道）。
+  const laneRows = useMemo(
+    () => laneMemberRows({ lanes, snapshots: runtime.byLane, now: nowMs }),
+    [lanes, runtime.byLane, nowMs]
   )
-  const selectedLaneSpeed = sumChannelSpeed(selectedChannels, speed.byChannel)
-  const rows = useMemo(
-    () =>
-      selectedSummary
-        ? buildMemberRows({
-            lane: selectedSummary,
-            snapshot,
-            now: nowMs,
-          })
-        : [],
-    [selectedSummary, snapshot, nowMs]
+  // 成员平铺：每个成员只出现一次，状态共享；不属于选中车道的成员压暗。
+  const { rows: flatRows, dimmedKeys } = useMemo(
+    () => flattenMembers(laneRows, selectedLane),
+    [laneRows, selectedLane]
   )
   const accents = useMemo(
     () =>
       new Map(lanes.map((lane, index) => [lane.name, getChartColor(index)])),
     [lanes]
-  )
-  const currentMemberKey = rows.find((row) => row.state.current)?.key
-  // 被绕开的成员：冷却/熔断/连拒/不可用。它们的连线画成 rest（更疏、半透明），
-  // 与「当前成员那根流动线」形成对比，让人一眼看到流量在走哪条腿。
-  const restingMemberKeys = useMemo(
-    () =>
-      rows
-        .filter((row) =>
-          [
-            'cooldown',
-            'rate-limited',
-            'circuit-open',
-            'rejected',
-            'unavailable',
-          ].includes(row.state.kind)
-        )
-        .map((row) => row.key),
-    [rows]
-  )
-  // 车道此刻是否真的有流量：SSE 有当前成员且它在服务（非冷却/熔断/连拒）。
-  const laneBusy = Boolean(
-    currentMemberKey &&
-    rows.some(
-      (row) =>
-        row.key === currentMemberKey &&
-        (row.state.kind === 'current' || row.state.kind === 'ready')
-    )
   )
   const laneAccent = (lane: string) => accents.get(lane) ?? getChartColor(0)
 
@@ -318,8 +270,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     selectedSummary?.mode ?? laneConfigQuery.data?.mode,
     laneConfigQuery.data?.config
   )
-  const firstMember = firstAvailableMember(snapshot)
-  const stats = statsByLane.get(selectedLane) ?? EMPTY_STATS
   const modeLabel = policy.mode === 'manual' ? t('Manual') : t('Failover')
 
   // 恢复动作只有一个入口（2026-12-02 用户裁决）：探活成功后按 routing-spec §5.4
@@ -341,14 +291,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     },
   })
 
-  const registerLaneRef = (lane: string, el: HTMLButtonElement | null) => {
-    if (el) laneRefs.current.set(lane, el)
-    else laneRefs.current.delete(lane)
-  }
-  const registerMemberRef = (key: string, el: HTMLDivElement | null) => {
-    if (el) memberRefs.current.set(key, el)
-    else memberRefs.current.delete(key)
-  }
   const refresh = () => {
     void lanesQuery.refetch()
     void statsQuery.refetch()
@@ -437,50 +379,30 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
         )}
 
         {lanes.length > 0 && (
-          /*
-           * 拓扑区完整展示，不封顶：车道与成员行全部按真实数量铺开，
-           * 不再用内滚窗口裁掉成员行。测量容器直接作为内容，连线以网格为坐标系。
-           */
-          <div
-            ref={containerRef}
-            className='relative grid gap-4 lg:grid-cols-[232px_112px_minmax(0,1fr)] lg:items-start lg:gap-8'
-          >
-            {/* 车道栏相对成员栏垂直居中：成员多时左栏不再挂在顶部（2026-12-02）。 */}
-            <div className='relative z-10 min-w-0 lg:self-center'>
-              <LaneRail
-                lanes={lanes}
-                selectedLane={selectedLane}
-                snapshots={runtime.byLane}
-                accents={accents}
-                speedByChannel={speed.byChannel}
-                onSelect={(lane) => props.onLaneChange?.(lane)}
-                registerRef={registerLaneRef}
-              />
-            </div>
+          <div className='flex flex-col gap-4'>
+            {/*
+             * 车道平铺（顺序属于车道）：每条车道一行，行内按选路顺序列出成员。
+             * 不同车道给同一成员不同名次不会互相覆盖。
+             */}
+            <LiveRoutingLanes
+              lanes={lanes}
+              byLane={laneRows}
+              selectedLane={selectedLane}
+              statsByLane={statsByLane}
+              speedByChannel={speed.byChannel}
+              accents={accents}
+              onSelect={(lane) => props.onLaneChange?.(lane)}
+            />
 
-            <div className='relative z-10 hidden items-center justify-center self-stretch lg:flex'>
-              <div
-                ref={hubRef}
-                className='border-border/70 bg-card relative flex flex-col items-center gap-1 rounded-2xl border px-4 py-3 shadow-sm'
-              >
-                <span
-                  aria-hidden='true'
-                  className='bg-success absolute top-2 right-2 size-1.5 rounded-full motion-safe:animate-pulse'
-                />
-                <span className='bg-primary/10 text-primary flex size-10 items-center justify-center rounded-xl'>
-                  <Logo className='size-6' />
-                </span>
-                <span className='text-[11px] font-medium'>PBR</span>
-                <span className='text-muted-foreground text-[10px]'>
-                  {t('Gateway')}
-                </span>
-              </div>
-            </div>
-
-            <div className='relative z-10 min-w-0'>
+            {/*
+             * 成员平铺（状态属于成员）：每个成员（渠道×模型）只出现一次，
+             * 运行态与 30s 速度共享；不在选中车道里的成员压暗但状态照常展示。
+             * 因此切换车道只改高亮，卡片高度与成员位置都不变。
+             */}
+            <div>
               <div className='mb-2 flex items-center justify-between gap-2'>
                 <span className='text-muted-foreground text-[11px]'>
-                  {rows.length} {t('Members')}
+                  {flatRows.length} {t('Members')}
                 </span>
                 <span className='text-muted-foreground text-[11px]'>
                   {runtime.sseDriven
@@ -489,99 +411,23 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
                 </span>
               </div>
               <MemberRows
-                rows={rows}
+                rows={flatRows}
                 accent={laneAccent(selectedLane)}
-                registerRef={registerMemberRef}
+                dimmedKeys={dimmedKeys}
                 answeredMember={attribution.answered}
                 bypassedMembers={attribution.bypassed}
                 speedByChannel={speed.byChannel}
               />
             </div>
-
-            <RoutingConnectors
-              containerRef={containerRef}
-              hubRef={hubRef}
-              laneRefs={laneRefs}
-              memberRefs={memberRefs}
-              laneKeys={lanes.map((lane) => lane.name)}
-              memberKeys={rows.map((row) => row.key)}
-              selectedLane={selectedLane}
-              currentMemberKey={currentMemberKey}
-              restingMemberKeys={restingMemberKeys}
-              laneBusy={laneBusy}
-              laneAccent={laneAccent}
-            />
           </div>
         )}
       </div>
 
       {lanes.length > 0 && (
         <div className='flex flex-col'>
-          <div className='border-border/60 mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 pb-3 text-[11px]'>
-            <span className='min-w-0'>
-              {selectedSummary?.enabled !== false && firstMember ? (
-                <span className='inline-flex min-w-0 items-center gap-1.5'>
-                  <span className='bg-success size-1.5 shrink-0 rounded-full' />
-                  <span className='text-muted-foreground shrink-0'>
-                    {t('First available')}:
-                  </span>
-                  <span className='truncate font-medium'>
-                    {firstMember.channel}/{firstMember.upstream_model}
-                  </span>
-                </span>
-              ) : (
-                <span className='text-muted-foreground'>
-                  {selectedSummary?.enabled !== false
-                    ? t('No member is currently available')
-                    : t('Lane disabled')}
-                </span>
-              )}
-            </span>
-            <span className='ml-auto flex shrink-0 items-center gap-2 tabular-nums'>
-              <span>
-                <span className='text-foreground font-medium'>
-                  {stats.requests}
-                </span>{' '}
-                <span className='text-muted-foreground'>{t('Requests')}</span>
-              </span>
-              <span aria-hidden='true' className='text-muted-foreground/40'>
-                ·
-              </span>
-              <span>
-                <span className='text-foreground font-medium'>
-                  {stats.failures}
-                </span>{' '}
-                <span className='text-muted-foreground'>{t('Failures')}</span>
-              </span>
-              <span aria-hidden='true' className='text-muted-foreground/40'>
-                ·
-              </span>
-              <span>
-                <span className='text-foreground font-medium'>
-                  {formatSuccessRate(stats.successRate)}
-                </span>{' '}
-                <span className='text-muted-foreground'>
-                  {t('Success rate')}
-                </span>
-              </span>
-              <span aria-hidden='true' className='text-muted-foreground/40'>
-                ·
-              </span>
-              <span>
-                <span className='text-foreground font-medium'>
-                  {formatTokenRate(selectedLaneSpeed)}
-                </span>{' '}
-                <span className='text-muted-foreground'>
-                  {t('Total output speed')}
-                </span>
-              </span>
-            </span>
-          </div>
-
           {/*
-           * 路由故事在统计行正下方、请求列表之上，全宽纯文本（2026-12-02 二次重做）：
-           * 原来与列表左右分栏，两列高度不一致，故事被压窄后换行更多反而更长。
-           * 顺序固定为「拓扑 → 统计行 → 故事 → 请求」，列表回到全宽。
+           * 路由故事在车道/成员两区之后、请求列表之上，全宽纯文本（magpie 式）。
+           * 顺序固定为「车道平铺 → 成员平铺 → 故事 → 请求」。
            */}
           {/* 与请求列表同一 16px 内缩：两段左边缘对齐（分隔线仍由 story 自己画满宽）。 */}
           <div className='px-4'>
