@@ -79,7 +79,7 @@ const OptionLaneDefaults = "PBRLaneDefaults"
 // （解析配置时补零）必须用这个函数，否则会把自己的输出再喂回自己。
 func BuiltinLaneRelayConfig() LaneRelayConfig {
 	return LaneRelayConfig{
-		MemberMaxAttempts:                     2,
+		MemberMaxAttempts:                     3,
 		MemberRetryIntervalSeconds:            3,
 		MemberNonStreamResponseTimeoutSeconds: 120,
 		// 流式首事件超时默认 120s（2026-11-27 起）：30s 对推理型上游过紧，

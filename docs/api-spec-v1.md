@@ -209,7 +209,7 @@
   "mode": "failover",
   "active_member": "",
   "config": {
-    "member_max_attempts": 2,
+    "member_max_attempts": 3,
     "member_retry_interval_seconds": 3,
     "member_non_stream_response_timeout_seconds": 120,
     "member_stream_first_event_timeout_seconds": 120,
@@ -661,7 +661,7 @@ curl -s $PBR/api/routes/model-1 -H "Authorization: Bearer $ADMIN_KEY"
   "source": "explicit",
   "mode": "failover",
   "config": {
-    "member_max_attempts": 2,
+    "member_max_attempts": 3,
     "member_retry_interval_seconds": 3,
     "member_non_stream_response_timeout_seconds": 120,
     "member_stream_first_event_timeout_seconds": 120,
@@ -922,7 +922,7 @@ curl -s -X PUT $PBR/api/lanes/lane-alpha \
     "enabled": true,
     "mode": "failover",
     "config": {
-      "member_max_attempts": 2,
+      "member_max_attempts": 3,
       "member_retry_interval_seconds": 3,
       "member_non_stream_response_timeout_seconds": 120,
       "member_stream_first_event_timeout_seconds": 120,
@@ -1108,7 +1108,7 @@ curl -s -X PUT $PBR/api/system/options \
     "log_retention_days": 30,
     "probe_concurrency": 4,
     "lane_defaults": {
-      "member_max_attempts": 2,
+      "member_max_attempts": 3,
       "member_retry_interval_seconds": 3,
       "member_non_stream_response_timeout_seconds": 120,
       "member_stream_first_event_timeout_seconds": 120,

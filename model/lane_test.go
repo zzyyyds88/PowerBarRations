@@ -200,7 +200,7 @@ func TestLaneConfigDefaultsAndOverrides(t *testing.T) {
 	setupLaneTest(t)
 
 	assert.Equal(t, LaneRelayConfig{
-		MemberMaxAttempts:                     2,
+		MemberMaxAttempts:                     3,
 		MemberRetryIntervalSeconds:            3,
 		MemberNonStreamResponseTimeoutSeconds: 120,
 		MemberStreamFirstEventTimeoutSeconds:  120,

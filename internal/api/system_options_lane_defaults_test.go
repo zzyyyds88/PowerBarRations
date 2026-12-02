@@ -22,7 +22,7 @@ func TestLaneDefaultsAreConfigurableAndAffectNewLanes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	// 默认（未配置）时是内置值。
-	require.EqualValues(t, 2, model.DefaultLaneRelayConfig().MemberMaxAttempts)
+	require.EqualValues(t, 3, model.DefaultLaneRelayConfig().MemberMaxAttempts)
 	require.EqualValues(t, 3, model.DefaultLaneRelayConfig().MemberRetryIntervalSeconds)
 
 	// PUT 默认六键。
@@ -77,7 +77,7 @@ func TestLaneDefaultsAreConfigurableAndAffectNewLanes(t *testing.T) {
 		common.OptionMapRWMutex.Lock()
 		delete(common.OptionMap, model.OptionLaneDefaults)
 		common.OptionMapRWMutex.Unlock()
-		assert.EqualValues(t, 2, model.DefaultLaneRelayConfig().MemberMaxAttempts)
+		assert.EqualValues(t, 3, model.DefaultLaneRelayConfig().MemberMaxAttempts)
 	})
 }
 
@@ -103,5 +103,5 @@ func TestLaneDefaultsValidation(t *testing.T) {
 		PutSystemOptions(c)
 		assert.Equalf(t, http.StatusUnprocessableEntity, recorder.Code, "body=%s", body)
 	}
-	assert.EqualValues(t, 2, model.DefaultLaneRelayConfig().MemberMaxAttempts, "校验失败不得写库")
+	assert.EqualValues(t, 3, model.DefaultLaneRelayConfig().MemberMaxAttempts, "校验失败不得写库")
 }
