@@ -118,9 +118,7 @@ export function AppHeader({
             </div>
           )}
           <ConsoleActions />
-          {showSearch && (
-            <Search className='w-8 flex-none [&>span]:hidden sm:[&>span]:inline' />
-          )}
+          {showSearch && <Search />}
           <LanguageSwitcher />
           {showConfigDrawer && <ConfigDrawer />}
           {showProfileDropdown && <ProfileDropdown />}

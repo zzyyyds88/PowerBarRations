@@ -36,13 +36,12 @@ export function ConsoleActions() {
   return (
     <Button
       variant='ghost'
-      size='sm'
-      className='gap-1.5'
-      title={t('Test a route through the gateway')}
+      size='icon-sm'
+      aria-label={t('Playground')}
+      title={t('Playground')}
       render={<Link to='/playground' />}
     >
       <FlaskConical className='size-4' />
-      <span className='hidden lg:inline'>{t('Playground')}</span>
     </Button>
   )
 }

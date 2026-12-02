@@ -32,6 +32,14 @@ export type ConsolePageProps = {
   breadcrumb?: ReactNode
   fixedContent?: boolean
   stackActionsOnMobile?: boolean
+  /**
+   * Omit the whole page-header block (breadcrumb/title/description/actions/
+   * tabs and its divider). Reserved for single-card observation pages such as
+   * `/live-routing`, where the card header already carries the title; it is
+   * not the default page form. `Main`, the scrolling content region,
+   * `PageFooterProvider` and the footer portal container are always kept.
+   */
+  headerless?: boolean
   children: ReactNode
 }
 
@@ -56,36 +64,38 @@ export function ConsolePage(props: ConsolePageProps) {
   return (
     <PageFooterProvider container={footerContainer}>
       <Main>
-        <div className='border-border bg-card px-page max-sm:px-page-mobile shrink-0 border-b [background-image:linear-gradient(180deg,color-mix(in_oklab,var(--foreground)_2%,transparent),transparent)] py-3'>
-          {props.breadcrumb != null && (
-            <div className='mb-1.5'>{props.breadcrumb}</div>
-          )}
-          <div className='flex flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:flex-col'>
-            <div
-              className={cn(
-                'min-w-0 flex-1',
-                (props.stackActionsOnMobile ?? true) && 'max-sm:basis-full'
-              )}
-            >
-              <h2 className='text-title sm:text-subhead font-serif font-semibold tracking-[-0.02em] break-words'>
-                {props.title}
-              </h2>
-              {props.description != null && (
-                <p className='text-muted-foreground text-caption mt-0.5 max-w-[75ch] max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate'>
-                  {props.description}
-                </p>
+        {!props.headerless && (
+          <div className='border-border bg-card px-page max-sm:px-page-mobile shrink-0 border-b [background-image:linear-gradient(180deg,color-mix(in_oklab,var(--foreground)_2%,transparent),transparent)] py-3'>
+            {props.breadcrumb != null && (
+              <div className='mb-1.5'>{props.breadcrumb}</div>
+            )}
+            <div className='flex flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:flex-col'>
+              <div
+                className={cn(
+                  'min-w-0 flex-1',
+                  (props.stackActionsOnMobile ?? true) && 'max-sm:basis-full'
+                )}
+              >
+                <h2 className='text-title sm:text-subhead font-serif font-semibold tracking-[-0.02em] break-words'>
+                  {props.title}
+                </h2>
+                {props.description != null && (
+                  <p className='text-muted-foreground text-caption mt-0.5 max-w-[75ch] max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate'>
+                    {props.description}
+                  </p>
+                )}
+              </div>
+              {props.actions != null && (
+                <div className='flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-sm:w-full max-sm:justify-start'>
+                  {props.actions}
+                </div>
               )}
             </div>
-            {props.actions != null && (
-              <div className='flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-sm:w-full max-sm:justify-start'>
-                {props.actions}
-              </div>
+            {props.tabs != null && (
+              <div className='mt-2.5 min-w-0'>{props.tabs}</div>
             )}
           </div>
-          {props.tabs != null && (
-            <div className='mt-2.5 min-w-0'>{props.tabs}</div>
-          )}
-        </div>
+        )}
 
         <div
           className={cn(
