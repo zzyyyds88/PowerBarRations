@@ -78,7 +78,7 @@ export function PBRLogDetailsContent({ log }: { log: UsageLog }) {
             label={t('Session')}
             value={
               <a
-                href={`${CONSOLE_ROUTES.logsSessions}?session=${encodeURIComponent(pbr.session_key || pbr.session_id)}`}
+                href={`${CONSOLE_ROUTES.logsRequests}?session=${encodeURIComponent(pbr.session_key || pbr.session_id)}`}
                 className='text-primary font-mono underline-offset-4 hover:underline'
               >
                 {pbr.session_id}

@@ -26,7 +26,7 @@ describe('legacy frontend route migration', () => {
       '/login': '/sign-in',
       '/forbidden': '/403',
       '/console': '/overview',
-      '/console/models': '/connections/catalog',
+      '/console/models': '/system-settings/models/catalog',
       '/console/channel': '/connections/channels',
       '/console/token': '/keys',
       '/console/playground': '/playground',

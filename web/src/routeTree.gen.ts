@@ -28,17 +28,13 @@ import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_
 import { Route as AboutIndexRouteImport } from './routes/about/index'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
 import { Route as AuthenticatedConnectionsIndexRouteImport } from './routes/_authenticated/connections/index'
-import { Route as AuthenticatedConnectionsCatalogRouteImport } from './routes/_authenticated/connections/catalog'
 import { Route as AuthenticatedConnectionsChannelsRouteImport } from './routes/_authenticated/connections/channels'
-import { Route as AuthenticatedConnectionsHealthRouteImport } from './routes/_authenticated/connections/health'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
 import { Route as AuthenticatedKeysIndexRouteImport } from './routes/_authenticated/keys/index'
 import { Route as AuthenticatedLogsIndexRouteImport } from './routes/_authenticated/logs/index'
 import { Route as AuthenticatedLogsAuditRouteImport } from './routes/_authenticated/logs/audit'
-import { Route as AuthenticatedLogsContextRouteImport } from './routes/_authenticated/logs/context'
 import { Route as AuthenticatedLogsMaskingRouteImport } from './routes/_authenticated/logs/masking'
 import { Route as AuthenticatedLogsRequestsRouteImport } from './routes/_authenticated/logs/requests'
-import { Route as AuthenticatedLogsSessionsRouteImport } from './routes/_authenticated/logs/sessions'
 import { Route as AuthenticatedLogsTasksRouteImport } from './routes/_authenticated/logs/tasks'
 import { Route as AuthenticatedPlaygroundIndexRouteImport } from './routes/_authenticated/playground/index'
 import { Route as AuthenticatedRoutesIndexRouteImport } from './routes/_authenticated/routes/index'
@@ -147,22 +143,10 @@ const AuthenticatedConnectionsIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedConnectionsRouteRoute,
   } as any)
-const AuthenticatedConnectionsCatalogRoute =
-  AuthenticatedConnectionsCatalogRouteImport.update({
-    id: '/catalog',
-    path: '/catalog',
-    getParentRoute: () => AuthenticatedConnectionsRouteRoute,
-  } as any)
 const AuthenticatedConnectionsChannelsRoute =
   AuthenticatedConnectionsChannelsRouteImport.update({
     id: '/channels',
     path: '/channels',
-    getParentRoute: () => AuthenticatedConnectionsRouteRoute,
-  } as any)
-const AuthenticatedConnectionsHealthRoute =
-  AuthenticatedConnectionsHealthRouteImport.update({
-    id: '/health',
-    path: '/health',
     getParentRoute: () => AuthenticatedConnectionsRouteRoute,
   } as any)
 const AuthenticatedErrorsErrorRoute =
@@ -186,12 +170,6 @@ const AuthenticatedLogsAuditRoute = AuthenticatedLogsAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => AuthenticatedLogsRouteRoute,
 } as any)
-const AuthenticatedLogsContextRoute =
-  AuthenticatedLogsContextRouteImport.update({
-    id: '/context',
-    path: '/context',
-    getParentRoute: () => AuthenticatedLogsRouteRoute,
-  } as any)
 const AuthenticatedLogsMaskingRoute =
   AuthenticatedLogsMaskingRouteImport.update({
     id: '/masking',
@@ -202,12 +180,6 @@ const AuthenticatedLogsRequestsRoute =
   AuthenticatedLogsRequestsRouteImport.update({
     id: '/requests',
     path: '/requests',
-    getParentRoute: () => AuthenticatedLogsRouteRoute,
-  } as any)
-const AuthenticatedLogsSessionsRoute =
-  AuthenticatedLogsSessionsRouteImport.update({
-    id: '/sessions',
-    path: '/sessions',
     getParentRoute: () => AuthenticatedLogsRouteRoute,
   } as any)
 const AuthenticatedLogsTasksRoute = AuthenticatedLogsTasksRouteImport.update({
@@ -287,15 +259,11 @@ export interface FileRoutesByFullPath {
   '/overview': typeof AuthenticatedOverviewRoute
   '/about/': typeof AboutIndexRoute
   '/setup/': typeof SetupIndexRoute
-  '/connections/catalog': typeof AuthenticatedConnectionsCatalogRoute
   '/connections/channels': typeof AuthenticatedConnectionsChannelsRoute
-  '/connections/health': typeof AuthenticatedConnectionsHealthRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/logs/audit': typeof AuthenticatedLogsAuditRoute
-  '/logs/context': typeof AuthenticatedLogsContextRoute
   '/logs/masking': typeof AuthenticatedLogsMaskingRoute
   '/logs/requests': typeof AuthenticatedLogsRequestsRoute
-  '/logs/sessions': typeof AuthenticatedLogsSessionsRoute
   '/logs/tasks': typeof AuthenticatedLogsTasksRoute
   '/connections/': typeof AuthenticatedConnectionsIndexRoute
   '/keys/': typeof AuthenticatedKeysIndexRoute
@@ -324,15 +292,11 @@ export interface FileRoutesByTo {
   '/overview': typeof AuthenticatedOverviewRoute
   '/about': typeof AboutIndexRoute
   '/setup': typeof SetupIndexRoute
-  '/connections/catalog': typeof AuthenticatedConnectionsCatalogRoute
   '/connections/channels': typeof AuthenticatedConnectionsChannelsRoute
-  '/connections/health': typeof AuthenticatedConnectionsHealthRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/logs/audit': typeof AuthenticatedLogsAuditRoute
-  '/logs/context': typeof AuthenticatedLogsContextRoute
   '/logs/masking': typeof AuthenticatedLogsMaskingRoute
   '/logs/requests': typeof AuthenticatedLogsRequestsRoute
-  '/logs/sessions': typeof AuthenticatedLogsSessionsRoute
   '/logs/tasks': typeof AuthenticatedLogsTasksRoute
   '/connections': typeof AuthenticatedConnectionsIndexRoute
   '/keys': typeof AuthenticatedKeysIndexRoute
@@ -367,15 +331,11 @@ export interface FileRoutesById {
   '/_authenticated/overview': typeof AuthenticatedOverviewRoute
   '/about/': typeof AboutIndexRoute
   '/setup/': typeof SetupIndexRoute
-  '/_authenticated/connections/catalog': typeof AuthenticatedConnectionsCatalogRoute
   '/_authenticated/connections/channels': typeof AuthenticatedConnectionsChannelsRoute
-  '/_authenticated/connections/health': typeof AuthenticatedConnectionsHealthRoute
   '/_authenticated/errors/$error': typeof AuthenticatedErrorsErrorRoute
   '/_authenticated/logs/audit': typeof AuthenticatedLogsAuditRoute
-  '/_authenticated/logs/context': typeof AuthenticatedLogsContextRoute
   '/_authenticated/logs/masking': typeof AuthenticatedLogsMaskingRoute
   '/_authenticated/logs/requests': typeof AuthenticatedLogsRequestsRoute
-  '/_authenticated/logs/sessions': typeof AuthenticatedLogsSessionsRoute
   '/_authenticated/logs/tasks': typeof AuthenticatedLogsTasksRoute
   '/_authenticated/connections/': typeof AuthenticatedConnectionsIndexRoute
   '/_authenticated/keys/': typeof AuthenticatedKeysIndexRoute
@@ -409,15 +369,11 @@ export interface FileRouteTypes {
     | '/overview'
     | '/about/'
     | '/setup/'
-    | '/connections/catalog'
     | '/connections/channels'
-    | '/connections/health'
     | '/errors/$error'
     | '/logs/audit'
-    | '/logs/context'
     | '/logs/masking'
     | '/logs/requests'
-    | '/logs/sessions'
     | '/logs/tasks'
     | '/connections/'
     | '/keys/'
@@ -446,15 +402,11 @@ export interface FileRouteTypes {
     | '/overview'
     | '/about'
     | '/setup'
-    | '/connections/catalog'
     | '/connections/channels'
-    | '/connections/health'
     | '/errors/$error'
     | '/logs/audit'
-    | '/logs/context'
     | '/logs/masking'
     | '/logs/requests'
-    | '/logs/sessions'
     | '/logs/tasks'
     | '/connections'
     | '/keys'
@@ -488,15 +440,11 @@ export interface FileRouteTypes {
     | '/_authenticated/overview'
     | '/about/'
     | '/setup/'
-    | '/_authenticated/connections/catalog'
     | '/_authenticated/connections/channels'
-    | '/_authenticated/connections/health'
     | '/_authenticated/errors/$error'
     | '/_authenticated/logs/audit'
-    | '/_authenticated/logs/context'
     | '/_authenticated/logs/masking'
     | '/_authenticated/logs/requests'
-    | '/_authenticated/logs/sessions'
     | '/_authenticated/logs/tasks'
     | '/_authenticated/connections/'
     | '/_authenticated/keys/'
@@ -662,25 +610,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedConnectionsIndexRouteImport
       parentRoute: typeof AuthenticatedConnectionsRouteRoute
     }
-    '/_authenticated/connections/catalog': {
-      id: '/_authenticated/connections/catalog'
-      path: '/catalog'
-      fullPath: '/connections/catalog'
-      preLoaderRoute: typeof AuthenticatedConnectionsCatalogRouteImport
-      parentRoute: typeof AuthenticatedConnectionsRouteRoute
-    }
     '/_authenticated/connections/channels': {
       id: '/_authenticated/connections/channels'
       path: '/channels'
       fullPath: '/connections/channels'
       preLoaderRoute: typeof AuthenticatedConnectionsChannelsRouteImport
-      parentRoute: typeof AuthenticatedConnectionsRouteRoute
-    }
-    '/_authenticated/connections/health': {
-      id: '/_authenticated/connections/health'
-      path: '/health'
-      fullPath: '/connections/health'
-      preLoaderRoute: typeof AuthenticatedConnectionsHealthRouteImport
       parentRoute: typeof AuthenticatedConnectionsRouteRoute
     }
     '/_authenticated/errors/$error': {
@@ -711,13 +645,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedLogsAuditRouteImport
       parentRoute: typeof AuthenticatedLogsRouteRoute
     }
-    '/_authenticated/logs/context': {
-      id: '/_authenticated/logs/context'
-      path: '/context'
-      fullPath: '/logs/context'
-      preLoaderRoute: typeof AuthenticatedLogsContextRouteImport
-      parentRoute: typeof AuthenticatedLogsRouteRoute
-    }
     '/_authenticated/logs/masking': {
       id: '/_authenticated/logs/masking'
       path: '/masking'
@@ -730,13 +657,6 @@ declare module '@tanstack/react-router' {
       path: '/requests'
       fullPath: '/logs/requests'
       preLoaderRoute: typeof AuthenticatedLogsRequestsRouteImport
-      parentRoute: typeof AuthenticatedLogsRouteRoute
-    }
-    '/_authenticated/logs/sessions': {
-      id: '/_authenticated/logs/sessions'
-      path: '/sessions'
-      fullPath: '/logs/sessions'
-      preLoaderRoute: typeof AuthenticatedLogsSessionsRouteImport
       parentRoute: typeof AuthenticatedLogsRouteRoute
     }
     '/_authenticated/logs/tasks': {
@@ -825,18 +745,14 @@ const authRouteRouteWithChildren = authRouteRoute._addFileChildren(
 )
 
 interface AuthenticatedConnectionsRouteRouteChildren {
-  AuthenticatedConnectionsCatalogRoute: typeof AuthenticatedConnectionsCatalogRoute
   AuthenticatedConnectionsChannelsRoute: typeof AuthenticatedConnectionsChannelsRoute
-  AuthenticatedConnectionsHealthRoute: typeof AuthenticatedConnectionsHealthRoute
   AuthenticatedConnectionsIndexRoute: typeof AuthenticatedConnectionsIndexRoute
 }
 
 const AuthenticatedConnectionsRouteRouteChildren: AuthenticatedConnectionsRouteRouteChildren =
   {
-    AuthenticatedConnectionsCatalogRoute: AuthenticatedConnectionsCatalogRoute,
     AuthenticatedConnectionsChannelsRoute:
       AuthenticatedConnectionsChannelsRoute,
-    AuthenticatedConnectionsHealthRoute: AuthenticatedConnectionsHealthRoute,
     AuthenticatedConnectionsIndexRoute: AuthenticatedConnectionsIndexRoute,
   }
 
@@ -847,10 +763,8 @@ const AuthenticatedConnectionsRouteRouteWithChildren =
 
 interface AuthenticatedLogsRouteRouteChildren {
   AuthenticatedLogsAuditRoute: typeof AuthenticatedLogsAuditRoute
-  AuthenticatedLogsContextRoute: typeof AuthenticatedLogsContextRoute
   AuthenticatedLogsMaskingRoute: typeof AuthenticatedLogsMaskingRoute
   AuthenticatedLogsRequestsRoute: typeof AuthenticatedLogsRequestsRoute
-  AuthenticatedLogsSessionsRoute: typeof AuthenticatedLogsSessionsRoute
   AuthenticatedLogsTasksRoute: typeof AuthenticatedLogsTasksRoute
   AuthenticatedLogsIndexRoute: typeof AuthenticatedLogsIndexRoute
 }
@@ -858,10 +772,8 @@ interface AuthenticatedLogsRouteRouteChildren {
 const AuthenticatedLogsRouteRouteChildren: AuthenticatedLogsRouteRouteChildren =
   {
     AuthenticatedLogsAuditRoute: AuthenticatedLogsAuditRoute,
-    AuthenticatedLogsContextRoute: AuthenticatedLogsContextRoute,
     AuthenticatedLogsMaskingRoute: AuthenticatedLogsMaskingRoute,
     AuthenticatedLogsRequestsRoute: AuthenticatedLogsRequestsRoute,
-    AuthenticatedLogsSessionsRoute: AuthenticatedLogsSessionsRoute,
     AuthenticatedLogsTasksRoute: AuthenticatedLogsTasksRoute,
     AuthenticatedLogsIndexRoute: AuthenticatedLogsIndexRoute,
   }

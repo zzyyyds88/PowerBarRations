@@ -43,12 +43,6 @@ export const apiKeysSearchSchema = z.object({
   token: z.string().optional().catch(''),
 })
 
-export const consoleModelsSearchSchema = z.object({
-  page: z.number().optional().catch(1),
-  pageSize: z.number().optional().catch(undefined),
-  filter: z.string().optional().catch(''),
-})
-
 const logTypeValues = ['0', '1', '2', '3', '4', '5', '6', '7'] as const
 const logTypeSearchSchema = z
   .preprocess((value) => {
@@ -56,6 +50,14 @@ const logTypeSearchSchema = z
     return Array.isArray(value) ? value : [value]
   }, z.array(z.enum(logTypeValues)).optional())
   .catch([])
+
+// 模型目录现在渲染在系统设置内（/system-settings/models/catalog）：
+// 表格仍把页码与筛选写进 URL，命令面板也用它做「按模型直达」。
+export const consoleModelsSearchSchema = z.object({
+  page: z.number().optional().catch(1),
+  pageSize: z.number().optional().catch(undefined),
+  filter: z.string().optional().catch(''),
+})
 
 export const consoleLogsSearchSchema = z.object({
   page: z.number().optional().catch(1),
@@ -74,10 +76,6 @@ export const consoleLogsSearchSchema = z.object({
   lane: z.string().optional().catch(''),
   key: z.string().optional().catch(''),
   success: z.enum(['true', 'false']).optional().catch(undefined),
-})
-
-export const channelHealthSearchSchema = z.object({
-  window: z.enum(['24h', '7d']).optional().catch('24h'),
 })
 
 export const overviewSearchSchema = z.object({

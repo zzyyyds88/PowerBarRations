@@ -23,10 +23,12 @@ import {
   MODELS_DEFAULT_SECTION,
   MODELS_SECTION_IDS,
 } from '@/features/system-settings/models/section-registry.tsx'
+import { consoleModelsSearchSchema } from '@/lib/search-schemas'
 
 export const Route = createFileRoute(
   '/_authenticated/system-settings/models/$section'
 )({
+  validateSearch: consoleModelsSearchSchema,
   beforeLoad: ({ params }) => {
     const validSections = MODELS_SECTION_IDS as unknown as string[]
     if (!validSections.includes(params.section)) {

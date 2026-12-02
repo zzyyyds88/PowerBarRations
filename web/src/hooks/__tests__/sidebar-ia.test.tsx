@@ -25,34 +25,37 @@ function childUrls(item: { items?: { url?: string }[] } | undefined) {
   return (item?.items ?? []).map((sub) => sub.url)
 }
 
-it('groups usage, channels and settings without flattening the menu', () => {
+it('flattens channels and usage into top-level entries', () => {
   const { result } = renderHook(() => useSidebarData())
   const general = result.current.navGroups.find(
     (group) => group.id === 'general'
   )
   const admin = result.current.navGroups.find((group) => group.id === 'admin')
 
-  expect(
-    childUrls(general?.items.find((item) => item.title === 'Nav usage'))
-  ).toEqual(['/logs/requests', '/logs/sessions', '/logs/context'])
-  expect(
-    childUrls(
-      general?.items.find((item) => item.title === 'Nav channels and models')
-    )
-  ).toEqual([
-    '/connections/channels',
-    '/connections/health',
-    '/connections/catalog',
-  ])
-  // 概览是操作员看完实时拓扑后的第一个落点，因此直接排在实时路由之后。
+  // 2026-12-02 IA 收敛：渠道管理与使用日志是一级入口，不再有分组子菜单。
   expect(general?.items.map((item) => item.title)).toEqual([
     'Nav live routing',
     'Nav overview',
     'Nav routing',
-    'Nav channels and models',
+    'Nav channels',
+    'Nav requests',
     'Nav api keys',
-    'Nav usage',
   ])
+  expect(general?.items.every((item) => !item.items)).toBe(true)
+  expect(general?.items.map((item) => item.url)).toEqual([
+    '/live-routing',
+    '/overview',
+    '/routes',
+    '/connections/channels',
+    '/logs/requests',
+    '/keys',
+  ])
+  // 被删除的页面不得以任何形式回到导航里。
+  const generalUrls = general?.items.map((item) => item.url) ?? []
+  expect(generalUrls).not.toContain('/connections/health')
+  expect(generalUrls).not.toContain('/logs/sessions')
+  expect(generalUrls).not.toContain('/logs/context')
+
   // 脱敏是实例级配置，不是日志视图；它属于系统区，不在用量分组里。
   expect(admin?.items.map((item) => item.title)).toEqual([
     'Nav masking',
@@ -60,11 +63,13 @@ it('groups usage, channels and settings without flattening the menu', () => {
     'Nav system tasks',
     'Nav settings',
   ])
+  // 模型目录移入系统设置后，作为设置子项与模型与路由并列。
   expect(
     childUrls(admin?.items.find((item) => item.title === 'Nav settings'))
   ).toEqual([
     '/system-settings/site',
     '/system-settings/models',
+    '/system-settings/models/catalog',
     '/system-settings/content',
     '/system-settings/operations',
   ])
