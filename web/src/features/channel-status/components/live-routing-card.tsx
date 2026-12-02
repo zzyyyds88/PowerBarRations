@@ -29,12 +29,13 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { RefreshCw, Waypoints } from 'lucide-react'
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Logo } from '@/assets/logo'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatSuccessRate } from '@/features/channels/lib/channel-status-display'
 import { getPBRStats } from '@/features/dashboard/pbr-stats-api'
 import {
   getPBRLane,
@@ -47,6 +48,12 @@ import { getChartColor } from '@/lib/colors'
 import { cn } from '@/lib/utils'
 
 import {
+  requestAttribution,
+  scopeQuery,
+  storyLog,
+  type LiveRequestScope,
+} from '../lib/live-requests'
+import {
   buildMemberRows,
   firstAvailableMember,
   laneStatsMap,
@@ -55,9 +62,10 @@ import {
   sortLanesForRail,
   type LaneWindowStats,
 } from '../lib/live-routing'
+import { LiveRequestsList } from './live-requests-list'
+import { LiveRouteStory } from './live-route-story'
 import { LaneRail } from './live-routing-lane-rail'
 import { MemberRows } from './live-routing-members'
-import { LiveRoutingFooter } from './live-routing-recent'
 import { RoutingConnectors } from './routing-connectors'
 
 const EMPTY_STATS: LaneWindowStats = {
@@ -131,6 +139,9 @@ export interface LiveRoutingCardProps {
    * 与当前车道信息仍保留在卡片头部。默认 false 保持卡片自带标题。
    */
   hideTitle?: boolean
+  /** 深链固定的请求 id（`?log=`）；由页面从 search 传入。 */
+  pinnedLogId?: number | null
+  onPinnedLogChange?: (id: number | null) => void
 }
 
 export function LiveRoutingCard(props: LiveRoutingCardProps) {
@@ -236,16 +247,40 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     staleTime: 2 * 60 * 1000,
     meta: { errorToast: false },
   })
-  const recentQuery = useQuery({
-    queryKey: [...LIVE_QUERY_PREFIX, 'recent', selectedLane],
+  const [requestScope, setRequestScope] = useState<LiveRequestScope>('live')
+  // 「今天」的查询键按本地日界变化，跨过午夜自动换键重取。
+  const todayKey = useMemo(() => {
+    const date = new Date(nowMs)
+    date.setHours(0, 0, 0, 0)
+    return Math.floor(date.getTime() / 1000)
+  }, [nowMs])
+  // 每 5s 刷新一次列表；范围切换只改查询参数，不重建组件。
+  const requestsQuery = useQuery({
+    queryKey: [
+      ...LIVE_QUERY_PREFIX,
+      'requests',
+      selectedLane,
+      requestScope,
+      requestScope === 'today' ? todayKey : 'live',
+    ],
     queryFn: async () => {
-      const res = await listPBRRequestLogs({ lane: selectedLane, limit: 1 })
-      return res.items[0]
+      const scope = scopeQuery(requestScope, Date.now())
+      const res = await listPBRRequestLogs({
+        lane: selectedLane,
+        limit: scope.limit,
+        since: scope.since,
+      })
+      return res.items
     },
     enabled: selectedLane !== '',
-    refetchInterval: 15 * 1000,
+    refetchInterval: 5 * 1000,
     meta: { errorToast: false },
   })
+
+  // 拓扑归属跟着「故事区讲的那条请求」走：固定了就用固定的，否则用最新一条。
+  // 这样点选列表行时，成员徽章与下方叙事始终是同一个请求，不会各说各话。
+  const story = storyLog(requestsQuery.data ?? [], props.pinnedLogId ?? null)
+  const attribution = useMemo(() => requestAttribution(story), [story])
 
   const policy = resolveLanePolicy(
     selectedSummary?.mode ?? laneConfigQuery.data?.mode,
@@ -292,9 +327,9 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const refresh = () => {
     void lanesQuery.refetch()
     void statsQuery.refetch()
+    void requestsQuery.refetch()
     if (selectedLane) {
       void laneConfigQuery.refetch()
-      void recentQuery.refetch()
     }
   }
 
@@ -410,6 +445,8 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
                 rows={rows}
                 accent={laneAccent(selectedLane)}
                 registerRef={registerMemberRef}
+                answeredMember={attribution.answered}
+                bypassedMembers={attribution.bypassed}
               />
             </div>
 
@@ -431,13 +468,76 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
       </div>
 
       {lanes.length > 0 && (
-        <div className='px-4 pb-4'>
-          <LiveRoutingFooter
-            laneEnabled={selectedSummary?.enabled !== false}
-            firstMember={firstMember}
-            stats={stats}
-            log={recentQuery.data}
-            logPending={recentQuery.isPending}
+        <div className='flex flex-col gap-4 px-4 pb-4'>
+          <div className='border-border/60 flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-[11px]'>
+            <span className='min-w-0'>
+              {selectedSummary?.enabled !== false && firstMember ? (
+                <span className='inline-flex min-w-0 items-center gap-1.5'>
+                  <span className='bg-success size-1.5 shrink-0 rounded-full' />
+                  <span className='text-muted-foreground shrink-0'>
+                    {t('First available')}:
+                  </span>
+                  <span className='truncate font-medium'>
+                    {firstMember.channel}/{firstMember.upstream_model}
+                  </span>
+                </span>
+              ) : (
+                <span className='text-muted-foreground'>
+                  {selectedSummary?.enabled !== false
+                    ? t('No member is currently available')
+                    : t('Lane disabled')}
+                </span>
+              )}
+            </span>
+            <span className='ml-auto flex shrink-0 items-center gap-2 tabular-nums'>
+              <span>
+                <span className='text-foreground font-medium'>
+                  {stats.requests}
+                </span>{' '}
+                <span className='text-muted-foreground'>{t('Requests')}</span>
+              </span>
+              <span aria-hidden='true' className='text-muted-foreground/40'>
+                ·
+              </span>
+              <span>
+                <span className='text-foreground font-medium'>
+                  {stats.failures}
+                </span>{' '}
+                <span className='text-muted-foreground'>{t('Failures')}</span>
+              </span>
+              <span aria-hidden='true' className='text-muted-foreground/40'>
+                ·
+              </span>
+              <span>
+                <span className='text-foreground font-medium'>
+                  {formatSuccessRate(stats.successRate)}
+                </span>{' '}
+                <span className='text-muted-foreground'>
+                  {t('Success rate')}
+                </span>
+              </span>
+            </span>
+          </div>
+
+          <LiveRequestsList
+            items={requestsQuery.data ?? []}
+            loading={requestsQuery.isPending}
+            error={requestsQuery.error}
+            selectedId={props.pinnedLogId ?? null}
+            onSelect={(id) => props.onPinnedLogChange?.(id)}
+            scope={requestScope}
+            onScopeChange={setRequestScope}
+            todayCount={
+              requestScope === 'today' ? (requestsQuery.data?.length ?? 0) : 0
+            }
+            onRetry={() => void requestsQuery.refetch()}
+          />
+
+          <LiveRouteStory
+            log={story}
+            pinned={Boolean(props.pinnedLogId)}
+            laneMode={policy.mode}
+            onBackToLatest={() => props.onPinnedLogChange?.(null)}
           />
         </div>
       )}

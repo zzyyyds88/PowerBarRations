@@ -62,6 +62,9 @@ function currentLiveStatsRange(): LiveRoutingStatsRange {
 export function LiveRoutingPage(props: {
   lane?: string
   onLaneChange?: (lane: string) => void
+  /** 深链固定的请求 id（`?log=`）：刷新/分享后仍指向同一条。 */
+  logId?: number
+  onLogChange?: (id: number | null) => void
 }) {
   const { t } = useTranslation()
 
@@ -78,6 +81,8 @@ export function LiveRoutingPage(props: {
           range={currentLiveStatsRange()}
           lane={props.lane}
           onLaneChange={props.onLaneChange}
+          pinnedLogId={props.logId ?? null}
+          onPinnedLogChange={props.onLogChange}
         />
         <ChannelSpeedPanel />
       </div>

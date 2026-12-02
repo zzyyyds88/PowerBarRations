@@ -281,8 +281,12 @@ describe('实时路由卡', () => {
     expect(await screen.findByText('Current member')).toBeInTheDocument()
     expect(screen.getByText(/Rate limited/)).toBeInTheDocument()
     expect(screen.getByText(/First available/)).toBeInTheDocument()
-    expect(screen.getByText('Recent request')).toBeInTheDocument()
-    expect(screen.getByText('mock-key')).toBeInTheDocument()
+    // 2026-12-02 版式重做：页脚换成「实时请求」列表 + 「路由故事」两段。
+    expect(
+      await screen.findByText('How the last request was routed')
+    ).toBeInTheDocument()
+    // 密钥名同时出现在请求列表行与路由故事里，断言存在而非唯一。
+    expect(screen.getAllByText('mock-key').length).toBeGreaterThan(0)
 
     await userEvent
       .setup()

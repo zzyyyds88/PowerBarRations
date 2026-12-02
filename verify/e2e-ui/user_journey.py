@@ -912,6 +912,59 @@ def main():
         check("实时仪表盘不再独立为菜单入口",
               cdp.val("![...document.querySelectorAll('button,a')].some(e=>['Live dashboard','实时仪表盘'].includes((e.textContent||'').trim()))"),
               body[:300])
+
+        # 2026-12-02 版式重做（ui-spec-v2 §实时路由）：拓扑条下方是「实时请求」列表，
+        # 再下面是「最近一个请求是怎么路由的」故事区。两段都是可见面，必须真渲染。
+        check("实时路由出现实时请求列表",
+              cdp.val("document.querySelector('section[aria-label=\"Requests\"]') !== null"),
+              body[-900:])
+        check("实时请求列表有范围/分组/指标三组切换",
+              cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
+                      " if(!s) return false; const g=[...s.querySelectorAll('[role=group]')]"
+                      ".map(e=>e.getAttribute('aria-label'));"
+                      " return g.includes('Range') && g.includes('Group by') && g.includes('Metric'); })()"),
+              body[-900:])
+        check("实时请求列表标出网关保留上限",
+              "gateway keeps" in body or "网关保留" in body, body[-900:])
+        # 试打台已经发过一次请求，所以「实时」范围必有至少一行；故事区讲最新那条。
+        # 行带 data-request-id（范围/分组/指标三组也是 aria-pressed 按钮，不能用它定位）。
+        check("实时请求列表至少一行（试打台那次请求）",
+              cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
+                      " return s ? s.querySelectorAll('button[data-request-id]').length > 0 : false; })()"),
+              body[-900:])
+        check("实时路由出现「最近一个请求是怎么路由的」故事区",
+              ("How the last request was routed" in body)
+              or ("最近一个请求是怎么路由的" in body), body[-900:])
+        # 拓扑联动（用户明确要的观察面）：该请求的成员在拓扑上标成「回答了这个请求」。
+        check("拓扑标出回答了这个请求的成员",
+              cdp.val("document.querySelector('[role=listitem][data-answered]') !== null"),
+              body[-900:])
+        check("拓扑徽章文案可见",
+              ("Answered this request" in body) or ("回答了这个请求" in body),
+              body[-900:])
+        check("路由故事讲出请求模型与车道",
+              MODEL in body and cdp.val("(() => { const s=document.querySelector("
+              "'section[aria-label=\"How the last request was routed\"],[aria-label=\"最近一个请求是怎么路由的\"]');"
+              " return s ? s.querySelectorAll('ol > li').length >= 2 : false; })()"),
+              body[-900:])
+        # 点选一行后故事区标题切成「固定那一条」，并出现「回到最新」。
+        cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
+                " const b=s && s.querySelector('button[data-request-id]'); if(b) b.click(); })()")
+        time.sleep(1.5)
+        body = cdp.val("document.body.innerText") or ""
+        check("点选请求后故事区切换到该请求",
+              ("How the request at" in body) or ("该请求" in body and "怎么路由" in body),
+              body[-900:])
+        check("点选请求后出现「回到最新」",
+              ("Back to latest" in body) or ("回到最新" in body), body[-900:])
+        check("点选请求写入 ?log= 深链",
+              "log=" in (cdp.val("location.search") or ""), cdp.val("location.search"))
+        cdp.val("(() => { const b=[...document.querySelectorAll('button')]"
+                ".find(e=>['Back to latest','回到最新'].includes((e.textContent||'').trim())); if(b) b.click(); })()")
+        time.sleep(1.2)
+        check("回到最新后 ?log= 被清除",
+              "log=" not in (cdp.val("location.search") or ""), cdp.val("location.search"))
+        cdp.shot("09e-live-requests")
         s, speed = req(base, "GET", "/api/channel-speed", key=admin_key)
         rows = {row.get("channel"): row for row in (speed.get("items") or [])} if isinstance(speed, dict) else {}
         row = rows.get(CHANNEL) or {}
