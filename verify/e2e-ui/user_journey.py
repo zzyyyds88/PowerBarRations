@@ -885,10 +885,16 @@ def main():
         check("实时路由独立页渲染车道平铺", MODEL in body, body[-500:])
         check("实时路由卡头有「立即探活」",
               ("Probe now" in body) or ("立即探活" in body), body[-600:])
-        # magpie 同构（2026-12-02）：车道平铺行内带顺序 chip；成员平铺每成员只出现一次。
-        check("车道平铺行内按序列出成员",
-              cdp.val("(() => { const row=document.querySelector('[data-lane-row]');"
-                      " return !!row && row.querySelectorAll('[data-lane-order]').length > 0; })()"),
+        # magpie 同构 map（2026-12-03）：车道全平铺 → PBR → 成员全平铺，
+        # 跨网关画线；同序车道合并成线束（线头带车道色点）。
+        check("车道全平铺（每车道一行）",
+              cdp.val("document.querySelectorAll('[data-lane-row]').length > 0"),
+              body[-700:])
+        check("网关到成员画线，且线头标出共用它的车道",
+              cdp.val("(() => { const wires=[...document.querySelectorAll('[data-member-wire]')];"
+                      " const dots=[...document.querySelectorAll('[data-bundle-lane]')];"
+                      " const rows=[...document.querySelectorAll('[data-lane-wire]')];"
+                      " return wires.length>0 && dots.length>0 && rows.length>0; })()"),
               body[-700:])
         check("成员平铺区每个成员只出现一次",
               cdp.val("(() => { const cards=[...document.querySelectorAll('[role=listitem][data-member]')];"
@@ -928,11 +934,18 @@ def main():
         check("实时路由出现实时请求列表",
               cdp.val("document.querySelector('section[aria-label=\"Requests\"]') !== null"),
               body[-900:])
-        check("实时请求列表有范围/分组/指标三组切换",
+        check("实时请求列表有范围/分组两组切换（指标不再是筛选项）",
               cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
                       " if(!s) return false; const g=[...s.querySelectorAll('[role=group]')]"
                       ".map(e=>e.getAttribute('aria-label'));"
-                      " return g.includes('Range') && g.includes('Group by') && g.includes('Metric'); })()"),
+                      " return g.includes('Range') && g.includes('Group by') && !g.includes('Metric'); })()"),
+              body[-900:])
+        # 延迟 / Token / 缓存命中 / 费用 四列同屏（2026-12-03 用户裁决）。
+        check("实时请求列表四指标同时显示",
+              cdp.val("(() => { const s=document.querySelector('section[aria-label=\"Requests\"]');"
+                      " if(!s) return false; const t=s.textContent||'';"
+                      " return ['Latency','Tokens','Cache hit','Cost'].every(k=>t.includes(k))"
+                      " || ['延迟','Token','缓存命中','费用'].every(k=>t.includes(k)); })()"),
               body[-900:])
         check("实时请求列表标出显示条数（不是保留量）",
               "Showing the latest" in body or "显示最近" in body, body[-900:])

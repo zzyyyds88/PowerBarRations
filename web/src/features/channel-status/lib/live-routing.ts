@@ -245,18 +245,15 @@ export function laneMemberRows(params: {
 /**
  * 平铺成员列表：每个成员（渠道×模型）只出现一次，运行态共用。
  *
- * - 顺序取「首次出现」的车道顺序，切换选中车道时卡片不重排（高度与位置都稳定）；
+ * - 顺序取「首次出现」的车道顺序，改变选中车道时卡片不重排（位置稳定）；
  * - 若成员也在选中车道里，用选中车道的运行态（`current` 是车道级标记）；
  * - 不在选中车道的成员一律清掉 `current`——不能把别的车道正在用的成员说成
- *   当前车道的当前成员；它们在 UI 里压暗，但共享状态仍然展示。
+ *   当前车道的当前成员。
  */
 export function flattenMembers(
   byLane: readonly LaneMemberRows[],
   selectedLane: string
-): {
-  rows: LiveMemberRow[]
-  dimmedKeys: Set<string>
-} {
+): LiveMemberRow[] {
   const selectedRows =
     byLane.find((lane) => lane.lane === selectedLane)?.rows ?? []
   const selectedByKey = new Map(selectedRows.map((row) => [row.key, row]))
@@ -270,7 +267,6 @@ export function flattenMembers(
       if (selected) {
         rows.push(selected)
       } else if (row.state.current) {
-        // 别的车道的当前成员：保留共享状态，但去掉车道级的「当前」结论。
         rows.push({
           ...row,
           state: {
@@ -284,10 +280,39 @@ export function flattenMembers(
       }
     }
   }
-  const dimmedKeys = new Set(
-    rows.filter((row) => !selectedByKey.has(row.key)).map((row) => row.key)
-  )
-  return { rows, dimmedKeys }
+  return rows
+}
+
+/**
+ * 同序车道合并：成员顺序**完全相同**的车道共用一组线（magpie 同构 map）。
+ *
+ * 例如 hermes / deepseek / Rice 都是同一组 8 个成员、同一顺序时只画一组线，
+ * 线头用三条车道的色点标记；顺序不同才拆成不同的线束。这样既有全量线路，
+ * 又不会把 5×8 根线叠成一团。
+ */
+export interface LaneBundle {
+  /** 成员顺序完全相同的车道（按展示顺序）。 */
+  lanes: string[]
+  /** 该顺序的成员 key 序列。 */
+  keys: string[]
+}
+
+export function laneBundles(byLane: readonly LaneMemberRows[]): LaneBundle[] {
+  const bundles: LaneBundle[] = []
+  const bySignature = new Map<string, LaneBundle>()
+  for (const item of byLane) {
+    const keys = item.rows.map((row) => row.key)
+    const signature = keys.join('\u001f')
+    const existing = bySignature.get(signature)
+    if (existing) {
+      existing.lanes.push(item.lane)
+      continue
+    }
+    const bundle: LaneBundle = { lanes: [item.lane], keys }
+    bySignature.set(signature, bundle)
+    bundles.push(bundle)
+  }
+  return bundles
 }
 
 /** 车道可用度：优先用运行态快照；没有快照时只报配置态可用的估算值。 */

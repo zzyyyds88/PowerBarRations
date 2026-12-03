@@ -48,7 +48,6 @@ import {
   metricValue,
   requestOutcome,
   type LiveRequestGroupBy,
-  type LiveRequestMetric,
   type LiveRequestScope,
 } from '../lib/live-requests'
 
@@ -79,29 +78,9 @@ const GROUP_OPTIONS: { value: LiveRequestGroupBy; labelKey: string }[] = [
   { value: 'key', labelKey: 'By key' },
 ]
 
-const METRIC_OPTIONS: { value: LiveRequestMetric; labelKey: string }[] = [
-  { value: 'latency', labelKey: 'Latency' },
-  { value: 'tokens', labelKey: 'Tokens' },
-  { value: 'cache', labelKey: 'Cache hit' },
-  { value: 'cost', labelKey: 'Cost' },
-]
-
-function formatMetric(value: number | null, metric: LiveRequestMetric): string {
-  switch (metric) {
-    case 'latency':
-      return formatLatencyMs(value)
-    case 'tokens':
-      return value === null
-        ? '—'
-        : Intl.NumberFormat(undefined, { notation: 'compact' }).format(value)
-    case 'cache':
-      return formatRatioPercent(value, 1)
-    case 'cost':
-      return value === null ? '—' : formatCostYuan(value)
-    default:
-      return '—'
-  }
-}
+/** 四个指标同屏显示的列宽（表头与行共用，保证对齐）。 */
+const METRIC_COLS =
+  'grid shrink-0 grid-cols-[4.25rem_4rem_3.5rem_4.75rem] items-center gap-2 text-right tabular-nums'
 
 /** 单选的紧凑分段控件；复用项目 ToggleGroup（Base UI），不手写 aria-pressed 组。 */
 function SegmentGroup<T extends string>(props: {
@@ -137,6 +116,13 @@ function SegmentGroup<T extends string>(props: {
   )
 }
 
+/** Token 数的紧凑写法（1.2M / 842）。 */
+function formatCompactTokens(value: number | null): string {
+  return value === null
+    ? '—'
+    : Intl.NumberFormat(undefined, { notation: 'compact' }).format(value)
+}
+
 /** 时间列：当天只给时分秒，跨天补上日期；无效时间显示 `—`。 */
 function requestTimeLabel(ts: string, nowMs: number): string {
   const time = dayjs(ts)
@@ -148,7 +134,6 @@ function requestTimeLabel(ts: string, nowMs: number): string {
 
 function RequestRow(props: {
   log: PBRRequestLogListItem
-  metric: LiveRequestMetric
   active: boolean
   nowMs: number
   onSelect: (id: number | null) => void
@@ -171,7 +156,7 @@ function RequestRow(props: {
       data-request-id={log.id}
       onClick={() => props.onSelect(props.active ? null : log.id)}
       className={cn(
-        'hover:bg-muted/50 grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors',
+        'hover:bg-muted/50 grid w-full grid-cols-[4.75rem_minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors',
         props.active && 'bg-muted/70 ring-border/70 ring-1'
       )}
     >
@@ -209,8 +194,18 @@ function RequestRow(props: {
           </span>
         )}
       </span>
-      <span className='text-muted-foreground shrink-0 tabular-nums'>
-        {formatMetric(metricValue(log, props.metric), props.metric)}
+      {/* 四个指标同时显示（2026-12-03 用户裁决）：不再做单指标筛选项。 */}
+      <span className='text-muted-foreground shrink-0 text-[11px]'>
+        <span className={METRIC_COLS}>
+          <span>{formatLatencyMs(metricValue(log, 'latency'))}</span>
+          <span>{formatCompactTokens(metricValue(log, 'tokens'))}</span>
+          <span>{formatRatioPercent(metricValue(log, 'cache'), 1)}</span>
+          <span>
+            {metricValue(log, 'cost') === null
+              ? '—'
+              : formatCostYuan(metricValue(log, 'cost') ?? 0)}
+          </span>
+        </span>
       </span>
     </button>
   )
@@ -219,7 +214,6 @@ function RequestRow(props: {
 export function LiveRequestsList(props: LiveRequestsListProps) {
   const { t } = useTranslation()
   const [groupBy, setGroupBy] = useState<LiveRequestGroupBy>('request')
-  const [metric, setMetric] = useState<LiveRequestMetric>('latency')
 
   const groups = useMemo(
     () => groupRequests(props.items, groupBy),
@@ -251,12 +245,6 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
           options={GROUP_OPTIONS}
           value={groupBy}
           onChange={setGroupBy}
-        />
-        <SegmentGroup
-          ariaLabel={t('Metric')}
-          options={METRIC_OPTIONS}
-          value={metric}
-          onChange={setMetric}
         />
       </div>
 
@@ -299,6 +287,19 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
           </div>
         )}
 
+        {!props.loading && !props.error && props.items.length > 0 && (
+          <div className='text-muted-foreground flex items-center gap-3 px-2 pb-1 text-[10px]'>
+            <span className='w-[4.75rem] shrink-0' />
+            <span className='min-w-0 flex-1' />
+            <span className={METRIC_COLS}>
+              <span>{t('Latency')}</span>
+              <span>{t('Tokens')}</span>
+              <span>{t('Cache hit')}</span>
+              <span>{t('Cost')}</span>
+            </span>
+          </div>
+        )}
+
         {!props.loading &&
           !props.error &&
           groups.map((group) => (
@@ -318,7 +319,6 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
                 <RequestRow
                   key={log.id}
                   log={log}
-                  metric={metric}
                   nowMs={props.nowMs}
                   active={props.selectedId === log.id}
                   onSelect={props.onSelect}

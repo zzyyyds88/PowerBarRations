@@ -78,11 +78,9 @@ export function Dashboard(
   // 档位不变时窗口保持稳定（查询键不抖动）；换档才按新的当前时刻重算。
   const range = useMemo(() => resolveTimeRange(selection), [selection])
 
+  // 观察页不设页面级标题块（2026-12-03 用户再次确认）：时间区间选择器直接置顶。
   return (
-    <ConsolePage
-      title={t('Overview')}
-      description={t('Health, throughput and cost at a glance.')}
-    >
+    <ConsolePage headerless title={t('Overview')}>
       <div className='space-y-(--density-grid)'>
         {/* 时间区间选择器在「数据看板」标题正下方（用户指定，2026-10-26）。 */}
         <TimeRangeSelector selection={selection} onChange={setSelection} />

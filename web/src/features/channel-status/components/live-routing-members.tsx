@@ -81,11 +81,8 @@ export interface MemberRowsProps {
   rows: LiveMemberRow[]
   /** 当前车道强调色（用于当前成员描边）。 */
   accent: string
-  /**
-   * 不属于当前选中车道的成员：状态照常展示（共享运行态），但整卡压暗。
-   * 顺序与位置仍然稳定，切换车道只改高亮，不重排也不改高度。
-   */
-  dimmedKeys?: ReadonlySet<string>
+  /** 连线测量锚点：每张成员卡的 DOM 元素。 */
+  registerRef: (key: string, el: HTMLDivElement | null) => void
   /**
    * 选中请求的归属（`channel/upstream_model` 形态，与 attempts[].member 同源）：
    * - `answered`：真正回答了这个请求的成员；
@@ -100,11 +97,11 @@ export interface MemberRowsProps {
 }
 
 /**
- * 实时路由右栏：成员按 3 列横排（2026-12-02 用户裁决），右侧是运行态结论。
+ * 实时路由右栏：成员竖排（magpie 的 accounts 列，2026-12-03）。
  *
- * 横排而不是竖排的原因：竖排时成员数直接决定卡片高度，切换车道（1 个 ↔ 3 个成员）
- * 会把下面的故事区与请求列表顶来顶去。横排后成员行数只取决于「最多成员的车道」
- * 占几行，卡片高度与当前车道无关；成员少的车道留空槽，不伪造成员。
+ * 每个成员（渠道×模型）只出现一次，共享运行态；成员到网关的连线由
+ * `RoutingConnectors` 画，同序车道合并成一条线束。竖排是为了让连线从网关
+ * 右侧扇出时互不穿卡。切换车道不重排成员、不改高度。
  *
  * 状态文案与颜色只表达运行态事实：`available=false` 不等于故障，所以
  * 「冷却」「熔断」「探活」「人工停用」「渠道停用」必须分开写，不能合并成
@@ -172,10 +169,9 @@ export function MemberRows(props: MemberRowsProps) {
   }
 
   return (
-    // 行高与行距由常量统一（见 lib/live-routing）：成员卡横向按 3 列铺开，
-    // 行数由「最多成员的车道」决定，行高固定，切换车道不会改变卡片高度。
+    // 成员竖排（lg 单列）供连线扇出；窄屏 2 列省高度。
     <div
-      className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+      className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1'
       style={{ gap: MEMBER_ROW_GAP }}
       role='list'
     >
@@ -198,23 +194,21 @@ export function MemberRows(props: MemberRowsProps) {
           ? 0
           : (props.speedByChannel.get(row.channel)?.output_tokens_per_second ??
             0)
-        const dimmed = props.dimmedKeys?.has(row.key) ?? false
         return (
           <div
             key={row.key}
             role='listitem'
+            ref={(el) => props.registerRef(row.key, el)}
             data-current={current || undefined}
             data-answered={answered || undefined}
             data-bypassed={bypassed || undefined}
             data-member={row.label || undefined}
-            data-dimmed={dimmed || undefined}
             // 稳定钩子：该成员的 30s 输出速度（验收脚本据此断言速度已内联；组行为空）。
             data-member-speed={row.group ? '' : formatTokenRate(speed)}
             style={{ minHeight: MEMBER_ROW_HEIGHT }}
             className={cn(
               'flex flex-col justify-center rounded-lg border px-2.5 py-2 transition-colors',
-              memberCardClass({ answered, current, muted }),
-              dimmed && 'opacity-55'
+              memberCardClass({ answered, current, muted })
             )}
           >
             <div className='flex min-w-0 items-center gap-2'>
