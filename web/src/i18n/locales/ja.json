@@ -1700,7 +1700,6 @@
     "Operations": "運用",
     "Operator": "操作者",
     "Operator Admin": "オペレーター管理",
-    "Optimize system for self-hosted single-user usage": "セルフホスト型の単一ユーザー使用向けにシステムを最適化する",
     "Optional notes about this channel": "このチャネルに関するオプションのノート",
     "Optional tag for grouping channels": "チャネルをグループ化するためのオプションのタグ",
     "Opus Model": "Opus モデル",
@@ -2177,7 +2176,6 @@
     "Select theme preference": "テーマの好みを選択",
     "selected": "選択済み",
     "selected channel(s). Leave empty to remove tag.": "選択されたチャネル。タグを削除するには空のままにしてください。",
-    "Self-Use Mode": "セルフユースモード",
     "Send": "送信",
     "Send email alerts when a user falls below this quota": "ユーザーがこのクォータを下回ったときにメールアラートを送信",
     "Sensitive channel settings are read-only for your account.": "あなたのアカウントでは機密チャネル設定は読み取り専用です。",
@@ -3554,6 +3552,16 @@
     "Cleared {{count}} cooldowns and circuits.": "{{count}} 件のクールダウンとサーキットを解除しました。",
     "Total output speed": "合計出力速度",
     "Generation speed (tok/s)": "生成速度 (tok/s)",
-    "{{value}}s": "{{value}}秒"
+    "{{value}}s": "{{value}}秒",
+    "SSN": "SSN",
+    "Passport": "パスポート",
+    "IBAN": "IBAN",
+    "Birthday": "生年月日",
+    "MAC address": "MAC アドレス",
+    "Serial number": "シリアル番号",
+    "Home folder user": "ホームフォルダのユーザー",
+    "user@host": "user@host",
+    "Public IP": "パブリック IP",
+    "Cloud bucket": "クラウドバケット"
   }
 }

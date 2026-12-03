@@ -1700,7 +1700,6 @@
     "Operations": "运维",
     "Operator": "操作人",
     "Operator Admin": "操作管理员",
-    "Optimize system for self-hosted single-user usage": "优化系统以适应自托管单用户使用",
     "Optional notes about this channel": "关于此渠道的可选备注",
     "Optional tag for grouping channels": "用于分组渠道的可选标签",
     "Opus Model": "Opus 模型",
@@ -2177,7 +2176,6 @@
     "Select theme preference": "选择主题偏好",
     "selected": "已选择",
     "selected channel(s). Leave empty to remove tag.": "选定的渠道。留空以移除标签。",
-    "Self-Use Mode": "自用模式",
     "Send": "发送",
     "Send email alerts when a user falls below this quota": "当用户低于此配额时发送电子邮件警报",
     "Sensitive channel settings are read-only for your account.": "你的账号只能查看敏感渠道设置。",
@@ -3554,6 +3552,16 @@
     "Cleared {{count}} cooldowns and circuits.": "已清除 {{count}} 个冷却与熔断。",
     "Total output speed": "合计输出速度",
     "Generation speed (tok/s)": "生成速度 (tok/s)",
-    "{{value}}s": "{{value}} 秒"
+    "{{value}}s": "{{value}} 秒",
+    "SSN": "SSN",
+    "Passport": "护照",
+    "IBAN": "IBAN",
+    "Birthday": "生日",
+    "MAC address": "MAC 地址",
+    "Serial number": "序列号",
+    "Home folder user": "用户主目录",
+    "user@host": "user@host",
+    "Public IP": "公网 IP",
+    "Cloud bucket": "云存储桶"
   }
 }

@@ -30,6 +30,11 @@ export function PrivacyRecordDialog(props: {
   onClose: () => void
 }) {
   const { t } = useTranslation()
+  const byLabel = (by: string) => {
+    if (by === 'rule') return t('Rule')
+    if (by === 'model') return t('Local model')
+    return by
+  }
   const record = props.record
   return (
     <Dialog
@@ -87,7 +92,7 @@ export function PrivacyRecordDialog(props: {
                 {record.mask_hits.map((hit) => (
                   <tr key={`${hit.kind}-${hit.placeholder}`}>
                     <td className='px-2 py-1.5 font-mono'>{hit.kind}</td>
-                    <td className='px-2 py-1.5'>{hit.by}</td>
+                    <td className='px-2 py-1.5'>{byLabel(hit.by)}</td>
                     <td className='px-2 py-1.5 font-mono'>{hit.placeholder}</td>
                     <td className='text-muted-foreground px-2 py-1.5 text-right'>
                       {hit.head ? `${hit.head}…` : '—'} · {hit.len}

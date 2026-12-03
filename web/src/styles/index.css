@@ -92,6 +92,12 @@ For commercial licensing, please contact support@quantumnous.com
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
   }
+  /* 只保留轨道与滑块：去掉 Linux/Chrome 原生滚动条两端的上下箭头按钮。 */
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
   html {
     @apply overflow-x-hidden font-sans;
   }

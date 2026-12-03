@@ -1700,7 +1700,6 @@
     "Operations": "Vận hành",
     "Operator": "Người thực hiện",
     "Operator Admin": "Quản trị viên vận hành",
-    "Optimize system for self-hosted single-user usage": "Tối ưu hóa hệ thống cho việc sử dụng đơn người dùng tự lưu trữ",
     "Optional notes about this channel": "Ghi chú tùy chọn về kênh này",
     "Optional tag for grouping channels": "Thẻ tùy chọn để nhóm kênh",
     "Opus Model": "Mô hình Opus",
@@ -2177,7 +2176,6 @@
     "Select theme preference": "Chọn chủ đề ưu tiên",
     "selected": "đã chọn",
     "selected channel(s). Leave empty to remove tag.": "Kênh đã chọn. Để trống để xóa thẻ.",
-    "Self-Use Mode": "Chế độ tự sử dụng",
     "Send": "Gửi",
     "Send email alerts when a user falls below this quota": "Gửi cảnh báo email khi người dùng xuống dưới hạn mức này",
     "Sensitive channel settings are read-only for your account.": "Các cài đặt kênh nhạy cảm chỉ đọc đối với tài khoản của bạn.",
@@ -3554,6 +3552,16 @@
     "Cleared {{count}} cooldowns and circuits.": "Đã xóa {{count}} hạ nhiệt và ngắt mạch.",
     "Total output speed": "Tổng tốc độ đầu ra",
     "Generation speed (tok/s)": "Tốc độ tạo (tok/s)",
-    "{{value}}s": "{{value}} s"
+    "{{value}}s": "{{value}} s",
+    "SSN": "SSN",
+    "Passport": "Hộ chiếu",
+    "IBAN": "IBAN",
+    "Birthday": "Ngày sinh",
+    "MAC address": "Địa chỉ MAC",
+    "Serial number": "Số sê-ri",
+    "Home folder user": "Người dùng thư mục nhà",
+    "user@host": "user@host",
+    "Public IP": "IP công khai",
+    "Cloud bucket": "Bucket đám mây"
   }
 }
