@@ -149,7 +149,7 @@ function OptionCombobox(props: LegacyComboboxProps) {
             props.searchPlaceholder ?? props.placeholder ?? t('Search...')
           }
           triggerAriaLabel={props['aria-label'] ?? t('Open')}
-          className='h-full min-h-8 w-full'
+          className='w-full'
         >
           {props.showSelectedIcon && !open && selected?.icon && (
             <InputGroupAddon align='inline-start' aria-hidden='true'>

@@ -52,11 +52,11 @@ export function ModelsPrimaryButtons() {
 
   return (
     <div className='flex flex-wrap items-center gap-2'>
-      <Button onClick={handleSync} variant='outline' size='sm'>
+      <Button onClick={handleSync} variant='outline'>
         {t('Sync metadata')}
       </Button>
       {/* Create Model */}
-      <Button onClick={handleCreateModel} size='sm'>
+      <Button onClick={handleCreateModel}>
         <Plus className='h-4 w-4' />
         {t('Add Model')}
       </Button>
@@ -64,9 +64,7 @@ export function ModelsPrimaryButtons() {
       {/* More Actions */}
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={
-            <Button variant='outline' size='sm' aria-label={t('Open menu')} />
-          }
+          render={<Button variant='outline' aria-label={t('Open menu')} />}
         >
           <MoreHorizontal className='h-4 w-4' />
         </DropdownMenuTrigger>
