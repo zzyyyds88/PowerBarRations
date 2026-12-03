@@ -344,7 +344,6 @@ export function useModelsColumns(models: Model[]): ColumnDef<Model>[] {
       enableSorting: false,
       enableHiding: false,
       size: 90,
-      meta: { pinned: 'right' as const },
       cell: ({ row }) => <DataTableRowActions row={row} />,
     },
   ]

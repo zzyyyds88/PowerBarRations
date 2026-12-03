@@ -69,7 +69,8 @@ it('points users from metadata-only page to channels and routing', async () => {
   expect(
     screen.getByRole('link', { name: 'Channel management' })
   ).toHaveAttribute('href', '/connections/channels')
-  expect(
-    screen.getByRole('link', { name: 'Routing & Failover' })
-  ).toHaveAttribute('href', '/routes')
+  expect(screen.getByRole('link', { name: 'Routing' })).toHaveAttribute(
+    'href',
+    '/routes'
+  )
 })

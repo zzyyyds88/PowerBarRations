@@ -39,8 +39,11 @@ import { Route as AuthenticatedLogsTasksRouteImport } from './routes/_authentica
 import { Route as AuthenticatedPlaygroundIndexRouteImport } from './routes/_authenticated/playground/index'
 import { Route as AuthenticatedRoutesIndexRouteImport } from './routes/_authenticated/routes/index'
 import { Route as AuthenticatedSystemSettingsIndexRouteImport } from './routes/_authenticated/system-settings/index'
+import { Route as AuthenticatedSystemSettingsCatalogRouteImport } from './routes/_authenticated/system-settings/catalog'
+import { Route as AuthenticatedSystemSettingsContentRouteImport } from './routes/_authenticated/system-settings/content'
 import { Route as AuthenticatedSystemSettingsModelsIndexRouteImport } from './routes/_authenticated/system-settings/models/index'
 import { Route as AuthenticatedSystemSettingsModelsSectionRouteImport } from './routes/_authenticated/system-settings/models/$section'
+import { Route as AuthenticatedSystemSettingsModelsCatalogRouteImport } from './routes/_authenticated/system-settings/models/catalog'
 import { Route as AuthenticatedSystemSettingsOperationsIndexRouteImport } from './routes/_authenticated/system-settings/operations/index'
 import { Route as AuthenticatedSystemSettingsOperationsSectionRouteImport } from './routes/_authenticated/system-settings/operations/$section'
 import { Route as AuthenticatedSystemSettingsSiteIndexRouteImport } from './routes/_authenticated/system-settings/site/index'
@@ -205,6 +208,18 @@ const AuthenticatedSystemSettingsIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedSystemSettingsRouteRoute,
   } as any)
+const AuthenticatedSystemSettingsCatalogRoute =
+  AuthenticatedSystemSettingsCatalogRouteImport.update({
+    id: '/catalog',
+    path: '/catalog',
+    getParentRoute: () => AuthenticatedSystemSettingsRouteRoute,
+  } as any)
+const AuthenticatedSystemSettingsContentRoute =
+  AuthenticatedSystemSettingsContentRouteImport.update({
+    id: '/content',
+    path: '/content',
+    getParentRoute: () => AuthenticatedSystemSettingsRouteRoute,
+  } as any)
 const AuthenticatedSystemSettingsModelsIndexRoute =
   AuthenticatedSystemSettingsModelsIndexRouteImport.update({
     id: '/models/',
@@ -215,6 +230,12 @@ const AuthenticatedSystemSettingsModelsSectionRoute =
   AuthenticatedSystemSettingsModelsSectionRouteImport.update({
     id: '/models/$section',
     path: '/models/$section',
+    getParentRoute: () => AuthenticatedSystemSettingsRouteRoute,
+  } as any)
+const AuthenticatedSystemSettingsModelsCatalogRoute =
+  AuthenticatedSystemSettingsModelsCatalogRouteImport.update({
+    id: '/models/catalog',
+    path: '/models/catalog',
     getParentRoute: () => AuthenticatedSystemSettingsRouteRoute,
   } as any)
 const AuthenticatedSystemSettingsOperationsIndexRoute =
@@ -265,6 +286,8 @@ export interface FileRoutesByFullPath {
   '/logs/masking': typeof AuthenticatedLogsMaskingRoute
   '/logs/requests': typeof AuthenticatedLogsRequestsRoute
   '/logs/tasks': typeof AuthenticatedLogsTasksRoute
+  '/system-settings/catalog': typeof AuthenticatedSystemSettingsCatalogRoute
+  '/system-settings/content': typeof AuthenticatedSystemSettingsContentRoute
   '/connections/': typeof AuthenticatedConnectionsIndexRoute
   '/keys/': typeof AuthenticatedKeysIndexRoute
   '/logs/': typeof AuthenticatedLogsIndexRoute
@@ -272,6 +295,7 @@ export interface FileRoutesByFullPath {
   '/routes/': typeof AuthenticatedRoutesIndexRoute
   '/system-settings/': typeof AuthenticatedSystemSettingsIndexRoute
   '/system-settings/models/$section': typeof AuthenticatedSystemSettingsModelsSectionRoute
+  '/system-settings/models/catalog': typeof AuthenticatedSystemSettingsModelsCatalogRoute
   '/system-settings/operations/$section': typeof AuthenticatedSystemSettingsOperationsSectionRoute
   '/system-settings/site/$section': typeof AuthenticatedSystemSettingsSiteSectionRoute
   '/system-settings/models/': typeof AuthenticatedSystemSettingsModelsIndexRoute
@@ -298,6 +322,8 @@ export interface FileRoutesByTo {
   '/logs/masking': typeof AuthenticatedLogsMaskingRoute
   '/logs/requests': typeof AuthenticatedLogsRequestsRoute
   '/logs/tasks': typeof AuthenticatedLogsTasksRoute
+  '/system-settings/catalog': typeof AuthenticatedSystemSettingsCatalogRoute
+  '/system-settings/content': typeof AuthenticatedSystemSettingsContentRoute
   '/connections': typeof AuthenticatedConnectionsIndexRoute
   '/keys': typeof AuthenticatedKeysIndexRoute
   '/logs': typeof AuthenticatedLogsIndexRoute
@@ -305,6 +331,7 @@ export interface FileRoutesByTo {
   '/routes': typeof AuthenticatedRoutesIndexRoute
   '/system-settings': typeof AuthenticatedSystemSettingsIndexRoute
   '/system-settings/models/$section': typeof AuthenticatedSystemSettingsModelsSectionRoute
+  '/system-settings/models/catalog': typeof AuthenticatedSystemSettingsModelsCatalogRoute
   '/system-settings/operations/$section': typeof AuthenticatedSystemSettingsOperationsSectionRoute
   '/system-settings/site/$section': typeof AuthenticatedSystemSettingsSiteSectionRoute
   '/system-settings/models': typeof AuthenticatedSystemSettingsModelsIndexRoute
@@ -337,6 +364,8 @@ export interface FileRoutesById {
   '/_authenticated/logs/masking': typeof AuthenticatedLogsMaskingRoute
   '/_authenticated/logs/requests': typeof AuthenticatedLogsRequestsRoute
   '/_authenticated/logs/tasks': typeof AuthenticatedLogsTasksRoute
+  '/_authenticated/system-settings/catalog': typeof AuthenticatedSystemSettingsCatalogRoute
+  '/_authenticated/system-settings/content': typeof AuthenticatedSystemSettingsContentRoute
   '/_authenticated/connections/': typeof AuthenticatedConnectionsIndexRoute
   '/_authenticated/keys/': typeof AuthenticatedKeysIndexRoute
   '/_authenticated/logs/': typeof AuthenticatedLogsIndexRoute
@@ -344,6 +373,7 @@ export interface FileRoutesById {
   '/_authenticated/routes/': typeof AuthenticatedRoutesIndexRoute
   '/_authenticated/system-settings/': typeof AuthenticatedSystemSettingsIndexRoute
   '/_authenticated/system-settings/models/$section': typeof AuthenticatedSystemSettingsModelsSectionRoute
+  '/_authenticated/system-settings/models/catalog': typeof AuthenticatedSystemSettingsModelsCatalogRoute
   '/_authenticated/system-settings/operations/$section': typeof AuthenticatedSystemSettingsOperationsSectionRoute
   '/_authenticated/system-settings/site/$section': typeof AuthenticatedSystemSettingsSiteSectionRoute
   '/_authenticated/system-settings/models/': typeof AuthenticatedSystemSettingsModelsIndexRoute
@@ -375,6 +405,8 @@ export interface FileRouteTypes {
     | '/logs/masking'
     | '/logs/requests'
     | '/logs/tasks'
+    | '/system-settings/catalog'
+    | '/system-settings/content'
     | '/connections/'
     | '/keys/'
     | '/logs/'
@@ -382,6 +414,7 @@ export interface FileRouteTypes {
     | '/routes/'
     | '/system-settings/'
     | '/system-settings/models/$section'
+    | '/system-settings/models/catalog'
     | '/system-settings/operations/$section'
     | '/system-settings/site/$section'
     | '/system-settings/models/'
@@ -408,6 +441,8 @@ export interface FileRouteTypes {
     | '/logs/masking'
     | '/logs/requests'
     | '/logs/tasks'
+    | '/system-settings/catalog'
+    | '/system-settings/content'
     | '/connections'
     | '/keys'
     | '/logs'
@@ -415,6 +450,7 @@ export interface FileRouteTypes {
     | '/routes'
     | '/system-settings'
     | '/system-settings/models/$section'
+    | '/system-settings/models/catalog'
     | '/system-settings/operations/$section'
     | '/system-settings/site/$section'
     | '/system-settings/models'
@@ -446,6 +482,8 @@ export interface FileRouteTypes {
     | '/_authenticated/logs/masking'
     | '/_authenticated/logs/requests'
     | '/_authenticated/logs/tasks'
+    | '/_authenticated/system-settings/catalog'
+    | '/_authenticated/system-settings/content'
     | '/_authenticated/connections/'
     | '/_authenticated/keys/'
     | '/_authenticated/logs/'
@@ -453,6 +491,7 @@ export interface FileRouteTypes {
     | '/_authenticated/routes/'
     | '/_authenticated/system-settings/'
     | '/_authenticated/system-settings/models/$section'
+    | '/_authenticated/system-settings/models/catalog'
     | '/_authenticated/system-settings/operations/$section'
     | '/_authenticated/system-settings/site/$section'
     | '/_authenticated/system-settings/models/'
@@ -687,6 +726,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSystemSettingsIndexRouteImport
       parentRoute: typeof AuthenticatedSystemSettingsRouteRoute
     }
+    '/_authenticated/system-settings/catalog': {
+      id: '/_authenticated/system-settings/catalog'
+      path: '/catalog'
+      fullPath: '/system-settings/catalog'
+      preLoaderRoute: typeof AuthenticatedSystemSettingsCatalogRouteImport
+      parentRoute: typeof AuthenticatedSystemSettingsRouteRoute
+    }
+    '/_authenticated/system-settings/content': {
+      id: '/_authenticated/system-settings/content'
+      path: '/content'
+      fullPath: '/system-settings/content'
+      preLoaderRoute: typeof AuthenticatedSystemSettingsContentRouteImport
+      parentRoute: typeof AuthenticatedSystemSettingsRouteRoute
+    }
     '/_authenticated/system-settings/models/': {
       id: '/_authenticated/system-settings/models/'
       path: '/models'
@@ -699,6 +752,13 @@ declare module '@tanstack/react-router' {
       path: '/models/$section'
       fullPath: '/system-settings/models/$section'
       preLoaderRoute: typeof AuthenticatedSystemSettingsModelsSectionRouteImport
+      parentRoute: typeof AuthenticatedSystemSettingsRouteRoute
+    }
+    '/_authenticated/system-settings/models/catalog': {
+      id: '/_authenticated/system-settings/models/catalog'
+      path: '/models/catalog'
+      fullPath: '/system-settings/models/catalog'
+      preLoaderRoute: typeof AuthenticatedSystemSettingsModelsCatalogRouteImport
       parentRoute: typeof AuthenticatedSystemSettingsRouteRoute
     }
     '/_authenticated/system-settings/operations/': {
@@ -784,8 +844,11 @@ const AuthenticatedLogsRouteRouteWithChildren =
   )
 
 interface AuthenticatedSystemSettingsRouteRouteChildren {
+  AuthenticatedSystemSettingsCatalogRoute: typeof AuthenticatedSystemSettingsCatalogRoute
+  AuthenticatedSystemSettingsContentRoute: typeof AuthenticatedSystemSettingsContentRoute
   AuthenticatedSystemSettingsIndexRoute: typeof AuthenticatedSystemSettingsIndexRoute
   AuthenticatedSystemSettingsModelsSectionRoute: typeof AuthenticatedSystemSettingsModelsSectionRoute
+  AuthenticatedSystemSettingsModelsCatalogRoute: typeof AuthenticatedSystemSettingsModelsCatalogRoute
   AuthenticatedSystemSettingsOperationsSectionRoute: typeof AuthenticatedSystemSettingsOperationsSectionRoute
   AuthenticatedSystemSettingsSiteSectionRoute: typeof AuthenticatedSystemSettingsSiteSectionRoute
   AuthenticatedSystemSettingsModelsIndexRoute: typeof AuthenticatedSystemSettingsModelsIndexRoute
@@ -795,10 +858,16 @@ interface AuthenticatedSystemSettingsRouteRouteChildren {
 
 const AuthenticatedSystemSettingsRouteRouteChildren: AuthenticatedSystemSettingsRouteRouteChildren =
   {
+    AuthenticatedSystemSettingsCatalogRoute:
+      AuthenticatedSystemSettingsCatalogRoute,
+    AuthenticatedSystemSettingsContentRoute:
+      AuthenticatedSystemSettingsContentRoute,
     AuthenticatedSystemSettingsIndexRoute:
       AuthenticatedSystemSettingsIndexRoute,
     AuthenticatedSystemSettingsModelsSectionRoute:
       AuthenticatedSystemSettingsModelsSectionRoute,
+    AuthenticatedSystemSettingsModelsCatalogRoute:
+      AuthenticatedSystemSettingsModelsCatalogRoute,
     AuthenticatedSystemSettingsOperationsSectionRoute:
       AuthenticatedSystemSettingsOperationsSectionRoute,
     AuthenticatedSystemSettingsSiteSectionRoute:

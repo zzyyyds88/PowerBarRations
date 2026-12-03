@@ -255,7 +255,7 @@ export function ModelDeleteDialog(props: ModelDeleteDialogProps) {
                 search={{}}
                 className='mt-3 inline-block font-medium underline underline-offset-2'
               >
-                {t('Routing & Failover')}
+                {t('Routing')}
               </Link>
             </AlertDescription>
           </Alert>
@@ -307,7 +307,7 @@ export function ModelDeleteDialog(props: ModelDeleteDialogProps) {
                 search={{}}
                 className='mt-3 inline-block font-medium underline underline-offset-2'
               >
-                {t('Routing & Failover')}
+                {t('Routing')}
               </Link>
             </AlertDescription>
           </Alert>

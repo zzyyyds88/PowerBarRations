@@ -63,14 +63,13 @@ it('flattens channels and usage into top-level entries', () => {
     'Nav system tasks',
     'Nav settings',
   ])
-  // 模型目录移入系统设置后，作为设置子项与模型与路由并列。
+  // 模型目录是系统设置的独立子项，与模型设置并列。
   expect(
     childUrls(admin?.items.find((item) => item.title === 'Nav settings'))
   ).toEqual([
     '/system-settings/site',
     '/system-settings/models',
-    '/system-settings/models/catalog',
-    '/system-settings/content',
+    '/system-settings/catalog',
     '/system-settings/operations',
   ])
 })

@@ -337,13 +337,8 @@ export function Routes(
         fixedContent
       >
         <div className='flex h-full min-h-0 flex-col'>
-          {/* 页面动作与车道计数同一行：标题块移除后不再单独拉一条空操作带。 */}
-          <div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
-            <span className='text-muted-foreground text-xs'>
-              {modelsQuery.isSuccess && models.length > 0
-                ? `${models.length} ${t('Lanes')} · ${t('Drag to reorder')}`
-                : null}
-            </span>
+          {/* 页面动作贴着内容右上：标题块移除后不再单独拉一条空操作带。 */}
+          <div className='mb-3 flex flex-wrap items-center justify-end gap-2'>
             <div className='flex items-center gap-2'>
               <Button
                 size='sm'

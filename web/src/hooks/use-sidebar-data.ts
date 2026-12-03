@@ -119,7 +119,7 @@ export function useSidebarData(): SidebarData {
                 icon: LayoutDashboard,
               },
               {
-                title: t('Models & Routing'),
+                title: t('Models'),
                 url: '/system-settings/models',
                 activeUrls: ['/system-settings/models'],
                 icon: Boxes,
@@ -129,12 +129,6 @@ export function useSidebarData(): SidebarData {
                 url: CONSOLE_ROUTES.connectionsCatalog,
                 activeUrls: [CONSOLE_ROUTES.connectionsCatalog],
                 icon: Boxes,
-              },
-              {
-                title: t('Console Content'),
-                url: '/system-settings/content',
-                activeUrls: ['/system-settings/content'],
-                icon: FileText,
               },
               {
                 title: t('Operations'),

@@ -16,8 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Models } from '@/features/models'
-
 import type { ModelSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
 import { ClaudeSettingsCard } from './claude-settings-card'
@@ -145,13 +143,8 @@ const MODELS_SECTIONS = [
       />
     ),
   },
-  // 模型目录从「渠道与模型」移入系统设置（2026-12-02 IA 收敛）：
-  // 目录是数据面而不是表单，embedded 渲染时不套页头，表格自身限高滚动。
-  {
-    id: 'catalog',
-    titleKey: 'Model catalog',
-    build: () => <Models embedded />,
-  },
+  // 模型目录自 2026-12-03 起是系统设置的独立子项（/system-settings/models/catalog），
+  // 不再作为本页的分节页签。
 ] as const
 
 export type ModelSectionId = (typeof MODELS_SECTIONS)[number]['id']

@@ -140,6 +140,6 @@ it('no longer offers an inline routing entry in row actions', async () => {
   const menus = screen.getAllByRole('button', { name: 'Open menu' })
   await userEvent.setup().click(menus[1])
   expect(
-    screen.queryByRole('menuitem', { name: 'Routing & Failover' })
+    screen.queryByRole('menuitem', { name: 'Routing' })
   ).not.toBeInTheDocument()
 })

@@ -26,7 +26,7 @@ describe('legacy frontend route migration', () => {
       '/login': '/sign-in',
       '/forbidden': '/403',
       '/console': '/overview',
-      '/console/models': '/system-settings/models/catalog',
+      '/console/models': '/system-settings/catalog',
       '/console/channel': '/connections/channels',
       '/console/token': '/keys',
       '/console/playground': '/playground',
@@ -59,7 +59,6 @@ describe('legacy frontend route migration', () => {
   test('maps legacy settings tabs and retains unrelated parameters', () => {
     const settingsTabs = {
       operation: '/system-settings/operations/behavior',
-      chats: '/system-settings/content/chat',
       models: '/system-settings/models/global',
       performance: '/system-settings/operations/performance',
       system: '/system-settings/site/system-info',
