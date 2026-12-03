@@ -316,7 +316,6 @@ export interface GetChannelsParams {
   status?: string // 'enabled', 'disabled', or empty for all
   type?: number
   id_sort?: boolean
-  tag_mode?: boolean
   sort_by?: ChannelSortBy
   sort_order?: ChannelSortOrder
 }
@@ -327,7 +326,6 @@ export interface SearchChannelsParams {
   status?: string
   type?: number
   id_sort?: boolean
-  tag_mode?: boolean
   sort_by?: ChannelSortBy
   sort_order?: ChannelSortOrder
   p?: number

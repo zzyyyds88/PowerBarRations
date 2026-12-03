@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 /*
 实时路由卡（已迁入概览）：车道选择、当前成员/限流倒计时、最近请求 attempts 链。
@@ -293,15 +293,7 @@ afterEach(() => {
 describe('实时路由卡', () => {
   it('renders current/cooldown states, recent attempts and lane switching', async () => {
     stubCard()
-    const onLaneChange = vi.fn()
-    renderConsolePage(
-      <LiveRoutingCard
-        range={RANGE}
-        lane='lane-a'
-        onLaneChange={onLaneChange}
-      />,
-      { path: '/overview' }
-    )
+    renderConsolePage(<LiveRoutingCard range={RANGE} />, { path: '/overview' })
 
     expect(await screen.findByText('Live routing')).toBeInTheDocument()
     expect(await screen.findByText('Current member')).toBeInTheDocument()
@@ -318,10 +310,13 @@ describe('实时路由卡', () => {
     // 密钥名同时出现在请求列表行与路由故事里，断言存在而非唯一。
     expect(screen.getAllByText('mock-key').length).toBeGreaterThan(0)
 
-    await userEvent
-      .setup()
-      .click(screen.getByRole('button', { name: /lane-b/ }))
-    expect(onLaneChange).toHaveBeenCalledWith('lane-b')
+    // 页面不提供车道切换；每行保留自己的「立即探活」。
+    const laneRow = document.querySelector(
+      '[data-lane-row="lane-a"]'
+    ) as HTMLElement
+    expect(
+      within(laneRow).getByRole('button', { name: 'Probe now' })
+    ).toBeInTheDocument()
   })
 
   it('shows the empty state when no lanes exist', async () => {
@@ -339,14 +334,17 @@ describe('实时路由卡', () => {
     mockedPost.mockResolvedValue({
       data: { lane: 'lane-a', probed: 2, penalty_cleared: { members: 1 } },
     } as never)
-    renderConsolePage(<LiveRoutingCard range={RANGE} lane='lane-a' />, {
+    renderConsolePage(<LiveRoutingCard range={RANGE} />, {
       path: '/overview',
     })
     await screen.findByText('Current member')
 
+    const laneRow = document.querySelector(
+      '[data-lane-row="lane-a"]'
+    ) as HTMLElement
     await userEvent
       .setup()
-      .click(screen.getByRole('button', { name: 'Probe now' }))
+      .click(within(laneRow).getByRole('button', { name: 'Probe now' }))
     await waitFor(() => {
       expect(mockedPost).toHaveBeenCalledWith('/api/v1/lanes/lane-a/probe')
     })
@@ -371,14 +369,15 @@ describe('实时路由卡', () => {
 
   it('stacks story above a full-width request list', async () => {
     stubCard()
-    const { container } = renderConsolePage(
-      <LiveRoutingCard range={RANGE} lane='lane-a' />,
-      { path: '/overview' }
-    )
+    const { container } = renderConsolePage(<LiveRoutingCard range={RANGE} />, {
+      path: '/overview',
+    })
     await screen.findByText('Current member')
 
-    // 拓扑区完整展示、不封顶：不再有内滚窗口裁掉成员行。
-    expect(screen.getByRole('button', { name: /lane-a/ })).toBeInTheDocument()
+    // map 完整展示、不封顶：不再有内滚窗口裁掉成员行。
+    expect(
+      container.querySelector('[data-lane-row="lane-a"]')
+    ).toBeInTheDocument()
     expect(container.querySelector('[data-topology-scroll]')).toBeNull()
 
     const story = container.querySelector(
@@ -402,33 +401,24 @@ describe('实时路由卡', () => {
     expect(story?.className).not.toContain('rounded-xl')
   })
 
-  it('flattens lanes and members so switching lanes only changes emphasis', async () => {
+  it('shows every lane and member at once without lane switching', async () => {
     stubCard()
-    const first = renderConsolePage(
-      <LiveRoutingCard range={RANGE} lane='lane-a' />,
-      { path: '/overview' }
-    )
+    const { container } = renderConsolePage(<LiveRoutingCard range={RANGE} />, {
+      path: '/overview',
+    })
     expect(await screen.findByText('Current member')).toBeInTheDocument()
 
-    // 车道平铺：两条车道各一行，选中态由 aria-pressed 表达。
-    expect(
-      first.container
-        .querySelector('[data-lane-row="lane-a"]')
-        ?.getAttribute('aria-pressed')
-    ).toBe('true')
-    expect(
-      first.container
-        .querySelector('[data-lane-row="lane-b"]')
-        ?.getAttribute('aria-pressed')
-    ).toBe('false')
-    // 车道行只放车道自身信息（当前成员），成员顺序交给连线。
-    expect(
-      first.container.querySelector('[data-lane-row="lane-a"]')?.textContent
-    ).toContain('alpha/model')
+    // 所有车道同屏，没有选中态（不做车道切换）。
+    const laneA = container.querySelector('[data-lane-row="lane-a"]')
+    const laneB = container.querySelector('[data-lane-row="lane-b"]')
+    expect(laneA).not.toBeNull()
+    expect(laneB).not.toBeNull()
+    expect(laneA?.hasAttribute('aria-pressed')).toBe(false)
+    expect(laneA?.textContent).toContain('alpha/model')
 
     // 成员平铺：3 个成员只出现一次，行高固定。
     const members = [
-      ...first.container.querySelectorAll<HTMLElement>('[data-member]'),
+      ...container.querySelectorAll<HTMLElement>('[data-member]'),
     ]
     expect(members.map((el) => el.getAttribute('data-member'))).toEqual([
       'alpha/model',
@@ -438,26 +428,5 @@ describe('实时路由卡', () => {
     for (const row of members) {
       expect(row.style.minHeight).toBe('62px')
     }
-    first.unmount()
-
-    const second = renderConsolePage(
-      <LiveRoutingCard range={RANGE} lane='lane-b' />,
-      { path: '/overview' }
-    )
-    expect((await screen.findAllByText('Ready')).length).toBeGreaterThan(0)
-    const membersB = [
-      ...second.container.querySelectorAll<HTMLElement>('[data-member]'),
-    ]
-    // 切换车道前后成员数量、顺序完全一致：只换强调，不重排、不伸缩。
-    expect(membersB.map((el) => el.getAttribute('data-member'))).toEqual([
-      'alpha/model',
-      'beta/model',
-      'gamma/model',
-    ])
-    expect(
-      second.container
-        .querySelector('[data-lane-row="lane-b"]')
-        ?.getAttribute('aria-pressed')
-    ).toBe('true')
   })
 })

@@ -883,8 +883,11 @@ def main():
               (cdp.val("location.pathname") == "/live-routing")
               and ("Live routing" in body or "实时路由" in body), cdp.val("location.pathname"))
         check("实时路由独立页渲染车道平铺", MODEL in body, body[-500:])
-        check("实时路由卡头有「立即探活」",
-              ("Probe now" in body) or ("立即探活" in body), body[-600:])
+        check("每条车道行有独立的「立即探活」",
+              cdp.val("(() => { const row=document.querySelector('[data-lane-row]');"
+                      " if(!row) return false;"
+                      " return !!row.querySelector('button[aria-label=\"Probe now\"], button[aria-label=\"立即探活\"]'); })()"),
+              body[-600:])
         # magpie 同构 map（2026-12-03）：车道全平铺 → PBR → 成员全平铺，
         # 跨网关画线；同序车道合并成线束（线头带车道色点）。
         check("车道全平铺（每车道一行）",

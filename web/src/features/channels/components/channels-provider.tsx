@@ -57,8 +57,6 @@ type ChannelsContextType = {
   setCurrentRow: (row: Channel | null) => void
   currentTag: string | null
   setCurrentTag: (tag: string | null) => void
-  enableTagMode: boolean
-  setEnableTagMode: (enabled: boolean) => void
   idSort: boolean
   setIdSort: (enabled: boolean) => void
   batchMode: boolean
@@ -84,9 +82,6 @@ export function ChannelsProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState<DialogType>(null)
   const [currentRow, setCurrentRow] = useState<Channel | null>(null)
   const [currentTag, setCurrentTag] = useState<string | null>(null)
-  const [enableTagMode, setEnableTagMode] = useState(() => {
-    return localStorage.getItem('pbr_enable-tag-mode') === 'true'
-  })
   const [idSort, setIdSort] = useState(() => {
     return localStorage.getItem('pbr_channels-id-sort') === 'true'
   })
@@ -114,8 +109,6 @@ export function ChannelsProvider({ children }: { children: React.ReactNode }) {
       setCurrentRow,
       currentTag,
       setCurrentTag,
-      enableTagMode,
-      setEnableTagMode,
       idSort,
       setIdSort,
       batchMode,
@@ -128,7 +121,6 @@ export function ChannelsProvider({ children }: { children: React.ReactNode }) {
       open,
       currentRow,
       currentTag,
-      enableTagMode,
       idSort,
       batchMode,
       sensitiveVisible,

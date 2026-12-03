@@ -26,16 +26,31 @@ import { PageFooterPortal } from '@/components/layout/components/page-footer'
 // 滚动内容区、footer portal 容器）必须保留，否则分页会静默消失。
 
 describe('console page shell', () => {
-  it('renders the header block by default', () => {
+  it('never renders a page title block', () => {
     render(
       <ConsolePage title='Overview' description='Where things stand'>
         <p>content</p>
       </ConsolePage>
     )
 
-    expect(screen.getByRole('heading', { name: 'Overview' })).toBeVisible()
-    expect(screen.getByText('Where things stand')).toBeVisible()
+    // 2026-12-03 用户裁决：所有页面都不再有标题块。
+    expect(screen.queryByRole('heading', { name: 'Overview' })).toBeNull()
+    expect(screen.queryByText('Where things stand')).toBeNull()
     expect(screen.getByText('content')).toBeVisible()
+  })
+
+  it('renders only a slim actions strip when actions are given', () => {
+    render(
+      <ConsolePage
+        title='Channels'
+        actions={<button type='button'>New channel</button>}
+      >
+        <p>content</p>
+      </ConsolePage>
+    )
+
+    expect(screen.getByRole('button', { name: 'New channel' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Channels' })).toBeNull()
   })
 
   it('drops the whole header block when headerless', () => {

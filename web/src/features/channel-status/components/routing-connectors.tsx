@@ -19,12 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 /*
 车道 → 网关 → 成员的全量连线（2026-12-03 magpie 同构 map）。
 
-同一组「成员顺序完全相同」的车道共用一条线束：网关右侧每条成员线只画一次，
-线头用各车道强调色的小圆点标记，线上标该顺序的名次。顺序不同的车道另起一束，
-彼此在网关出口错开少许。这样 5 条车道 × 8 个成员不会叠成一团。
+所有车道的路径始终同屏显示，不做车道切换。同一组「成员顺序完全相同」的车道
+共用一条线束：网关右侧每条成员线只画一次，线头用各车道强调色圆点标记，线上标
+该顺序的名次。顺序不同的车道另起一束，在网关出口错开。
 
-位置由真实 DOM 测量（车道行、网关、成员卡），不按行高猜；`lg` 以下布局为单列，
-整层由 CSS 隐藏。
+某条车道此刻有成员在服务时，对应线路加发光 + 流动虚线 + 沿线的电流光点
+（SMIL animateMotion，颜色取车道强调色）。位置全部由 DOM 测量。
 */
 import { useLayoutEffect, useState, type RefObject } from 'react'
 
@@ -52,15 +52,14 @@ export interface ConnectorBundle {
 export interface RoutingConnectorsProps {
   containerRef: RefObject<HTMLDivElement | null>
   hubRef: RefObject<HTMLDivElement | null>
-  laneRefs: RefObject<Map<string, HTMLButtonElement>>
+  laneRefs: RefObject<Map<string, HTMLDivElement>>
   memberRefs: RefObject<Map<string, HTMLDivElement>>
   laneKeys: string[]
   bundles: ConnectorBundle[]
-  selectedLane: string
-  /** 选中车道是否真的有流量（当前成员在服务）。 */
-  laneBusy: boolean
-  /** 选中车道的当前成员 key。 */
-  currentMemberKey?: string
+  /** 成员 key → 正在服务它的车道（可能多条；用于线路发光与电流光点）。 */
+  activeByMember: ReadonlyMap<string, string[]>
+  /** 正在服务中的车道集合（车道 → 网关的线同样发光）。 */
+  activeLanes: ReadonlySet<string>
   /** 成员 key → 运行态大类（共享状态，用于线型）。 */
   memberStates: ReadonlyMap<string, MemberLiveKind>
   laneAccent: (lane: string) => string
@@ -71,7 +70,7 @@ const bezier = (fromX: number, fromY: number, toX: number, toY: number) => {
   return `M ${fromX} ${fromY} C ${fromX + mid} ${fromY}, ${toX - mid} ${toY}, ${toX} ${toY}`
 }
 
-/** 贝塞尔上 t 处的点（用于把名次放在网关出口附近，避免多束标签叠在一起）。 */
+/** 贝塞尔上 t 处的点（名次标签放在线束中段）。 */
 function pointAt(
   fromX: number,
   fromY: number,
@@ -116,6 +115,9 @@ export function RoutingConnectors(props: RoutingConnectorsProps) {
   const laneKey = props.laneKeys.join('\n')
   const bundleKey = props.bundles
     .map((bundle) => `${bundle.lanes.join(',')}>${bundle.keys.join(',')}`)
+    .join('\n')
+  const activeKey = [...props.activeByMember.entries(), [...props.activeLanes]]
+    .map((entry) => JSON.stringify(entry))
     .join('\n')
 
   useLayoutEffect(() => {
@@ -214,51 +216,76 @@ export function RoutingConnectors(props: RoutingConnectorsProps) {
       window.removeEventListener('resize', measure)
       media?.removeEventListener('change', measure)
     }
-    // refs 是稳定身份；重测信号是结构 key 与挂载计数。
+    // refs 是稳定身份；重测信号是结构 key、激活集合与挂载计数。
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 见上
-  }, [laneKey, bundleKey, mountTick])
+  }, [laneKey, bundleKey, activeKey, mountTick])
 
   if (!geometry) return null
 
-  const accent = props.laneAccent(props.selectedLane)
   const bundleOffset = (index: number, count: number) =>
     (index - (count - 1) / 2) * 14
+
+  // 沿线的电流光点：每条「车道 → 成员」的激活路径一颗，颜色取车道强调色。
+  const sparks: { key: string; d: string; color: string }[] = []
+  for (const bundle of props.bundles) {
+    for (const key of bundle.keys) {
+      const member = geometry.members.get(key)
+      if (!member) continue
+      const lanes = props.activeByMember.get(key) ?? []
+      for (const lane of lanes) {
+        const bundleIndex = props.bundles.indexOf(bundle)
+        const fromY =
+          geometry.hubY + bundleOffset(bundleIndex, props.bundles.length)
+        sparks.push({
+          key: `${lane}-${key}`,
+          d: bezier(geometry.hubRight, fromY, member.x, member.y),
+          color: props.laneAccent(lane),
+        })
+      }
+    }
+  }
 
   return (
     <svg
       aria-hidden='true'
       className='pointer-events-none absolute inset-0 z-0 hidden h-full w-full lg:block'
     >
-      {/* 车道 → 网关：选中车道在上色，其余压暗；有流量时选中那根在流动。 */}
+      <defs>
+        <filter id='pbr-wire-glow' x='-30%' y='-30%' width='160%' height='160%'>
+          <feGaussianBlur stdDeviation='2.2' result='blur' />
+          <feMerge>
+            <feMergeNode in='blur' />
+            <feMergeNode in='SourceGraphic' />
+          </feMerge>
+        </filter>
+      </defs>
+
+      {/* 车道 → 网关：有流量时该车道自己的线发光流动。 */}
       {geometry.lanes.map((lane) => {
-        const selected = lane.key === props.selectedLane
-        let className = 'pbr-wire pbr-wire-idle'
-        if (selected) {
-          className = props.laneBusy
-            ? 'pbr-wire pbr-wire-live'
-            : 'pbr-wire pbr-wire-lit'
-        }
+        const active = props.activeLanes.has(lane.key)
         return (
           <path
             key={`lane-${lane.key}`}
             d={bezier(lane.x, lane.y, geometry.hubLeft, geometry.hubY)}
-            className={className}
+            className={
+              active ? 'pbr-wire pbr-wire-live' : 'pbr-wire pbr-wire-idle'
+            }
             data-lane-wire={lane.key}
-            stroke={selected ? accent : undefined}
-            strokeWidth={selected ? 1.6 : 1}
+            data-active={active || undefined}
+            filter={active ? 'url(#pbr-wire-glow)' : undefined}
+            stroke={active ? props.laneAccent(lane.key) : undefined}
+            strokeWidth={active ? 1.8 : 1}
           />
         )
       })}
 
-      {/* 网关 → 成员：一束 = 一组同序车道；顺序名次标在网关出口附近。 */}
+      {/* 网关 → 成员：一束 = 一组同序车道；顺序名次标在线束中段。 */}
       {props.bundles.map((bundle, bundleIndex) => {
         const offset = bundleOffset(bundleIndex, props.bundles.length)
-        const selected = bundle.lanes.includes(props.selectedLane)
         return (
           <g
             key={`bundle-${bundle.lanes.join(',')}`}
             data-bundle-lanes={bundle.lanes.join(',')}
-            opacity={selected ? 1 : 0.55}
           >
             {bundle.keys.map((key, position) => {
               const member = geometry.members.get(key)
@@ -266,31 +293,30 @@ export function RoutingConnectors(props: RoutingConnectorsProps) {
               const fromX = geometry.hubRight
               const fromY = geometry.hubY + offset
               const kind = props.memberStates.get(key) ?? 'waiting'
-              const liveThis =
-                selected && props.laneBusy && key === props.currentMemberKey
+              const lanes = props.activeByMember.get(key) ?? []
+              const d = bezier(fromX, fromY, member.x, member.y)
               let className = 'pbr-wire'
-              if (liveThis) className = 'pbr-wire pbr-wire-live'
+              if (lanes.length > 0) className = 'pbr-wire pbr-wire-live'
               else if (restingKind(kind)) className = 'pbr-wire pbr-wire-rest'
-              // 名次放在线束中段：靠网关太近时 8 条线还没散开，标签会叠在一起；
-              // 中段既有足够纵向间距，又能直接读出「第几个」。
+              // 名次放在线束中段：靠网关太近时 8 条线还没散开，标签会叠在一起。
               const label = pointAt(fromX, fromY, member.x, member.y, 0.55)
               const labelShift =
                 (bundleIndex - (props.bundles.length - 1) / 2) * 12
               return (
                 <g key={`${key}-${bundle.lanes.join(',')}`}>
                   <path
-                    d={bezier(fromX, fromY, member.x, member.y)}
+                    d={d}
                     className={className}
                     data-member-wire={key}
                     data-wire-order={position + 1}
+                    data-active={lanes.length > 0 || undefined}
+                    filter={
+                      lanes.length > 0 ? 'url(#pbr-wire-glow)' : undefined
+                    }
                     stroke={
-                      selected && key === props.currentMemberKey
-                        ? accent
-                        : undefined
+                      lanes.length > 0 ? props.laneAccent(lanes[0]) : undefined
                     }
-                    strokeWidth={
-                      selected && key === props.currentMemberKey ? 1.6 : 1
-                    }
+                    strokeWidth={lanes.length > 0 ? 1.8 : 1}
                   />
                   <text
                     x={label.x + 3}
@@ -323,36 +349,23 @@ export function RoutingConnectors(props: RoutingConnectorsProps) {
         )
       })}
 
-      {/* 选中车道正在服务的成员：沿它的线飞一个数据点。 */}
-      {props.laneBusy &&
-        props.currentMemberKey &&
-        (() => {
-          const bundleIndex = props.bundles.findIndex(
-            (bundle) =>
-              bundle.lanes.includes(props.selectedLane) &&
-              bundle.keys.includes(props.currentMemberKey ?? '')
-          )
-          if (bundleIndex < 0) return null
-          const member = geometry.members.get(props.currentMemberKey ?? '')
-          if (!member) return null
-          const fromY =
-            geometry.hubY + bundleOffset(bundleIndex, props.bundles.length)
-          const point = pointAt(
-            geometry.hubRight,
-            fromY,
-            member.x,
-            member.y,
-            0.5
-          )
-          return (
-            <circle
-              className='pbr-wire-packet'
-              cx={point.x}
-              cy={point.y}
-              r={3.5}
-            />
-          )
-        })()}
+      {/* 电流光点：沿激活路径反复飞过，颜色是该车道的强调色。 */}
+      {sparks.map((spark, index) => (
+        <circle
+          key={`spark-${spark.key}`}
+          r={3}
+          fill={spark.color}
+          className='pbr-wire-spark'
+          data-wire-spark={spark.key}
+        >
+          <animateMotion
+            dur='1.5s'
+            begin={`${(index % 5) * 0.18}s`}
+            repeatCount='indefinite'
+            path={spark.d}
+          />
+        </circle>
+      ))}
     </svg>
   )
 }

@@ -56,6 +56,8 @@ interface PBRLogsFilterBarProps<TData> {
   table: Table<TData>
   viewMode?: LogsViewMode
   onViewModeChange?: (mode: LogsViewMode) => void
+  /** 页面级操作（导出、tail），挂在筛选栏右侧，不再另占页头。 */
+  actions?: React.ReactNode
 }
 
 /**
@@ -374,6 +376,7 @@ export function PBRLogsFilterBar<TData>(props: PBRLogsFilterBarProps<TData>) {
 
   return (
     <LogsFilterToolbar
+      actionStart={props.actions}
       table={props.table}
       compactMobile
       stats={stats}

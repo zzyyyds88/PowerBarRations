@@ -33,7 +33,7 @@ import { ChannelsTable } from './components/channels-table'
  * 表格空态复用页头的创建动作（ui-spec §12：有创建动作的页面必须给 CTA）。
  * 创建对话框状态仍由 ChannelsProvider 拥有，这里只接线，不复制业务逻辑。
  */
-function ChannelsTableWithEmptyAction() {
+function ChannelsTableWithEmptyAction(props: { actions?: React.ReactNode }) {
   const { t } = useTranslation()
   const { setOpen, setCurrentRow } = useChannels()
 
@@ -52,7 +52,7 @@ function ChannelsTableWithEmptyAction() {
         </Button>
       }
     >
-      <ChannelsTable />
+      <ChannelsTable actions={props.actions} />
     </DataTableEmptyActionProvider>
   )
 }
@@ -67,21 +67,22 @@ export function Channels() {
         description={t(
           'Upstream channels, credentials, declared models and pricing.'
         )}
-        actions={
-          <div className='flex flex-wrap items-center justify-end gap-2'>
-            <ExportCsvButton
-              request={{
-                path: '/api/channels/export',
-                params: { format: 'csv' },
-                fallbackFilename: 'pbr-channels.csv',
-              }}
-            />
-            <ChannelsPrimaryButtons />
-          </div>
-        }
         fixedContent
       >
-        <ChannelsTableWithEmptyAction />
+        <ChannelsTableWithEmptyAction
+          actions={
+            <div className='flex flex-wrap items-center justify-end gap-2'>
+              <ExportCsvButton
+                request={{
+                  path: '/api/channels/export',
+                  params: { format: 'csv' },
+                  fallbackFilename: 'pbr-channels.csv',
+                }}
+              />
+              <ChannelsPrimaryButtons />
+            </div>
+          }
+        />
       </ConsolePage>
 
       <ChannelsDialogs />

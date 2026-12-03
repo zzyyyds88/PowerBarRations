@@ -31,19 +31,11 @@ function LiveRoutingRouteComponent() {
   const navigate = Route.useNavigate()
   return (
     <LiveRoutingPage
-      lane={search.lane}
       logId={search.log}
-      onLaneChange={(lane) => {
-        void navigate({
-          to: '/live-routing',
-          search: { lane, log: undefined },
-          replace: true,
-        })
-      }}
       onLogChange={(log) => {
         void navigate({
           to: '/live-routing',
-          search: { lane: search.lane, log: log ?? undefined },
+          search: { log: log ?? undefined },
           replace: true,
         })
       }}

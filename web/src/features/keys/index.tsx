@@ -30,7 +30,7 @@ import { ApiKeysProvider, useApiKeys } from './components/api-keys-provider'
 import { ApiKeysTable } from './components/api-keys-table'
 
 /** 空态 CTA 复用页头的创建动作；对话框状态仍由 ApiKeysProvider 拥有。 */
-function ApiKeysTableWithEmptyAction() {
+function ApiKeysTableWithEmptyAction(props: { actions?: React.ReactNode }) {
   const { t } = useTranslation()
   const { setOpen } = useApiKeys()
 
@@ -43,7 +43,7 @@ function ApiKeysTableWithEmptyAction() {
         </Button>
       }
     >
-      <ApiKeysTable />
+      <ApiKeysTable actions={props.actions} />
     </DataTableEmptyActionProvider>
   )
 }
@@ -55,21 +55,22 @@ export function ApiKeys() {
       <ConsolePage
         title={t('API Keys')}
         description={t('Consumer credentials, lane access and usage.')}
-        actions={
-          <div className='flex flex-wrap items-center justify-end gap-2'>
-            <ExportCsvButton
-              request={{
-                path: '/api/keys/export',
-                params: { format: 'csv' },
-                fallbackFilename: 'pbr-keys.csv',
-              }}
-            />
-            <ApiKeysPrimaryButtons />
-          </div>
-        }
         fixedContent
       >
-        <ApiKeysTableWithEmptyAction />
+        <ApiKeysTableWithEmptyAction
+          actions={
+            <div className='flex flex-wrap items-center justify-end gap-2'>
+              <ExportCsvButton
+                request={{
+                  path: '/api/keys/export',
+                  params: { format: 'csv' },
+                  fallbackFilename: 'pbr-keys.csv',
+                }}
+              />
+              <ApiKeysPrimaryButtons />
+            </div>
+          }
+        />
       </ConsolePage>
 
       <ApiKeysDialogs />

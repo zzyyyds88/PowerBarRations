@@ -277,7 +277,7 @@ export function LiveRequestsList(props: LiveRequestsListProps) {
         {!props.loading && !props.error && props.items.length === 0 && (
           <div className='flex flex-col items-center gap-2 py-8 text-center'>
             <Waypoints className='text-muted-foreground size-5' />
-            <p className='text-xs'>{t('No requests on this lane yet')}</p>
+            <p className='text-xs'>{t('No requests recorded yet')}</p>
             <Link
               to='/routes'
               className={buttonVariants({ variant: 'outline', size: 'sm' })}

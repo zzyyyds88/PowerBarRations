@@ -113,20 +113,19 @@ function SettingsPageFrame(props: SettingsPageFrameProps) {
       titleStatusContainer={titleStatusContainer}
     >
       <ConsolePage
-        title={
-          <span className='inline-flex max-w-full min-w-0 items-center gap-2 align-middle'>
-            <span className='truncate'>{props.title}</span>
+        title={props.title}
+        actions={
+          <div className='flex flex-wrap items-center justify-end gap-2'>
+            {/* 页面壳不再渲染标题：保存状态挂在操作条里，不掉功能。 */}
             <span
               ref={setTitleStatusContainer}
               className='inline-flex min-w-0 shrink-0 items-center'
             />
-          </span>
-        }
-        actions={
-          <div
-            ref={setActionsContainer}
-            className='flex flex-wrap items-center justify-end gap-2'
-          />
+            <div
+              ref={setActionsContainer}
+              className='flex flex-wrap items-center justify-end gap-2'
+            />
+          </div>
         }
         stackActionsOnMobile={false}
         tabs={<SettingsSectionTabs />}

@@ -29,11 +29,8 @@ export const Route = createFileRoute('/_authenticated/overview')({
   // range/from/to 在这里丢弃，不再当作有效参数带过去。
   beforeLoad: ({ search }) => {
     if (search.lane) {
-      throw redirect({
-        to: '/live-routing',
-        search: { lane: search.lane },
-        replace: true,
-      })
+      // 实时路由已不支持按车道过滤（所有车道路径同屏），旧深链只保留跳转。
+      throw redirect({ to: '/live-routing', search: {}, replace: true })
     }
   },
   component: OverviewRouteComponent,
