@@ -227,6 +227,22 @@ export interface LaneMemberRows {
  * 所有车道的成员行：每条车道各自解析运行态与顺序（顺序属于车道）。
  * 快照未到的车道退回摘要顺序，成员组保持单行。
  */
+/**
+ * 实时路由卡的车道统计窗口：最近 24 个小时桶，**包含当前正在累积的桶**。
+ *
+ * 小时聚合按 `from <= bucket_ts < to` 取数，所以 `to` 必须是下一个整点；
+ * 用当前整点会把用户此刻最关心的这一小时排除掉，有流量时仍显示 0。
+ * `key` 只在整点变化，避免每秒重取。
+ */
+export function liveStatsWindow(nowMs: number): {
+  from: number
+  to: number
+  key: string
+} {
+  const to = Math.floor(nowMs / 1000 / 3600) * 3600 + 3600
+  return { from: to - 24 * 3600, to, key: `live-24h:${to}` }
+}
+
 export function laneMemberRows(params: {
   lanes: readonly PBRLaneSummary[]
   snapshots: ReadonlyMap<string, LaneHealthSnapshot>

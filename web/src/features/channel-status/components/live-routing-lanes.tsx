@@ -114,11 +114,11 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
                 </span>
               )}
             </div>
-            <div className='mt-1 flex min-w-0 items-center gap-2 text-[11px]'>
-              <span className='text-muted-foreground min-w-0 flex-1 truncate'>
+            <div className='mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]'>
+              <span className='text-muted-foreground min-w-[8rem] flex-1 truncate'>
                 {memberSummary}
               </span>
-              <span className='text-muted-foreground shrink-0 tabular-nums'>
+              <span className='text-muted-foreground ms-auto shrink-0 tabular-nums'>
                 {stats?.requests ?? 0} {t('Requests')}
                 <span aria-hidden='true' className='text-muted-foreground/40'>
                   {' · '}

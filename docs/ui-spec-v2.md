@@ -247,7 +247,7 @@ v2 的 IA 只服务这六个问题。
 - `?lane=` 深链保留；新增 `?log=` 固定具体请求。`?log=` 只在请求仍处于当前窗口时精确命中；
   滑出窗口时按上一条提示处理（不额外拉 `GET /logs/{id}`）。
 - 数据源：`/api/v1/lane-summaries`、`/api/v1/route-events`（SSE，30s 健康轮询兜底）、
-  `/api/v1/lanes/{name}`（六键）、`/api/v1/stats?group_by=lane`（车道 24h 计数）、
+  `/api/v1/lanes/{name}`（六键）、`/api/v1/stats?group_by=lane`（最近 24 个小时桶，**含当前未完成小时**，否则正在跑的请求会显示 0）、
   `/api/v1/logs`（游标列表，`limit=10`，故事区用列表项自带的 `attempts` 链，不另取详情）、
   `/api/channel-speed?from=&to=`（30s 窗口，5s 刷新，供成员行与车道行速度）；
   无车道时给「打开路由」入口。

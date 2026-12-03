@@ -34,6 +34,7 @@ import {
   laneMemberRows,
   laneStatsMap,
   laneWindowStats,
+  liveStatsWindow,
   memberLabel,
   pickDefaultLane,
   resolveLanePolicy,
@@ -419,6 +420,21 @@ describe('lane policy and stats', () => {
       successRate: 0.8,
     })
     expect(laneStatsMap(buckets).get('lane-b')?.requests).toBe(100)
+  })
+
+  it('live stats window includes the current, still-filling hour bucket', () => {
+    // 03:26 的请求落在 03:00 这个桶里；窗口必须覆盖它，否则有流量也显示 0。
+    const at = Date.UTC(2026, 11, 3, 3, 26, 0)
+    const win = liveStatsWindow(at)
+    expect(win.to).toBe(Date.UTC(2026, 11, 3, 4, 0, 0) / 1000)
+    expect(win.from).toBe(win.to - 24 * 3600)
+    expect(Date.UTC(2026, 11, 3, 3, 0, 0) / 1000).toBeGreaterThanOrEqual(
+      win.from
+    )
+    expect(Date.UTC(2026, 11, 3, 3, 0, 0) / 1000).toBeLessThan(win.to)
+    // 同一小时内 key 稳定，跨小时才换键。
+    expect(liveStatsWindow(at + 30 * 60 * 1000).key).toBe(win.key)
+    expect(liveStatsWindow(at + 60 * 60 * 1000).key).not.toBe(win.key)
   })
 
   it('formats countdowns compactly', () => {

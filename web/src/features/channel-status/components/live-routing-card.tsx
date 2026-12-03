@@ -62,6 +62,7 @@ import {
   laneBundles,
   laneMemberRows,
   laneStatsMap,
+  liveStatsWindow,
   sortLanesForRail,
 } from '../lib/live-routing'
 import { LiveRequestsList } from './live-requests-list'
@@ -160,17 +161,13 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   // `sseDriven` 比“连接已建立”更准确：SSE 连上但帧过期时仍按轮询展示。
   const { runtime, nowMs } = useLaneRuntime(laneNames)
 
-  // 统计窗口：优先用注入值；否则按 nowMs 对齐整点推导（nowMs 每秒更新，
-  // 跨整点自动换 queryKey 前移窗口）。nowMs 尚未就绪时 to=0，查询不发起。
+  // 统计窗口：优先用注入值；否则按 nowMs 推导最近 24 个小时桶。
+  // `to` 取**下一个整点**而不是当前整点：小时桶聚合按 `from <= ts < to` 取数，
+  // 用当前整点会把正在发生的这一小时（也就是用户此刻最关心的请求）排除掉，
+  // 导致有流量时车道行仍显示 0。nowMs 未就绪时 to=0，查询不发起。
   const statsRange = useMemo<LiveRoutingStatsRange>(() => {
     if (props.range) return props.range
-    const to = Math.floor(nowMs / 1000 / 3600) * 3600
-    return {
-      from: to - 24 * 3600,
-      to,
-      key: `live-24h:${to}`,
-      granularity: 'hour',
-    }
+    return { ...liveStatsWindow(nowMs), granularity: 'hour' }
   }, [props.range, nowMs])
   const statsQuery = useQuery({
     queryKey: [...LIVE_QUERY_PREFIX, 'lane-stats', statsRange.key],
