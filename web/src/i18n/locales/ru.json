@@ -1700,7 +1700,6 @@
     "Operations": "Операции",
     "Operator": "Исполнитель",
     "Operator Admin": "Оператор-администратор",
-    "Optimize system for self-hosted single-user usage": "Оптимизировать систему для самостоятельного использования одним пользователем",
     "Optional notes about this channel": "Необязательные заметки об этом канале",
     "Optional tag for grouping channels": "Необязательный тег для группировки каналов",
     "Opus Model": "Модель Opus",
@@ -2177,7 +2176,6 @@
     "Select theme preference": "Выбрать предпочтение темы",
     "selected": "выбрано",
     "selected channel(s). Leave empty to remove tag.": "выбранный канал(ы). Оставьте пустым, чтобы удалить тег.",
-    "Self-Use Mode": "Режим самоиспользования",
     "Send": "Отправить",
     "Send email alerts when a user falls below this quota": "Отправлять оповещения по электронной почте, когда пользователь опускается ниже этой квоты",
     "Sensitive channel settings are read-only for your account.": "Чувствительные настройки каналов доступны вашей учетной записи только для чтения.",
@@ -3554,6 +3552,16 @@
     "Cleared {{count}} cooldowns and circuits.": "Сброшено {{count}} охлаждений и предохранителей.",
     "Total output speed": "Суммарная скорость вывода",
     "Generation speed (tok/s)": "Скорость генерации (tok/s)",
-    "{{value}}s": "{{value}} с"
+    "{{value}}s": "{{value}} с",
+    "SSN": "SSN",
+    "Passport": "Паспорт",
+    "IBAN": "IBAN",
+    "Birthday": "Дата рождения",
+    "MAC address": "MAC-адрес",
+    "Serial number": "Серийный номер",
+    "Home folder user": "Пользователь домашней папки",
+    "user@host": "user@host",
+    "Public IP": "Публичный IP",
+    "Cloud bucket": "Облачный бакет"
   }
 }

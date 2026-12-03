@@ -175,7 +175,7 @@ func Setup(c *gin.Context) {
 	}
 	// PBR 是单用户自用网关：首启即打开自用模式（额度恒无限、准入不查余额），
 	// 使未配置单价的模型也能直接用——否则新装的网关必须先配一张单价表才能转发。
-	// design-v1 §10.2 的"计费逻辑停用"以此落地；之后可随时经选项面板改回。
+	// design-v1 §10.2 的"计费逻辑停用"以此落地；PBR 只有自用模式一种形态，界面不提供关闭开关。
 	_ = model.UpdateOption("SelfUseModeEnabled", "true")
 	// 注意：这里**不能**提前建迁移期记账锚点用户（EnsurePBRSystemUser）——
 	// 基座的 /api/setup 在"已存在 root 用户"时会拒绝初始化，提前建会把它挤掉。

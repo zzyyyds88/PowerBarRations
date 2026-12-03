@@ -1700,7 +1700,6 @@
     "Operations": "Operations",
     "Operator": "Operator",
     "Operator Admin": "Operator Admin",
-    "Optimize system for self-hosted single-user usage": "Optimize system for self-hosted single-user usage",
     "Optional notes about this channel": "Optional notes about this channel",
     "Optional tag for grouping channels": "Optional tag for grouping channels",
     "Opus Model": "Opus Model",
@@ -2177,7 +2176,6 @@
     "Select theme preference": "Select theme preference",
     "selected": "selected",
     "selected channel(s). Leave empty to remove tag.": "selected channel(s). Leave empty to remove tag.",
-    "Self-Use Mode": "Self-Use Mode",
     "Send": "Send",
     "Send email alerts when a user falls below this quota": "Send email alerts when a user falls below this quota",
     "Sensitive channel settings are read-only for your account.": "Sensitive channel settings are read-only for your account.",
@@ -3554,6 +3552,16 @@
     "Cleared {{count}} cooldowns and circuits.": "Cleared {{count}} cooldowns and circuits.",
     "Total output speed": "Total output speed",
     "Generation speed (tok/s)": "Generation speed (tok/s)",
-    "{{value}}s": "{{value}}s"
+    "{{value}}s": "{{value}}s",
+    "SSN": "SSN",
+    "Passport": "Passport",
+    "IBAN": "IBAN",
+    "Birthday": "Birthday",
+    "MAC address": "MAC address",
+    "Serial number": "Serial number",
+    "Home folder user": "Home folder user",
+    "user@host": "user@host",
+    "Public IP": "Public IP",
+    "Cloud bucket": "Cloud bucket"
   }
 }

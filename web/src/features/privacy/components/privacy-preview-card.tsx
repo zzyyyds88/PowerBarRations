@@ -29,6 +29,11 @@ import { previewPrivacy, type PrivacyHit } from '../privacy-api'
 
 function HitList(props: { hits: PrivacyHit[] }) {
   const { t } = useTranslation()
+  const byLabel = (by: string) => {
+    if (by === 'rule') return t('Rule')
+    if (by === 'model') return t('Local model')
+    return by
+  }
   if (props.hits.length === 0) {
     return (
       <p className='text-muted-foreground text-xs'>
@@ -44,7 +49,7 @@ function HitList(props: { hits: PrivacyHit[] }) {
           className='flex flex-wrap items-baseline justify-between gap-2 rounded-md border px-2 py-1.5 text-xs'
         >
           <span className='font-mono'>
-            {hit.kind} · {hit.by}
+            {hit.kind} · {byLabel(hit.by)}
           </span>
           <span className='text-muted-foreground font-mono'>
             {hit.placeholder}

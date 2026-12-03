@@ -105,6 +105,9 @@ func loadOptionsFromDatabase() {
 			common.SysLog("failed to update option map: " + err.Error())
 		}
 	}
+	// PBR 恒为单用户自用网关：模式不是可选项（UI 已不提供开关）。
+	// 老库即使存了 false，也在每次加载后强制回正，避免准入/折算走进多用户分支。
+	_ = updateOptionMap("SelfUseModeEnabled", "true")
 }
 
 func SyncOptions(frequency int) {

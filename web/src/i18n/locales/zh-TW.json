@@ -1700,7 +1700,6 @@
     "Operations": "運維",
     "Operator": "操作者",
     "Operator Admin": "操作管理員",
-    "Optimize system for self-hosted single-user usage": "優化系統以適應自託管單用戶使用",
     "Optional notes about this channel": "關於此渠道的可選備註",
     "Optional tag for grouping channels": "用於分組渠道的可選標籤",
     "Opus Model": "Opus 模型",
@@ -2177,7 +2176,6 @@
     "Select theme preference": "選擇主題偏好",
     "selected": "已選擇",
     "selected channel(s). Leave empty to remove tag.": "選定的渠道。留空以移除標籤。",
-    "Self-Use Mode": "自用模式",
     "Send": "發送",
     "Send email alerts when a user falls below this quota": "當用戶低於此配額時發送電郵警報",
     "Sensitive channel settings are read-only for your account.": "你的賬號只能查看敏感渠道設定。",
@@ -3554,6 +3552,16 @@
     "Cleared {{count}} cooldowns and circuits.": "已清除 {{count}} 個冷卻與熔斷。",
     "Total output speed": "合計輸出速度",
     "Generation speed (tok/s)": "生成速度 (tok/s)",
-    "{{value}}s": "{{value}} 秒"
+    "{{value}}s": "{{value}} 秒",
+    "SSN": "SSN",
+    "Passport": "護照",
+    "IBAN": "IBAN",
+    "Birthday": "生日",
+    "MAC address": "MAC 位址",
+    "Serial number": "序號",
+    "Home folder user": "使用者主目錄",
+    "user@host": "user@host",
+    "Public IP": "公網 IP",
+    "Cloud bucket": "雲端儲存桶"
   }
 }

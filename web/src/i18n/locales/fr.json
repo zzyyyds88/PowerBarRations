@@ -1700,7 +1700,6 @@
     "Operations": "Opérations",
     "Operator": "Auteur de l’opération",
     "Operator Admin": "Admin opérateur",
-    "Optimize system for self-hosted single-user usage": "Optimiser le système pour une utilisation auto-hébergée par un seul utilisateur",
     "Optional notes about this channel": "Notes optionnelles sur ce canal",
     "Optional tag for grouping channels": "Étiquette optionnelle pour regrouper les canaux",
     "Opus Model": "Modèle Opus",
@@ -2177,7 +2176,6 @@
     "Select theme preference": "Sélectionner la préférence de thème",
     "selected": "sélectionné",
     "selected channel(s). Leave empty to remove tag.": "canal(aux) sélectionné(s). Laisser vide pour supprimer l'étiquette.",
-    "Self-Use Mode": "Mode d'utilisation personnelle",
     "Send": "Envoyer",
     "Send email alerts when a user falls below this quota": "Envoyer des alertes par e-mail lorsqu'un utilisateur descend en dessous de ce quota",
     "Sensitive channel settings are read-only for your account.": "Les paramètres sensibles des canaux sont en lecture seule pour votre compte.",
@@ -3554,6 +3552,16 @@
     "Cleared {{count}} cooldowns and circuits.": "{{count}} refroidissements et disjonctions effacés.",
     "Total output speed": "Débit de sortie total",
     "Generation speed (tok/s)": "Vitesse de génération (tok/s)",
-    "{{value}}s": "{{value}} s"
+    "{{value}}s": "{{value}} s",
+    "SSN": "SSN",
+    "Passport": "Passeport",
+    "IBAN": "IBAN",
+    "Birthday": "Date de naissance",
+    "MAC address": "Adresse MAC",
+    "Serial number": "Numéro de série",
+    "Home folder user": "Utilisateur du dossier personnel",
+    "user@host": "user@host",
+    "Public IP": "IP publique",
+    "Cloud bucket": "Bucket cloud"
   }
 }

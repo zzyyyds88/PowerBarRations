@@ -146,7 +146,6 @@ export type ModelSettings = {
 
 export type OperationsSettings = {
   DefaultCollapseSidebar: boolean
-  SelfUseModeEnabled: boolean
   QuotaRemindThreshold: string
   SMTPServer: string
   SMTPPort: string
