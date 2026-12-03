@@ -85,12 +85,14 @@ function ModelsContent({ embedded = false }: { embedded?: boolean }) {
         description={t(
           'Model metadata, match rules and the channels that declare them.'
         )}
-        actions={<ModelsPrimaryButtons />}
-        stackActionsOnMobile
         fixedContent
       >
         <div className='flex h-full min-h-0 flex-col gap-3'>
-          <ModelsRoleHint />
+          {/* 动作与说明同一行：标题块移除后不再单独拉一条空操作带。 */}
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <ModelsRoleHint />
+            <ModelsPrimaryButtons />
+          </div>
           <div className='min-h-0 flex-1'>
             <ModelsTableWithEmptyAction />
           </div>

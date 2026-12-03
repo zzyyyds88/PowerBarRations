@@ -3553,6 +3553,7 @@
     "Lane policy is unavailable right now.": "Lane policy is unavailable right now.",
     "Showing the latest request": "Showing the latest request",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Probed {{probed}} members; cleared penalties on {{cleared}}.",
+    "{{count}} lane(s) were already probing and were skipped.": "{{count}} lane(s) were already probing and were skipped.",
     "Cleared {{count}} cooldowns and circuits.": "Cleared {{count}} cooldowns and circuits.",
     "Total output speed": "Total output speed",
     "Generation speed (tok/s)": "Generation speed (tok/s)",

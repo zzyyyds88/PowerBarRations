@@ -278,14 +278,13 @@ export function MemberRows(props: MemberRowsProps) {
                     </span>
                   )}
                 </span>
-                {speed > 0 && (
-                  <span
-                    className='text-muted-foreground text-[10px] tabular-nums'
-                    title={t('Output speed')}
-                  >
-                    {formatTokenRate(speed)}
-                  </span>
-                )}
+                {/* 30s 输出速率始终占位：没有采样时显式 —（组成员没有单一渠道）。 */}
+                <span
+                  className='text-muted-foreground text-[10px] tabular-nums'
+                  title={t('Output speed')}
+                >
+                  {formatTokenRate(speed)}
+                </span>
               </span>
             </div>
           </div>

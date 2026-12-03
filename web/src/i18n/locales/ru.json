@@ -3553,6 +3553,7 @@
     "Lane policy is unavailable right now.": "Политика канала сейчас недоступна.",
     "Showing the latest request": "Показан последний запрос",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Опрошено {{probed}} участников; снято ограничений у {{cleared}}.",
+    "{{count}} lane(s) were already probing and were skipped.": "{{count}} полос(ы) уже проверялись и были пропущены.",
     "Cleared {{count}} cooldowns and circuits.": "Сброшено {{count}} охлаждений и предохранителей.",
     "Total output speed": "Суммарная скорость вывода",
     "Generation speed (tok/s)": "Скорость генерации (tok/s)",

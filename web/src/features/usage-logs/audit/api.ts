@@ -47,7 +47,6 @@ export interface AuditFilters {
   category?: string
   token_ref?: string
   exclude_token_ref?: string
-  username?: string
   request_id?: string
 }
 export async function getAuditLogs(

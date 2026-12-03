@@ -3553,6 +3553,7 @@
     "Lane policy is unavailable right now.": "車道策略暫時讀不到。",
     "Showing the latest request": "顯示最近 1 筆請求",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "已探活 {{probed}} 個成員，清除 {{cleared}} 個懲罰態。",
+    "{{count}} lane(s) were already probing and were skipped.": "{{count}} 條車道正在探活，已略過。",
     "Cleared {{count}} cooldowns and circuits.": "已清除 {{count}} 個冷卻與熔斷。",
     "Total output speed": "合計輸出速度",
     "Generation speed (tok/s)": "生成速度 (tok/s)",

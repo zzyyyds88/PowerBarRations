@@ -55,7 +55,7 @@ export function RequestLogsTailSelect() {
         }
       }}
     >
-      <SelectTrigger className='h-8 w-40' aria-label={t('Live tail')}>
+      <SelectTrigger className='h-8 w-40 shrink-0' aria-label={t('Live tail')}>
         {/* Explicit child: Base UI otherwise echoes the raw millisecond value. */}
         <SelectValue>{`${t('Live tail')}: ${label}`}</SelectValue>
       </SelectTrigger>

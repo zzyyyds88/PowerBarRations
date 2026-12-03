@@ -3553,6 +3553,7 @@
     "Lane policy is unavailable right now.": "レーンポリシーを現在取得できません。",
     "Showing the latest request": "最新のリクエストを表示",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "{{probed}} 件のメンバーを確認し、{{cleared}} 件のペナルティを解除しました。",
+    "{{count}} lane(s) were already probing and were skipped.": "{{count}} 件のレーンは既にプローブ中のためスキップしました。",
     "Cleared {{count}} cooldowns and circuits.": "{{count}} 件のクールダウンとサーキットを解除しました。",
     "Total output speed": "合計出力速度",
     "Generation speed (tok/s)": "生成速度 (tok/s)",

@@ -62,6 +62,8 @@ export function AuditLogFilterBar(props: {
   isFetching: boolean
   onSearch: () => void
   onReset: () => void
+  /** 页面级动作（导出），并入工具条右侧动作簇。 */
+  actions?: React.ReactNode
 }) {
   const { t } = useTranslation()
   const dateFilter = (
@@ -139,53 +141,35 @@ export function AuditLogFilterBar(props: {
       )}
     </>
   )
-  const advancedFilters =
-    !props.accessOnly || props.scope === 'all' ? (
-      <>
-        {!props.accessOnly && (
-          <>
-            <LogsFilterField>
-              <LogsFilterInput
-                aria-label={t('Token identifier')}
-                placeholder={t('Token identifier')}
-                value={props.filters.token_ref ?? ''}
-                onChange={(event) =>
-                  props.onChange({ token_ref: event.target.value || undefined })
-                }
-              />
-            </LogsFilterField>
-            <LogsFilterField>
-              <LogsFilterInput
-                aria-label={t('Request ID')}
-                placeholder={t('Request ID')}
-                value={props.filters.request_id ?? ''}
-                onChange={(event) =>
-                  props.onChange({
-                    request_id: event.target.value || undefined,
-                  })
-                }
-              />
-            </LogsFilterField>
-          </>
-        )}
-        {props.scope === 'all' && (
-          <LogsFilterField>
-            <LogsFilterInput
-              aria-label={t('Username')}
-              placeholder={t('Username')}
-              value={props.filters.username ?? ''}
-              onChange={(event) =>
-                props.onChange({ username: event.target.value || undefined })
-              }
-            />
-          </LogsFilterField>
-        )}
-      </>
-    ) : undefined
+  const advancedFilters = props.accessOnly ? undefined : (
+    <>
+      <LogsFilterField>
+        <LogsFilterInput
+          aria-label={t('Token identifier')}
+          placeholder={t('Token identifier')}
+          value={props.filters.token_ref ?? ''}
+          onChange={(event) =>
+            props.onChange({ token_ref: event.target.value || undefined })
+          }
+        />
+      </LogsFilterField>
+      <LogsFilterField>
+        <LogsFilterInput
+          aria-label={t('Request ID')}
+          placeholder={t('Request ID')}
+          value={props.filters.request_id ?? ''}
+          onChange={(event) =>
+            props.onChange({
+              request_id: event.target.value || undefined,
+            })
+          }
+        />
+      </LogsFilterField>
+    </>
+  )
   const advancedCount = [
     props.filters.token_ref,
     props.filters.request_id,
-    props.filters.username,
   ].filter(Boolean).length
   const filterCount =
     advancedCount +
@@ -200,6 +184,7 @@ export function AuditLogFilterBar(props: {
     props.filters.end_timestamp !== undefined
   return (
     <LogsFilterToolbar
+      actionStart={props.actions}
       table={props.table}
       primaryFilters={
         <>

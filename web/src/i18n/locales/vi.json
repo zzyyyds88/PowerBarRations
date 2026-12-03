@@ -3553,6 +3553,7 @@
     "Lane policy is unavailable right now.": "Hiện không lấy được chính sách làn.",
     "Showing the latest request": "Đang hiển thị yêu cầu gần nhất",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "Đã kiểm tra {{probed}} thành viên; xóa hình phạt trên {{cleared}}.",
+    "{{count}} lane(s) were already probing and were skipped.": "{{count}} làn đang được kiểm tra và đã bị bỏ qua.",
     "Cleared {{count}} cooldowns and circuits.": "Đã xóa {{count}} hạ nhiệt và ngắt mạch.",
     "Total output speed": "Tổng tốc độ đầu ra",
     "Generation speed (tok/s)": "Tốc độ tạo (tok/s)",
