@@ -29,6 +29,7 @@ import {
   flattenMembers,
   formatCountdown,
   laneAvailability,
+  laneBundles,
   laneMemberCount,
   laneMemberRows,
   laneStatsMap,
@@ -461,34 +462,47 @@ describe('lane defaults', () => {
 describe('flat member list', () => {
   const alpha = lane().members[0]
   const beta = lane().members[1]
+  const key = (member: { channel: string; upstream_model: string }) =>
+    `${member.channel}\u0000${member.upstream_model}`
 
-  it('lists every member once, in first-appearance order, and dims other lanes', () => {
+  it('lists every member once in first-appearance order', () => {
     const lanes = [
       lane({ name: 'a' }),
-      lane({ name: 'b', members: [beta, alpha].reverse() }),
+      lane({ name: 'b', members: [beta, alpha] }),
     ]
     const byLane = laneMemberRows({ lanes, snapshots: new Map(), now: NOW })
     expect(byLane.map((item) => item.lane)).toEqual(['a', 'b'])
-    // 车道顺序各自保留：a 是 alpha→beta，b 被测试夹具反转成 beta→alpha。
+    // 车道顺序各自保留：b 的链是 beta→alpha。
     expect(byLane[1].rows.map((row) => row.label)).toEqual([
-      'alpha/model',
       'beta/model',
+      'alpha/model',
     ])
 
     const flat = flattenMembers(byLane, 'a')
     // 每个成员只出现一次，顺序取首次出现的车道（a）。
-    expect(flat.rows.map((row) => row.label)).toEqual([
+    expect(flat.map((row) => row.label)).toEqual(['alpha/model', 'beta/model'])
+    // 选中 b 后成员不重排（切换车道只改强调）。
+    expect(flattenMembers(byLane, 'b').map((row) => row.label)).toEqual([
       'alpha/model',
       'beta/model',
     ])
-    expect([...flat.dimmedKeys]).toEqual([])
+  })
 
-    // 选中 b 后成员不重排，只是 a 独有成员被压暗（两者都在 b 里）。
-    const selectedB = flattenMembers(byLane, 'b')
-    expect(selectedB.rows.map((row) => row.label)).toEqual([
-      'alpha/model',
-      'beta/model',
-    ])
+  it('groups lanes with an identical member order into one bundle', () => {
+    const lanes = [
+      lane({ name: 'a' }),
+      lane({ name: 'b' }),
+      lane({ name: 'c', members: [beta, alpha] }),
+    ]
+    const byLane = laneMemberRows({ lanes, snapshots: new Map(), now: NOW })
+    const bundles = laneBundles(byLane)
+    expect(bundles).toHaveLength(2)
+    // 同序（alpha→beta）的两条车道合并成一束。
+    expect(bundles[0].lanes).toEqual(['a', 'b'])
+    expect(bundles[0].keys).toEqual([key(alpha), key(beta)])
+    // 顺序不同才另起一束。
+    expect(bundles[1].lanes).toEqual(['c'])
+    expect(bundles[1].keys).toEqual([key(beta), key(alpha)])
   })
 
   it('keeps the selected lane state and clears another lane current flag', () => {
@@ -528,12 +542,11 @@ describe('flat member list', () => {
     ])
     const byLane = laneMemberRows({ lanes, snapshots, now: NOW })
     const flat = flattenMembers(byLane, 'b')
-    const alphaRow = flat.rows.find((row) => row.label === 'alpha/model')
-    const gammaRow = flat.rows.find((row) => row.label === 'gamma/model')
+    const alphaRow = flat.find((row) => row.label === 'alpha/model')
+    const gammaRow = flat.find((row) => row.label === 'gamma/model')
     // 选中 b：gamma 是当前成员；alpha 属于 a，不能继承 a 的 current 结论。
     expect(gammaRow?.state.current).toBe(true)
     expect(alphaRow?.state.current).toBe(false)
     expect(alphaRow?.state.kind).not.toBe('current')
-    expect(flat.dimmedKeys.has(alphaRow?.key ?? '')).toBe(true)
   })
 })

@@ -17,13 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /*
-实时路由卡（2026-12-02 magpie 同构）：车道平铺 + 成员平铺。
+实时路由卡（2026-12-03 magpie 同构 map）：车道平铺 + 网关 + 成员平铺。
 
 magpie 的处理逻辑：顺序属于路由组（车道），状态属于 provider（成员）。
-PBR 对应为两个平铺区——上半区每条车道一行、行内按顺序列出成员 chip；
-下半区每个成员（渠道×模型）只出现一次，展示共享运行态与 30s 速度。
-顺序不同不会冲突（chip 名次在各自车道行里），切换车道只改高亮、不重排、
-不改卡片高度。
+PBR 把两者都平铺出来——左列所有车道，右列所有用到的成员（每个只出现一次，
+共享运行态与 30s 速度），中间是 PBR；跨网关画全量连线，成员顺序完全相同的
+车道合并成一束线（线头用车道色点标记），顺序不同的车道另起一束、在网关出口
+错开。切换车道只改强调与故事/请求，不重排成员、不改卡片高度。
 
 数据源（全部只读，无后端改动）：
 - 车道列表：GET /api/v1/lane-summaries；
@@ -36,10 +36,11 @@ PBR 对应为两个平铺区——上半区每条车道一行、行内按顺序�
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { RefreshCw, Waypoints, Zap } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Logo } from '@/assets/logo'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useChannelSpeed } from '@/features/channel-speed/lib/use-channel-speed'
@@ -63,6 +64,7 @@ import {
 } from '../lib/live-requests'
 import {
   flattenMembers,
+  laneBundles,
   laneMemberRows,
   laneStatsMap,
   pickDefaultLane,
@@ -73,6 +75,7 @@ import { LiveRequestsList } from './live-requests-list'
 import { LiveRouteStory } from './live-route-story'
 import { LiveRoutingLanes } from './live-routing-lanes'
 import { MemberRows } from './live-routing-members'
+import { RoutingConnectors } from './routing-connectors'
 
 const LIVE_QUERY_PREFIX = ['pbr-channel-status-live'] as const
 
@@ -87,13 +90,16 @@ export interface LiveRoutingStatsRange {
 
 function LiveRoutingSkeleton() {
   return (
-    <div className='flex flex-col gap-4'>
-      <div className='flex flex-col gap-1.5'>
+    <div className='grid gap-4 lg:grid-cols-[minmax(220px,260px)_112px_minmax(0,1fr)] lg:gap-8'>
+      <div className='flex flex-col gap-2'>
         {['one', 'two', 'three', 'four'].map((key) => (
-          <Skeleton key={key} className='h-[34px] rounded-lg' />
+          <Skeleton key={key} className='h-[52px] rounded-lg' />
         ))}
       </div>
-      <div className='grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'>
+      <div className='hidden items-center justify-center lg:flex'>
+        <Skeleton className='size-20 rounded-2xl' />
+      </div>
+      <div className='flex flex-col gap-2'>
         {['a', 'b', 'c', 'd', 'e', 'f'].map((key) => (
           <Skeleton key={key} className='h-[62px] rounded-lg' />
         ))}
@@ -142,6 +148,10 @@ export interface LiveRoutingCardProps {
 
 export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const { t } = useTranslation()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const hubRef = useRef<HTMLDivElement>(null)
+  const laneRefs = useRef(new Map<string, HTMLButtonElement>())
+  const memberRefs = useRef(new Map<string, HTMLDivElement>())
 
   const lanesQuery = useQuery({
     queryKey: [...LIVE_QUERY_PREFIX, 'lanes'],
@@ -207,10 +217,24 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     () => laneMemberRows({ lanes, snapshots: runtime.byLane, now: nowMs }),
     [lanes, runtime.byLane, nowMs]
   )
-  // 成员平铺：每个成员只出现一次，状态共享；不属于选中车道的成员压暗。
-  const { rows: flatRows, dimmedKeys } = useMemo(
+  // 成员平铺：每个成员只出现一次，状态共享。
+  const flatRows = useMemo(
     () => flattenMembers(laneRows, selectedLane),
     [laneRows, selectedLane]
+  )
+  // 同序车道合并的线束；成员状态供连线选择线型。
+  const bundles = useMemo(() => laneBundles(laneRows), [laneRows])
+  const memberStates = useMemo(
+    () => new Map(flatRows.map((row) => [row.key, row.state.kind])),
+    [flatRows]
+  )
+  const selectedCurrent = laneRows
+    .find((item) => item.lane === selectedLane)
+    ?.rows.find((row) => row.state.current)
+  const laneBusy = Boolean(
+    selectedCurrent &&
+    (selectedCurrent.state.kind === 'current' ||
+      selectedCurrent.state.kind === 'ready')
   )
   const accents = useMemo(
     () =>
@@ -291,6 +315,14 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     },
   })
 
+  const registerLaneRef = (lane: string, el: HTMLButtonElement | null) => {
+    if (el) laneRefs.current.set(lane, el)
+    else laneRefs.current.delete(lane)
+  }
+  const registerMemberRef = (key: string, el: HTMLDivElement | null) => {
+    if (el) memberRefs.current.set(key, el)
+    else memberRefs.current.delete(key)
+  }
   const refresh = () => {
     void lanesQuery.refetch()
     void statsQuery.refetch()
@@ -379,27 +411,48 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
         )}
 
         {lanes.length > 0 && (
-          <div className='flex flex-col gap-4'>
-            {/*
-             * 车道平铺（顺序属于车道）：每条车道一行，行内按选路顺序列出成员。
-             * 不同车道给同一成员不同名次不会互相覆盖。
-             */}
-            <LiveRoutingLanes
-              lanes={lanes}
-              byLane={laneRows}
-              selectedLane={selectedLane}
-              statsByLane={statsByLane}
-              speedByChannel={speed.byChannel}
-              accents={accents}
-              onSelect={(lane) => props.onLaneChange?.(lane)}
-            />
+          /*
+           * magpie 同构 map：车道（全平铺）→ PBR → 成员（全平铺）。
+           * 成员顺序完全相同的车道合并成一束线；顺序不同的线束在网关出口错开。
+           * 成员列是单列，连线从网关右侧扇出时不会穿过相邻卡片。
+           */
+          <div
+            ref={containerRef}
+            className='relative grid gap-4 lg:grid-cols-[minmax(220px,260px)_112px_minmax(0,1fr)] lg:items-center lg:gap-8'
+          >
+            <div className='relative z-10 min-w-0 lg:self-center'>
+              <LiveRoutingLanes
+                lanes={lanes}
+                byLane={laneRows}
+                selectedLane={selectedLane}
+                statsByLane={statsByLane}
+                speedByChannel={speed.byChannel}
+                accents={accents}
+                onSelect={(lane) => props.onLaneChange?.(lane)}
+                registerRef={registerLaneRef}
+              />
+            </div>
 
-            {/*
-             * 成员平铺（状态属于成员）：每个成员（渠道×模型）只出现一次，
-             * 运行态与 30s 速度共享；不在选中车道里的成员压暗但状态照常展示。
-             * 因此切换车道只改高亮，卡片高度与成员位置都不变。
-             */}
-            <div>
+            <div className='relative z-10 hidden justify-center lg:flex'>
+              <div
+                ref={hubRef}
+                className='border-border/70 bg-card relative flex flex-col items-center gap-1 rounded-2xl border px-4 py-3 shadow-sm'
+              >
+                <span
+                  aria-hidden='true'
+                  className='bg-success absolute top-2 right-2 size-1.5 rounded-full motion-safe:animate-pulse'
+                />
+                <span className='bg-primary/10 text-primary flex size-10 items-center justify-center rounded-xl'>
+                  <Logo className='size-6' />
+                </span>
+                <span className='text-[11px] font-medium'>PBR</span>
+                <span className='text-muted-foreground text-[10px]'>
+                  {t('Gateway')}
+                </span>
+              </div>
+            </div>
+
+            <div className='relative z-10 min-w-0'>
               <div className='mb-2 flex items-center justify-between gap-2'>
                 <span className='text-muted-foreground text-[11px]'>
                   {flatRows.length} {t('Members')}
@@ -413,12 +466,26 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
               <MemberRows
                 rows={flatRows}
                 accent={laneAccent(selectedLane)}
-                dimmedKeys={dimmedKeys}
+                registerRef={registerMemberRef}
                 answeredMember={attribution.answered}
                 bypassedMembers={attribution.bypassed}
                 speedByChannel={speed.byChannel}
               />
             </div>
+
+            <RoutingConnectors
+              containerRef={containerRef}
+              hubRef={hubRef}
+              laneRefs={laneRefs}
+              memberRefs={memberRefs}
+              laneKeys={lanes.map((lane) => lane.name)}
+              bundles={bundles}
+              selectedLane={selectedLane}
+              laneBusy={laneBusy}
+              currentMemberKey={selectedCurrent?.key}
+              memberStates={memberStates}
+              laneAccent={laneAccent}
+            />
           </div>
         )}
       </div>

@@ -402,7 +402,7 @@ describe('实时路由卡', () => {
     expect(story?.className).not.toContain('rounded-xl')
   })
 
-  it('flattens lanes and members so switching lanes only changes highlight', async () => {
+  it('flattens lanes and members so switching lanes only changes emphasis', async () => {
     stubCard()
     const first = renderConsolePage(
       <LiveRoutingCard range={RANGE} lane='lane-a' />,
@@ -410,7 +410,7 @@ describe('实时路由卡', () => {
     )
     expect(await screen.findByText('Current member')).toBeInTheDocument()
 
-    // 车道平铺：两条车道各一行，顺序只在自己的行内（lane-a: alpha→beta）。
+    // 车道平铺：两条车道各一行，选中态由 aria-pressed 表达。
     expect(
       first.container
         .querySelector('[data-lane-row="lane-a"]')
@@ -421,14 +421,12 @@ describe('实时路由卡', () => {
         .querySelector('[data-lane-row="lane-b"]')
         ?.getAttribute('aria-pressed')
     ).toBe('false')
-    const orders = [
-      ...first.container.querySelectorAll(
-        '[data-lane-row="lane-a"] [data-lane-order]'
-      ),
-    ].map((el) => el.getAttribute('data-lane-order'))
-    expect(orders).toEqual(['1', '2'])
+    // 车道行只放车道自身信息（当前成员），成员顺序交给连线。
+    expect(
+      first.container.querySelector('[data-lane-row="lane-a"]')?.textContent
+    ).toContain('alpha/model')
 
-    // 成员平铺：3 个成员只出现一次；lane-b 独有成员压暗但状态照常展示。
+    // 成员平铺：3 个成员只出现一次，行高固定。
     const members = [
       ...first.container.querySelectorAll<HTMLElement>('[data-member]'),
     ]
@@ -437,12 +435,6 @@ describe('实时路由卡', () => {
       'beta/model',
       'gamma/model',
     ])
-    expect(members.map((el) => el.hasAttribute('data-dimmed'))).toEqual([
-      false,
-      false,
-      true,
-    ])
-    // 固定行高是平铺卡不抖动的前提。
     for (const row of members) {
       expect(row.style.minHeight).toBe('62px')
     }
@@ -452,21 +444,15 @@ describe('实时路由卡', () => {
       <LiveRoutingCard range={RANGE} lane='lane-b' />,
       { path: '/overview' }
     )
-    // 切换后 alpha 仍按共享状态展示（只是压暗），所以 Ready 可能不止一处。
     expect((await screen.findAllByText('Ready')).length).toBeGreaterThan(0)
     const membersB = [
       ...second.container.querySelectorAll<HTMLElement>('[data-member]'),
     ]
-    // 切换车道前后成员数量、顺序完全一致：只换高亮，不重排、不伸缩。
+    // 切换车道前后成员数量、顺序完全一致：只换强调，不重排、不伸缩。
     expect(membersB.map((el) => el.getAttribute('data-member'))).toEqual([
       'alpha/model',
       'beta/model',
       'gamma/model',
-    ])
-    expect(membersB.map((el) => el.hasAttribute('data-dimmed'))).toEqual([
-      true,
-      true,
-      false,
     ])
     expect(
       second.container

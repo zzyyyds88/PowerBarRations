@@ -931,3 +931,72 @@ For commercial licensing, please contact support@quantumnous.com
     display: none;
   }
 }
+
+/* ── Live routing map wires (2026-12-03 magpie 同构) ─────────────────────
+ * 车道 → 网关 → 成员的全量连线：选中车道着强调色，其他车道压暗；
+ * 冷却/熔断/限流/连拒走更疏的虚线；正在服务的成员那根流动。
+ * 顺序名次标在线束靠网关一端（不同线束已按 14px 错开）。 */
+.pbr-wire {
+  fill: none;
+  stroke: var(--muted-foreground);
+  stroke-width: 1;
+  stroke-dasharray: 4 5;
+  stroke-linecap: round;
+  transition:
+    stroke 240ms ease-out,
+    opacity 240ms ease-out;
+}
+
+.pbr-wire-idle,
+.pbr-wire-rest {
+  stroke-dasharray: 2 6;
+  opacity: 0.3;
+}
+
+.pbr-wire-lit {
+  opacity: 0.9;
+}
+
+.pbr-wire-live {
+  opacity: 1;
+  stroke-dasharray: 3 5;
+  animation: pbr-wire-flow 0.7s linear infinite;
+}
+
+@keyframes pbr-wire-flow {
+  to {
+    stroke-dashoffset: -8;
+  }
+}
+
+.pbr-wire-label {
+  fill: var(--muted-foreground);
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--card);
+  stroke-width: 2.5px;
+}
+
+.pbr-wire-packet {
+  fill: var(--primary);
+  filter: drop-shadow(0 0 3px var(--primary));
+  animation: pbr-wire-packet-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pbr-wire-packet-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pbr-wire-live {
+    animation-duration: 2.6s;
+  }
+
+  .pbr-wire-packet {
+    animation: none;
+  }
+}
