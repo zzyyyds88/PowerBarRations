@@ -78,6 +78,8 @@ echo "--- 2) Hermes 档案：$LANE 车道（两成员，首成员硬失败可落
 ADMIN_KEY=$(curl -s $H -d '{"password":"'"$PBR_PW"'"}' "$BASE/api/v1/setup" | jget 'd["admin_key"]')
 [[ -n "$ADMIN_KEY" ]] || { echo "FAIL: 未取得管理密钥"; exit 1; }
 A=(-H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json')
+# SSRF 守卫默认拒绝内网出站；本档案全程使用 127.0.0.1 假上游，建渠道前显式放行。
+curl -s "${A[@]}" -X PUT -d '{"allow_private_upstream":true}' "$BASE/api/v1/system/options" > /dev/null
 for ch in hermes-a hermes-b; do
   curl -s "${A[@]}" -X PUT -d '{"type":"openai","base_url":"http://127.0.0.1:'"$UPSTREAM_PORT"'","key":"'"$GOOD_KEY"'","models":["'"$LANE"'"],"enabled":true}' "$BASE/api/v1/channels/$ch" > /dev/null
 done
