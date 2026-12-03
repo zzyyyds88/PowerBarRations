@@ -53,7 +53,6 @@ import {
 } from '../constants'
 import {
   channelsQueryKeys,
-  aggregateChannelsByTag,
   getChannelTableRowId,
   isTagAggregateRow,
   CHANNEL_PROTOCOL_FILTER_OPTIONS,
@@ -81,15 +80,10 @@ function isDisabledChannelRow(channel: Channel) {
   )
 }
 
-export function ChannelsTable() {
+export function ChannelsTable(props: { actions?: React.ReactNode } = {}) {
   const { t } = useTranslation()
-  const {
-    enableTagMode,
-    idSort,
-    batchMode,
-    sensitiveVisible,
-    setSensitiveVisible,
-  } = useChannels()
+  const { idSort, batchMode, sensitiveVisible, setSensitiveVisible } =
+    useChannels()
   const isMobile = useMediaQuery('(max-width: 640px)')
   const { search, navigate } = usePageUrlState()
 
@@ -203,7 +197,6 @@ export function ChannelsTable() {
         statusFilter.length > 0 && !statusFilter.includes('all')
           ? statusFilter[0]
           : undefined,
-      tag_mode: enableTagMode,
       id_sort: idSort,
       ...sortParams,
       p: pagination.pageIndex + 1,
@@ -219,7 +212,6 @@ export function ChannelsTable() {
             statusFilter.length > 0 && !statusFilter.includes('all')
               ? statusFilter[0]
               : undefined,
-          tag_mode: enableTagMode,
           id_sort: idSort,
           ...sortParams,
           p: pagination.pageIndex + 1,
@@ -231,7 +223,6 @@ export function ChannelsTable() {
           statusFilter.length > 0 && !statusFilter.includes('all')
             ? statusFilter[0]
             : undefined,
-        tag_mode: enableTagMode,
         id_sort: idSort,
         ...sortParams,
         p: pagination.pageIndex + 1,
@@ -241,16 +232,8 @@ export function ChannelsTable() {
     placeholderData: (previousData) => previousData,
   })
 
-  // Apply tag aggregation if tag mode is enabled
-  const channels = useMemo(() => {
-    const rawChannels = data?.items || []
-
-    if (enableTagMode && rawChannels.length > 0) {
-      return aggregateChannelsByTag(rawChannels)
-    }
-
-    return rawChannels
-  }, [data, enableTagMode])
+  // 标签模式已取消（2026-12-03）：列表始终是扁平渠道行。
+  const channels = useMemo(() => data?.items ?? [], [data])
 
   const totalCount = data?.total || 0
 
@@ -328,6 +311,7 @@ export function ChannelsTable() {
       skeletonKeyPrefix='channel-skeleton'
       applyHeaderSize
       toolbarProps={{
+        rightActions: props.actions,
         collapsibleOnMobile: true,
         searchPlaceholder: t('Filter by name...'),
         searchDebounceMs: 500,

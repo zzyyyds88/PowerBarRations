@@ -245,38 +245,26 @@ export function laneMemberRows(params: {
 /**
  * 平铺成员列表：每个成员（渠道×模型）只出现一次，运行态共用。
  *
- * - 顺序取「首次出现」的车道顺序，改变选中车道时卡片不重排（位置稳定）；
- * - 若成员也在选中车道里，用选中车道的运行态（`current` 是车道级标记）；
- * - 不在选中车道的成员一律清掉 `current`——不能把别的车道正在用的成员说成
- *   当前车道的当前成员。
+ * 页面不做车道切换，所以「当前成员」按**任一**车道正在用它来标：成员在 A 车道
+ * 是当前成员、在 B 车道不是时，卡片仍显示「当前成员」（它确实在服务某条车道）。
+ * 顺序取「首次出现」的车道顺序，位置稳定。
  */
 export function flattenMembers(
-  byLane: readonly LaneMemberRows[],
-  selectedLane: string
+  byLane: readonly LaneMemberRows[]
 ): LiveMemberRow[] {
-  const selectedRows =
-    byLane.find((lane) => lane.lane === selectedLane)?.rows ?? []
-  const selectedByKey = new Map(selectedRows.map((row) => [row.key, row]))
-  const seen = new Set<string>()
   const rows: LiveMemberRow[] = []
+  const index = new Map<string, number>()
   for (const lane of byLane) {
     for (const row of lane.rows) {
-      if (seen.has(row.key)) continue
-      seen.add(row.key)
-      const selected = selectedByKey.get(row.key)
-      if (selected) {
-        rows.push(selected)
-      } else if (row.state.current) {
-        rows.push({
-          ...row,
-          state: {
-            ...row.state,
-            current: false,
-            kind: row.state.kind === 'current' ? 'ready' : row.state.kind,
-          },
-        })
-      } else {
+      const existing = index.get(row.key)
+      if (existing === undefined) {
+        index.set(row.key, rows.length)
         rows.push(row)
+        continue
+      }
+      // 同一成员在别的车道是当前成员：换成带 current 的那份状态。
+      if (row.state.current && !rows[existing].state.current) {
+        rows[existing] = row
       }
     }
   }

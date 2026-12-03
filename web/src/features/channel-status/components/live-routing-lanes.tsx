@@ -19,10 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 /*
 车道平铺区（2026-12-03 magpie 同构 map 的左列）。
 
-每条车道一行，只放车道自身的信息（名称、模式、本车道当前成员、窗口统计）。
-成员顺序不在这里重复——它由网关到成员卡的连线表达（同序车道合并成线束），
-这样车道和渠道各自只出现一次，顺序差异仍然看得见。
+所有车道各一行：车道名、模式、本车道当前成员、窗口统计，以及一个「立即探活」
+图标按钮（恢复动作放在观察页，2026-12-02 裁决）。页面不提供车道切换——所有
+车道的使用路径始终同屏显示，顺序由网关到成员的连线表达。
 */
+import { Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { ChannelSpeedItem } from '@/features/channel-speed/api'
@@ -46,13 +47,14 @@ export interface LiveRoutingLanesProps {
   lanes: PBRLaneSummary[]
   /** 每条车道按选路顺序解析好的成员行（用于当前成员与车道速度）。 */
   byLane: LaneMemberRows[]
-  selectedLane: string
   statsByLane: Map<string, LaneWindowStats>
   speedByChannel: ReadonlyMap<string, ChannelSpeedItem>
   accents: Map<string, string>
-  onSelect: (lane: string) => void
+  /** 正在探活的车道（按钮转圈，避免重复点）。 */
+  probingLane?: string
+  onProbe: (lane: string) => void
   /** 连线测量锚点：每条车道行的 DOM 元素。 */
-  registerRef: (lane: string, el: HTMLButtonElement | null) => void
+  registerRef: (lane: string, el: HTMLDivElement | null) => void
 }
 
 export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
@@ -63,7 +65,6 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
     <div className='flex flex-col gap-1.5' aria-label={t('Lanes')}>
       {props.lanes.map((lane) => {
         const rows = rowsOf.get(lane.name) ?? []
-        const selected = lane.name === props.selectedLane
         const stats = props.statsByLane.get(lane.name)
         const current = rows.find((row) => row.state.current)
         // 车道速度 = 本车道涉及渠道的 30s 输出速度合计（组没有单一渠道，跳过）。
@@ -74,7 +75,9 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
         ]
         const laneSpeed = sumChannelSpeed(channels, props.speedByChannel)
         // 没有 current 标记时退回成员数，不写一句被截断的「暂无可用成员」。
-        let memberSummary: React.ReactNode = `${rows.length} ${t('Members')}`
+        let memberSummary: React.ReactNode = `${rows.length} ${t(
+          rows.length === 1 ? 'Member' : 'Members'
+        )}`
         if (rows.length === 0) {
           memberSummary = t('No members in this lane')
         } else if (current) {
@@ -87,23 +90,15 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
             </>
           )
         }
+        const probing = props.probingLane === lane.name
         return (
-          <button
+          <div
             key={lane.name}
-            type='button'
             ref={(el) => props.registerRef(lane.name, el)}
             data-lane-row={lane.name}
-            data-lane-selected={selected || undefined}
-            aria-pressed={selected}
-            onClick={() => props.onSelect(lane.name)}
-            className={cn(
-              'w-full rounded-lg border px-2.5 py-2 text-left transition-colors',
-              selected
-                ? 'border-primary/40 bg-primary/[0.04]'
-                : 'border-border/50 hover:bg-muted/30'
-            )}
+            className='border-border/50 bg-card/40 rounded-lg border px-2.5 py-2'
           >
-            <span className='flex min-w-0 items-center gap-2'>
+            <div className='flex min-w-0 items-center gap-2'>
               <span
                 aria-hidden='true'
                 className='size-2 shrink-0 rounded-full'
@@ -123,8 +118,23 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
                   {t('Manual')}
                 </span>
               )}
-            </span>
-            <span className='mt-1 flex min-w-0 items-center gap-2 text-[11px]'>
+              <button
+                type='button'
+                aria-label={t('Probe now')}
+                title={t(
+                  'Probe every member; a successful probe clears its cooldown and circuit.'
+                )}
+                disabled={probing}
+                onClick={() => props.onProbe(lane.name)}
+                className='text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded p-0.5 transition-colors focus-visible:ring-1 focus-visible:outline-none'
+              >
+                <Zap
+                  aria-hidden='true'
+                  className={cn('size-3.5', probing && 'animate-pulse')}
+                />
+              </button>
+            </div>
+            <div className='mt-1 flex min-w-0 items-center gap-2 text-[11px]'>
               <span className='text-muted-foreground min-w-0 flex-1 truncate'>
                 {memberSummary}
               </span>
@@ -148,8 +158,8 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
                   </>
                 )}
               </span>
-            </span>
-          </button>
+            </div>
+          </div>
         )
       })}
     </div>

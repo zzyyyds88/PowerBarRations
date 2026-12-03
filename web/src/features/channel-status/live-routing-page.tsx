@@ -25,8 +25,8 @@ import { LiveRoutingCard } from './components/live-routing-card'
 /**
  * 实时路由独立页（ui-spec-v2 §实时路由）。
  *
- * 概览只保留健康/成本/用量；拓扑、路由故事与实时请求放到本页。页面只负责壳与
- * `lane` 深链，卡片继续复用渠道状态 owner 的实现。
+ * 概览只保留健康/成本/用量；map、路由故事与实时请求放到本页。页面只负责壳与
+ * `?log=` 深链；不再有车道切换（所有车道路径同屏显示，2026-12-03）。
  *
  * 2026-12-02 二次重做：页面**没有独立标题块**，标题只在拓扑卡卡头出现一次；
  * 渠道速度已并入拓扑的成员行/车道行，不再有独立面板。
@@ -35,8 +35,6 @@ import { LiveRoutingCard } from './components/live-routing-card'
  * （车道统计 24h、渠道速度 30s），避免「实时」页面上挂一个会误导的历史区间。
  */
 export function LiveRoutingPage(props: {
-  lane?: string
-  onLaneChange?: (lane: string) => void
   /** 深链固定的请求 id（`?log=`）：刷新/分享后仍指向同一条。 */
   logId?: number
   onLogChange?: (id: number | null) => void
@@ -46,8 +44,6 @@ export function LiveRoutingPage(props: {
   return (
     <ConsolePage headerless title={t('Live routing')}>
       <LiveRoutingCard
-        lane={props.lane}
-        onLaneChange={props.onLaneChange}
         pinnedLogId={props.logId ?? null}
         onPinnedLogChange={props.onLogChange}
       />

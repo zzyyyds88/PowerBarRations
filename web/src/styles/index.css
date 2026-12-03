@@ -1000,3 +1000,21 @@ For commercial licensing, please contact support@quantumnous.com
     animation: none;
   }
 }
+
+/* 电流光点（SMIL animateMotion 沿线飞行）：带光晕的短脉冲。 */
+.pbr-wire-spark {
+  filter: drop-shadow(0 0 3px var(--card));
+  animation: pbr-spark-pulse 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes pbr-spark-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pbr-wire-spark {
+    display: none;
+  }
+}

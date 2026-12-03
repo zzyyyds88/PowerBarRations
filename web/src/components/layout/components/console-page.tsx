@@ -33,11 +33,9 @@ export type ConsolePageProps = {
   fixedContent?: boolean
   stackActionsOnMobile?: boolean
   /**
-   * Omit the whole page-header block (breadcrumb/title/description/actions/
-   * tabs and its divider). Reserved for single-card observation pages such as
-   * `/live-routing`, where the card header already carries the title; it is
-   * not the default page form. `Main`, the scrolling content region,
-   * `PageFooterProvider` and the footer portal container are always kept.
+   * Omit the slim toolbar entirely (no actions/tabs strip). Pages without
+   * page-level actions need nothing: the shell no longer renders a
+   * title/description block anywhere (2026-12-03 用户裁决).
    */
   headerless?: boolean
   children: ReactNode
@@ -46,9 +44,12 @@ export type ConsolePageProps = {
 /**
  * The single console page shell (ui-spec §5/§11).
  *
- * Every console destination renders through this component: title, one-line
- * description, one actions cluster, an optional workspace tab strip, and a
- * single scrolling content region. Do not add another implementation.
+ * Every console destination renders through this component. There is **no
+ * page title block** (2026-12-03 用户裁决): `title`/`description` stay in the
+ * props for document metadata but are not drawn. Only a slim actions/tabs
+ * strip renders, and only when a page actually passes actions or tabs; it is
+ * followed by the single scrolling content region. Do not add another
+ * implementation.
  *
  * Layout tokens come from `theme.css` (`px-page`, `py-…`, `text-title`, …)
  * so the shell stays the only place that decides page rhythm.
@@ -64,42 +65,25 @@ export function ConsolePage(props: ConsolePageProps) {
   return (
     <PageFooterProvider container={footerContainer}>
       <Main>
-        {!props.headerless && (
-          <div className='border-border bg-card px-page max-sm:px-page-mobile shrink-0 border-b [background-image:linear-gradient(180deg,color-mix(in_oklab,var(--foreground)_2%,transparent),transparent)] py-3'>
-            {props.breadcrumb != null && (
-              <div className='mb-1.5'>{props.breadcrumb}</div>
-            )}
-            <div className='flex flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:flex-col'>
-              <div
-                className={cn(
-                  'min-w-0 flex-1',
-                  (props.stackActionsOnMobile ?? true) && 'max-sm:basis-full'
-                )}
-              >
-                <h2 className='text-title sm:text-subhead font-serif font-semibold tracking-[-0.02em] break-words'>
-                  {props.title}
-                </h2>
-                {props.description != null && (
-                  <p className='text-muted-foreground text-caption mt-0.5 max-w-[75ch] max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate'>
-                    {props.description}
-                  </p>
-                )}
+        {!props.headerless && (props.actions != null || props.tabs != null) && (
+          <div className='px-page max-sm:px-page-mobile shrink-0 pt-3'>
+            {props.actions != null && (
+              <div className='flex flex-wrap items-center justify-end gap-1.5 max-sm:justify-start'>
+                {props.actions}
               </div>
-              {props.actions != null && (
-                <div className='flex shrink-0 flex-wrap items-center justify-end gap-1.5 max-sm:w-full max-sm:justify-start'>
-                  {props.actions}
-                </div>
-              )}
-            </div>
+            )}
             {props.tabs != null && (
-              <div className='mt-2.5 min-w-0'>{props.tabs}</div>
+              <div className='mt-2 min-w-0'>{props.tabs}</div>
             )}
           </div>
         )}
 
         <div
           className={cn(
-            'min-h-0 flex-1 px-page py-page max-sm:px-page-mobile',
+            'min-h-0 flex-1 px-page max-sm:px-page-mobile',
+            props.actions != null || props.tabs != null
+              ? 'pt-3 pb-page'
+              : 'py-page',
             props.fixedContent ? 'overflow-hidden' : 'overflow-auto'
           )}
         >

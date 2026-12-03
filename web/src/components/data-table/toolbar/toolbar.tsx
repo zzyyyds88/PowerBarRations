@@ -129,6 +129,12 @@ export type DataTableToolbarProps<TData> = {
    */
   viewToggle?: ReactNode
   /**
+   * Page-level actions rendered FIRST in the right action cluster (before
+   * Reset/Search/View). Use this instead of a separate page header row:
+   * the console shell has no title block, so page actions belong here.
+   */
+  rightActions?: ReactNode
+  /**
    * Content rendered on the LEFT side of the secondary action row. When
    * provided the toolbar splits into two visual rows:
    *   Row 1: search inputs / filter chips …… Expand
@@ -367,6 +373,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
         onReset={handleReset}
         actions={
           <>
+            {props.rightActions}
             {props.leftActions}
             {props.preActions}
             {searchButton}
@@ -409,6 +416,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
         <div className='flex flex-wrap items-center gap-2 sm:gap-3'>
           {props.leftActions}
           <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
+            {props.rightActions}
             {props.preActions}
             {resetButton}
             {searchButton}
@@ -433,6 +441,7 @@ export function DataTableToolbar<TData>(props: DataTableToolbarProps<TData>) {
       {expanded && hasExpandable && props.expandable}
 
       <div className='ms-auto flex shrink-0 items-center gap-1.5 sm:gap-2'>
+        {props.rightActions}
         {props.preActions}
         {resetButton}
         {searchButton}

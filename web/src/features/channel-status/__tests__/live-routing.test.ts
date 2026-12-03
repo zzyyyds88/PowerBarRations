@@ -478,14 +478,9 @@ describe('flat member list', () => {
       'alpha/model',
     ])
 
-    const flat = flattenMembers(byLane, 'a')
+    const flat = flattenMembers(byLane)
     // 每个成员只出现一次，顺序取首次出现的车道（a）。
     expect(flat.map((row) => row.label)).toEqual(['alpha/model', 'beta/model'])
-    // 选中 b 后成员不重排（切换车道只改强调）。
-    expect(flattenMembers(byLane, 'b').map((row) => row.label)).toEqual([
-      'alpha/model',
-      'beta/model',
-    ])
   })
 
   it('groups lanes with an identical member order into one bundle', () => {
@@ -505,7 +500,7 @@ describe('flat member list', () => {
     expect(bundles[1].keys).toEqual([key(beta), key(alpha)])
   })
 
-  it('keeps the selected lane state and clears another lane current flag', () => {
+  it('marks a member current when any lane is serving it', () => {
     const lanes = [
       lane({ name: 'a' }),
       lane({
@@ -541,12 +536,12 @@ describe('flat member list', () => {
       ['b', snapshot('b', 'gamma/model')],
     ])
     const byLane = laneMemberRows({ lanes, snapshots, now: NOW })
-    const flat = flattenMembers(byLane, 'b')
+    const flat = flattenMembers(byLane)
     const alphaRow = flat.find((row) => row.label === 'alpha/model')
     const gammaRow = flat.find((row) => row.label === 'gamma/model')
-    // 选中 b：gamma 是当前成员；alpha 属于 a，不能继承 a 的 current 结论。
+    // 不做车道切换：两条车道各自的当前成员都保留「当前」结论。
     expect(gammaRow?.state.current).toBe(true)
-    expect(alphaRow?.state.current).toBe(false)
-    expect(alphaRow?.state.kind).not.toBe('current')
+    expect(alphaRow?.state.current).toBe(true)
+    expect(alphaRow?.state.kind).toBe('current')
   })
 })

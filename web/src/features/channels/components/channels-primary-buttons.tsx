@@ -23,7 +23,6 @@ import {
   MoreHorizontal,
   Settings2,
   Trash2,
-  Tags,
   TestTube,
   ListChecks,
   RefreshCw,
@@ -68,15 +67,8 @@ import { useChannels } from './channels-provider'
 
 export function ChannelsPrimaryButtons() {
   const { t } = useTranslation()
-  const {
-    setOpen,
-    setCurrentRow,
-    enableTagMode,
-    setEnableTagMode,
-    batchMode,
-    setBatchMode,
-    upstream,
-  } = useChannels()
+  const { setOpen, setCurrentRow, batchMode, setBatchMode, upstream } =
+    useChannels()
   const queryClient = useQueryClient()
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [showConsistencyDialog, setShowConsistencyDialog] = useState(false)
@@ -91,11 +83,6 @@ export function ChannelsPrimaryButtons() {
     ADMIN_PERMISSION_RESOURCES.CHANNEL,
     ADMIN_PERMISSION_ACTIONS.SENSITIVE_WRITE
   )
-
-  const handleTagModeToggle = (checked: boolean) => {
-    localStorage.setItem('pbr_enable-tag-mode', String(checked))
-    setEnableTagMode(checked)
-  }
 
   const handleBatchModeToggle = (checked: boolean) => {
     setBatchMode(checked)
@@ -117,18 +104,6 @@ export function ChannelsPrimaryButtons() {
             id='channel-batch-mode'
             checked={batchMode}
             onCheckedChange={handleBatchModeToggle}
-          />
-        </div>
-
-        <div className='hidden items-center gap-2 rounded-md border px-3 py-1.5 sm:flex'>
-          <Tags className='text-muted-foreground h-4 w-4' />
-          <Label htmlFor='tag-mode' className='cursor-pointer text-sm'>
-            {t('Tag Mode')}
-          </Label>
-          <Switch
-            id='tag-mode'
-            checked={enableTagMode}
-            onCheckedChange={handleTagModeToggle}
           />
         </div>
 
@@ -170,15 +145,6 @@ export function ChannelsPrimaryButtons() {
             >
               <ListChecks className='mr-2 h-4 w-4' />
               {t('Batch Operations')}
-            </DropdownMenuCheckboxItem>
-
-            <DropdownMenuCheckboxItem
-              className='sm:hidden'
-              checked={enableTagMode}
-              onCheckedChange={handleTagModeToggle}
-            >
-              <Tags className='mr-2 h-4 w-4' />
-              {t('Tag Mode')}
             </DropdownMenuCheckboxItem>
 
             <DropdownMenuSeparator className='sm:hidden' />

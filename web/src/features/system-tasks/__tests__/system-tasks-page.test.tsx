@@ -56,15 +56,17 @@ afterEach(() => {
 })
 
 // ui-spec §6.10：系统任务页标题为「系统任务」，不出现 "Root" 徽标与角色门。
-test('renders the system tasks page title without a Root badge', async () => {
+test('renders the system tasks page without a title block or Root badge', async () => {
   const mock = await listSystemTasksMock()
   mock.mockResolvedValue([])
 
   renderPage()
 
+  expect(await screen.findByText('No system tasks yet.')).toBeVisible()
+  // 页面标题块已全站取消（2026-12-03）；标题只作为分节文案存在。
   expect(
-    await screen.findByRole('heading', { level: 2, name: 'System tasks' })
-  ).toBeVisible()
+    screen.queryByRole('heading', { level: 2, name: 'System tasks' })
+  ).toBeNull()
   expect(screen.queryByText('Root')).not.toBeInTheDocument()
   expect(screen.queryByText('System Info')).not.toBeInTheDocument()
 })

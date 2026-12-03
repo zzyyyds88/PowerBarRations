@@ -35,7 +35,7 @@ PBR 把两者都平铺出来——左列所有车道，右列所有用到的成�
 */
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { RefreshCw, Waypoints, Zap } from 'lucide-react'
+import { RefreshCw, Waypoints } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -45,12 +45,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useChannelSpeed } from '@/features/channel-speed/lib/use-channel-speed'
 import { getPBRStats } from '@/features/dashboard/pbr-stats-api'
-import {
-  getPBRLane,
-  listPBRLaneSummaries,
-  probePBRLane,
-  type PBRLaneSummary,
-} from '@/features/routes/api'
+import { listPBRLaneSummaries, probePBRLane } from '@/features/routes/api'
 import { useLaneRuntime } from '@/features/routes/hooks/use-lane-runtime'
 import { listPBRRequestLogs } from '@/features/usage-logs/pbr/pbr-logs-api'
 import { getChartColor } from '@/lib/colors'
@@ -67,8 +62,6 @@ import {
   laneBundles,
   laneMemberRows,
   laneStatsMap,
-  pickDefaultLane,
-  resolveLanePolicy,
   sortLanesForRail,
 } from '../lib/live-routing'
 import { LiveRequestsList } from './live-requests-list'
@@ -139,8 +132,6 @@ export interface LiveRoutingCardProps {
    * 页面渲染期算一次会冻结在挂载那一刻，空闲时 24h 窗口不再前移。
    */
   range?: LiveRoutingStatsRange
-  lane?: string
-  onLaneChange?: (lane: string) => void
   /** 深链固定的请求 id（`?log=`）；由页面从 search 传入。 */
   pinnedLogId?: number | null
   onPinnedLogChange?: (id: number | null) => void
@@ -150,7 +141,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const hubRef = useRef<HTMLDivElement>(null)
-  const laneRefs = useRef(new Map<string, HTMLButtonElement>())
+  const laneRefs = useRef(new Map<string, HTMLDivElement>())
   const memberRefs = useRef(new Map<string, HTMLDivElement>())
 
   const lanesQuery = useQuery({
@@ -203,39 +194,38 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     [statsQuery.data]
   )
 
-  const selectedLane = useMemo(() => {
-    if (props.lane && lanes.some((lane) => lane.name === props.lane)) {
-      return props.lane
-    }
-    return pickDefaultLane(lanes, statsByLane) ?? ''
-  }, [props.lane, lanes, statsByLane])
-  const selectedSummary: PBRLaneSummary | undefined = lanes.find(
-    (lane) => lane.name === selectedLane
-  )
-  // 车道平铺：每条车道各自按顺序解析成员（顺序属于车道）。
+  // 车道全平铺：每条车道各自按顺序解析成员（顺序属于车道）。
   const laneRows = useMemo(
     () => laneMemberRows({ lanes, snapshots: runtime.byLane, now: nowMs }),
     [lanes, runtime.byLane, nowMs]
   )
   // 成员平铺：每个成员只出现一次，状态共享。
-  const flatRows = useMemo(
-    () => flattenMembers(laneRows, selectedLane),
-    [laneRows, selectedLane]
-  )
+  const flatRows = useMemo(() => flattenMembers(laneRows), [laneRows])
   // 同序车道合并的线束；成员状态供连线选择线型。
   const bundles = useMemo(() => laneBundles(laneRows), [laneRows])
   const memberStates = useMemo(
     () => new Map(flatRows.map((row) => [row.key, row.state.kind])),
     [flatRows]
   )
-  const selectedCurrent = laneRows
-    .find((item) => item.lane === selectedLane)
-    ?.rows.find((row) => row.state.current)
-  const laneBusy = Boolean(
-    selectedCurrent &&
-    (selectedCurrent.state.kind === 'current' ||
-      selectedCurrent.state.kind === 'ready')
-  )
+  // 每条车道「正在服务」的成员：所有车道的线路同时显示，不做切换。
+  const active = useMemo(() => {
+    const byMember = new Map<string, string[]>()
+    const activeLaneNames = new Set<string>()
+    for (const item of laneRows) {
+      const current = item.rows.find(
+        (row) =>
+          row.state.current &&
+          (row.state.kind === 'current' || row.state.kind === 'ready')
+      )
+      if (!current) continue
+      activeLaneNames.add(item.lane)
+      byMember.set(current.key, [
+        ...(byMember.get(current.key) ?? []),
+        item.lane,
+      ])
+    }
+    return { byMember, lanes: activeLaneNames }
+  }, [laneRows])
   const accents = useMemo(
     () =>
       new Map(lanes.map((lane, index) => [lane.name, getChartColor(index)])),
@@ -243,13 +233,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   )
   const laneAccent = (lane: string) => accents.get(lane) ?? getChartColor(0)
 
-  const laneConfigQuery = useQuery({
-    queryKey: [...LIVE_QUERY_PREFIX, 'lane-config', selectedLane],
-    queryFn: () => getPBRLane(selectedLane),
-    enabled: selectedLane !== '',
-    staleTime: 2 * 60 * 1000,
-    meta: { errorToast: false },
-  })
   const [requestScope, setRequestScope] = useState<LiveRequestScope>('live')
   // 「今天」的查询键按本地日界变化，跨过午夜自动换键重取。
   const todayKey = useMemo(() => {
@@ -258,24 +241,22 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     return Math.floor(date.getTime() / 1000)
   }, [nowMs])
   // 每 5s 刷新一次列表；范围切换只改查询参数，不重建组件。
+  // 全局请求流：不再按车道过滤（2026-12-03 用户裁决：实时路由不做车道切换）。
   const requestsQuery = useQuery({
     queryKey: [
       ...LIVE_QUERY_PREFIX,
       'requests',
-      selectedLane,
       requestScope,
       requestScope === 'today' ? todayKey : 'live',
     ],
     queryFn: async () => {
       const scope = scopeQuery(requestScope, Date.now())
       const res = await listPBRRequestLogs({
-        lane: selectedLane,
         limit: scope.limit,
         since: scope.since,
       })
       return res.items
     },
-    enabled: selectedLane !== '',
     refetchInterval: 5 * 1000,
     meta: { errorToast: false },
   })
@@ -290,11 +271,11 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     requestsQuery.data != null &&
     !requestsQuery.data.some((item) => item.id === props.pinnedLogId)
 
-  const policy = resolveLanePolicy(
-    selectedSummary?.mode ?? laneConfigQuery.data?.mode,
-    laneConfigQuery.data?.config
-  )
-  const modeLabel = policy.mode === 'manual' ? t('Manual') : t('Failover')
+  // 故事只讲请求本身；车道模式取自该请求所属车道（不引入页面级选择）。
+  const storyLaneMode =
+    lanes.find((lane) => lane.name === story?.lane)?.mode === 'manual'
+      ? 'manual'
+      : 'failover'
 
   // 恢复动作只有一个入口（2026-12-02 用户裁决）：探活成功后按 routing-spec §5.4
   // 自动清冷却/熔断，所以不再单独提供「清除冷却熔断」按钮，也不把它留在路由管理页。
@@ -315,7 +296,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     },
   })
 
-  const registerLaneRef = (lane: string, el: HTMLButtonElement | null) => {
+  const registerLaneRef = (lane: string, el: HTMLDivElement | null) => {
     if (el) laneRefs.current.set(lane, el)
     else laneRefs.current.delete(lane)
   }
@@ -328,9 +309,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     void statsQuery.refetch()
     void requestsQuery.refetch()
     speed.refetch()
-    if (selectedLane) {
-      void laneConfigQuery.refetch()
-    }
   }
 
   return (
@@ -345,43 +323,11 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
           <LiveBadge connected={runtime.sseDriven} />
           {lanes.length > 0 && (
             <span className='text-muted-foreground text-[11px]'>
-              {lanes.length} {lanes.length === 1 ? t('Lane') : t('Lanes')}
-            </span>
-          )}
-          <span className='ml-auto' />
-          {selectedSummary && (
-            <Button
-              type='button'
-              size='sm'
-              variant='outline'
-              disabled={probe.isPending}
-              title={t(
-                'Probe every member; a successful probe clears its cooldown and circuit.'
-              )}
-              onClick={() => probe.mutate(selectedSummary.name)}
-            >
-              <Zap
-                className={cn('size-3.5', probe.isPending && 'animate-pulse')}
-              />
-              {t('Probe now')}
-            </Button>
-          )}
-          {selectedSummary && (
-            <span className='text-muted-foreground inline-flex items-center gap-1.5 text-[11px]'>
-              <span className='text-foreground font-mono'>
-                {selectedSummary.name}
-              </span>
-              <span className='border-border rounded border px-1 py-0.5'>
-                {modeLabel}
-              </span>
+              {lanes.length} {lanes.length === 1 ? t('Lane') : t('Lanes')} ·{' '}
+              {flatRows.length} {t('Members')}
             </span>
           )}
         </div>
-        {selectedSummary && laneConfigQuery.isError && (
-          <p className='text-xs text-[var(--tone-warning-text)]'>
-            {t('Lane policy is unavailable right now.')}
-          </p>
-        )}
       </header>
 
       <div className='px-4 py-4'>
@@ -424,11 +370,11 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
               <LiveRoutingLanes
                 lanes={lanes}
                 byLane={laneRows}
-                selectedLane={selectedLane}
                 statsByLane={statsByLane}
                 speedByChannel={speed.byChannel}
                 accents={accents}
-                onSelect={(lane) => props.onLaneChange?.(lane)}
+                probingLane={probe.isPending ? probe.variables : undefined}
+                onProbe={(lane) => probe.mutate(lane)}
                 registerRef={registerLaneRef}
               />
             </div>
@@ -452,7 +398,8 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
               </div>
             </div>
 
-            <div className='relative z-10 min-w-0'>
+            {/* 成员列收窄并右对齐，给网关到成员的连线留出横向走廊。 */}
+            <div className='relative z-10 min-w-0 lg:ml-auto lg:w-[30rem]'>
               <div className='mb-2 flex items-center justify-between gap-2'>
                 <span className='text-muted-foreground text-[11px]'>
                   {flatRows.length} {t('Members')}
@@ -465,7 +412,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
               </div>
               <MemberRows
                 rows={flatRows}
-                accent={laneAccent(selectedLane)}
+                accent={laneAccent(lanes[0]?.name ?? '')}
                 registerRef={registerMemberRef}
                 answeredMember={attribution.answered}
                 bypassedMembers={attribution.bypassed}
@@ -480,9 +427,8 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
               memberRefs={memberRefs}
               laneKeys={lanes.map((lane) => lane.name)}
               bundles={bundles}
-              selectedLane={selectedLane}
-              laneBusy={laneBusy}
-              currentMemberKey={selectedCurrent?.key}
+              activeByMember={active.byMember}
+              activeLanes={active.lanes}
               memberStates={memberStates}
               laneAccent={laneAccent}
             />
@@ -501,7 +447,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
             <LiveRouteStory
               log={story}
               pinned={Boolean(props.pinnedLogId)}
-              laneMode={policy.mode}
+              laneMode={storyLaneMode}
               pinnedMissing={pinnedMissing}
               onBackToLatest={() => props.onPinnedLogChange?.(null)}
             />

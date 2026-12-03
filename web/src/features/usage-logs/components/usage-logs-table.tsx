@@ -94,9 +94,11 @@ function deserializeLogTypeFilter(value: unknown): unknown[] {
 
 interface UsageLogsTableProps {
   logCategory: LogCategory
+  /** 页面级操作（导出、tail）：挂到筛选栏右侧，不再占页头。 */
+  actions?: React.ReactNode
 }
 
-export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
+export function UsageLogsTable({ logCategory, actions }: UsageLogsTableProps) {
   const { t } = useTranslation()
   const { isAdminView: isAdmin, viewAccess } = useLogsViewScope()
   const { tailIntervalMs } = useUsageLogsContext()
@@ -363,6 +365,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
           <PBRLogsFilterBar
             key={filterBarKey}
             table={table}
+            actions={actions}
             viewMode={viewMode}
             onViewModeChange={handleViewModeChange}
           />
