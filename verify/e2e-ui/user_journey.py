@@ -1045,7 +1045,7 @@ def main():
         cdp.shot("09e-live-routing-speed")
 
         # 模型目录：上下文窗口可编辑/展示。
-        cdp.nav(base + "/system-settings/models/catalog", wait=5)
+        cdp.nav(base + "/system-settings/catalog", wait=5)
         body = cdp.val("document.body.innerText") or ""
         check("模型目录出现上下文窗口列",
               "context window" in body.lower() or "上下文窗口" in body, body[-400:])
@@ -1367,11 +1367,11 @@ def main():
         check("设置分组原地展开且不跳转",
               bool(opened) and after_path == before_path,
               (opened, before_path, after_path))
-        check("设置分组展开五个设置域（含模型目录）",
+        check("设置分组展开四个设置域（模型目录为独立子项）",
               all(x in settings_body for x in
-                  ("Site & Branding", "Models & Routing", "Model catalog", "Console Content", "Operations"))
+                  ("Site & Branding", "Models", "Model catalog", "Operations"))
               or all(x in settings_body for x in
-                     ("站点与品牌", "模型与路由", "模型目录", "控制台内容", "运维")),
+                     ("站点与品牌", "模型", "模型目录", "运维")),
               settings_body[:500])
         settings_clicked = cdp.val(
             "(function(){var want=%s;var as=[...document.querySelectorAll('a')];"

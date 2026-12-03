@@ -29,8 +29,8 @@ export const CONSOLE_ROUTES = {
   routing: '/routes',
   connections: '/connections',
   connectionsChannels: '/connections/channels',
-  /** 模型目录已并入系统设置（模型与路由域），这里保留常量供导航/旧路径使用。 */
-  connectionsCatalog: '/system-settings/models/catalog',
+  /** 模型目录是系统设置的独立子项；这里保留常量供导航/旧路径使用。 */
+  connectionsCatalog: '/system-settings/catalog',
   keys: '/keys',
   logs: '/logs',
   logsRequests: '/logs/requests',

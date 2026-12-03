@@ -55,7 +55,7 @@ const legacyExactRoutes: Record<string, string> = {
 // Old settings tabs -> existing settings sections. Only fields that still exist.
 const legacySettingsTabs: Record<string, string> = {
   operation: '/system-settings/operations/behavior',
-  chats: '/system-settings/content/chat',
+  chats: '/system-settings/site/system-info',
   models: '/system-settings/models/global',
   performance: '/system-settings/operations/performance',
   system: '/system-settings/site/system-info',

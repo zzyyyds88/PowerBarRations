@@ -286,8 +286,9 @@ it('surfaces referenced lanes and a routing link when model removal is blocked',
 
   expect(await screen.findByText('alpha')).toBeVisible()
   expect(screen.getByText('m-1')).toBeVisible()
-  expect(
-    screen.getByRole('link', { name: 'Routing & Failover' })
-  ).toHaveAttribute('href', '/routes')
+  expect(screen.getByRole('link', { name: 'Routing' })).toHaveAttribute(
+    'href',
+    '/routes'
+  )
   expect(post).toHaveBeenCalled()
 })

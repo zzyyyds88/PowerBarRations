@@ -92,7 +92,7 @@ describe('console sidebar visibility', () => {
     expect(visible).toContain('/overview')
     expect(visible).toContain('/keys')
     expect(visible).toContain('/connections/channels')
-    expect(visible).toContain('/system-settings/models/catalog')
+    expect(visible).toContain('/system-settings/catalog')
     expect(visible).toContain('/system-settings/site')
   })
 
@@ -104,7 +104,7 @@ describe('console sidebar visibility', () => {
     expect(visible).not.toContain('/logs/requests')
     // Admin destinations remain reachable.
     expect(visible).toContain('/connections/channels')
-    expect(visible).toContain('/system-settings/models/catalog')
+    expect(visible).toContain('/system-settings/catalog')
     expect(visible).toContain('/routes')
   })
 
@@ -114,7 +114,7 @@ describe('console sidebar visibility', () => {
     })
     const channelUrls = urls(channelOff.result.current)
     expect(channelUrls).not.toContain('/connections/channels')
-    expect(channelUrls).toContain('/system-settings/models/catalog')
+    expect(channelUrls).toContain('/system-settings/catalog')
     expect(channelUrls).toContain('/routes')
 
     const modelsOff = sidebarFor({
@@ -122,7 +122,7 @@ describe('console sidebar visibility', () => {
     })
     const modelUrls = urls(modelsOff.result.current)
     expect(modelUrls).toContain('/connections/channels')
-    expect(modelUrls).not.toContain('/system-settings/models/catalog')
+    expect(modelUrls).not.toContain('/system-settings/catalog')
     expect(modelUrls).not.toContain('/routes')
   })
 

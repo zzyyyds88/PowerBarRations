@@ -51,7 +51,7 @@ const logTypeSearchSchema = z
   }, z.array(z.enum(logTypeValues)).optional())
   .catch([])
 
-// 模型目录现在渲染在系统设置内（/system-settings/models/catalog）：
+// 模型目录是系统设置的独立子项（/system-settings/catalog）：
 // 表格仍把页码与筛选写进 URL，命令面板也用它做「按模型直达」。
 export const consoleModelsSearchSchema = z.object({
   page: z.number().optional().catch(1),

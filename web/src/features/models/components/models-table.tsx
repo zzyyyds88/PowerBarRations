@@ -100,7 +100,8 @@ export function ModelsTable() {
       model.id > 0 ? `metadata:${model.id}` : `channel:${model.model_name}`,
     columns,
     totalCount,
-    // 列集合已收敛为四列；description 与 tags 默认可见，无遗留隐藏列。
+    // 列集合保持完整（上下文窗口是可编辑档案的一部分）；不压列宽、不钉列，
+    // 窄屏交给横向滚动，避免把列挤成 30px 的窄条。
     initialColumnVisibility: {},
     columnFilters,
     pagination,
@@ -136,11 +137,10 @@ export function ModelsTable() {
       }
       skeletonKeyPrefix='model-skeleton'
       applyHeaderSize
-      wrap
-      pinnedColumns={[
-        { columnId: 'model_name', side: 'left' },
-        { columnId: 'actions', side: 'right' },
-      ]}
+      // 不启用 wrap：列宽有明确 size/minSize，交给横向滚动而不是把 9 列压成
+      // 30px 的窄条（窄屏/缩放时表格会“变形”）。
+      // 也不钉左右列：固定列在横向溢出时会盖住中间的 BOUND CHANNELS 等列，
+      // 看起来像错位；普通横向滚动能保证表头与单元格始终对齐。
       toolbarProps={{
         searchPlaceholder: t('Filter by model name...'),
         searchDebounceMs: 500,

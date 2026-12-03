@@ -412,7 +412,13 @@ export function SystemTasksPanel() {
 
   return (
     <section className='bg-card overflow-hidden rounded-lg border shadow-xs'>
-      <div className='flex flex-wrap items-center justify-end gap-3 border-b px-4 py-2.5 sm:px-5'>
+      <div className='flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5 sm:px-5'>
+        <div className='min-w-0'>
+          <h4 className='text-sm font-medium'>{t('Active Tasks')}</h4>
+          <p className='text-muted-foreground mt-0.5 text-xs'>
+            {t('Tasks currently pending or running.')}
+          </p>
+        </div>
         <div className='flex shrink-0 items-center gap-3'>
           <span
             className='text-muted-foreground inline-flex items-center gap-1.5 text-xs max-sm:hidden'
@@ -431,6 +437,7 @@ export function SystemTasksPanel() {
                 })
               : t('Live refresh pauses when no task is running')}
           </span>
+          <Badge variant='outline'>{activeTasks.length}</Badge>
           <Button
             type='button'
             variant='outline'
@@ -488,15 +495,6 @@ export function SystemTasksPanel() {
         {!loading && !tasksQuery.isError && !(tasks.length === 0) && (
           <div className='space-y-4 p-4 sm:p-5'>
             <div>
-              <div className='mb-2 flex items-center justify-between gap-3'>
-                <div>
-                  <h4 className='text-sm font-medium'>{t('Active Tasks')}</h4>
-                  <p className='text-muted-foreground mt-0.5 text-xs'>
-                    {t('Tasks currently pending or running.')}
-                  </p>
-                </div>
-                <Badge variant='outline'>{activeTasks.length}</Badge>
-              </div>
               {activeTasks.length > 0 ? (
                 <SystemTasksTable tasks={activeTasks} />
               ) : (

@@ -350,7 +350,7 @@ export function DataTableBulkActions<TData>({
                     search={{}}
                     className='mt-3 inline-block font-medium underline underline-offset-2'
                   >
-                    {t('Routing & Failover')}
+                    {t('Routing')}
                   </Link>
                 )}
               </AlertDescription>

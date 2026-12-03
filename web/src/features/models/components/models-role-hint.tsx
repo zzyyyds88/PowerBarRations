@@ -28,9 +28,9 @@ export function ModelsRoleHint() {
   const { t } = useTranslation()
 
   return (
-    <Alert className='border-sky-200 bg-sky-50 text-sky-900 dark:border-sky-500/40 dark:bg-sky-500/10 dark:text-sky-50'>
+    <Alert className='pbr-tile pbr-tone-info text-[var(--tone-info-text)]'>
       <Info className='size-4' aria-hidden='true' />
-      <AlertDescription className='flex flex-wrap items-center gap-x-1 gap-y-0.5'>
+      <AlertDescription className='flex flex-wrap items-center gap-x-1 gap-y-0.5 text-current'>
         <span>
           {t(
             'This page only maintains model metadata. Callability is configured in'
@@ -48,7 +48,7 @@ export function ModelsRoleHint() {
           search={{}}
           className='font-medium underline underline-offset-2'
         >
-          {t('Routing & Failover')}
+          {t('Routing')}
         </Link>
         <span>.</span>
       </AlertDescription>

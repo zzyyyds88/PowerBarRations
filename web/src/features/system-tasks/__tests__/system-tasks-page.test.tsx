@@ -81,8 +81,9 @@ test('splits active and historical tasks into separate sections', async () => {
 
   renderPage()
 
-  expect(await screen.findByText('Active Tasks')).toBeVisible()
-  expect(screen.getByText('Task History')).toBeVisible()
+  // 「Active Tasks」现在是常驻头部（刷新按钮同行）；用历史区等待数据落地。
+  expect(await screen.findByText('Task History')).toBeVisible()
+  expect(screen.getByText('Active Tasks')).toBeVisible()
   expect(screen.getByText('40%')).toBeVisible()
 })
 
