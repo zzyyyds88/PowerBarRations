@@ -46,14 +46,14 @@ func xAIStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	helper.SetEventStreamHeaders(c)
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
-		if msg, isErr := helper.IsUpstreamErrorFrame([]byte(data)); isErr {
+		if msg, status, isErr := helper.IsUpstreamErrorFrameWithStatus([]byte(data)); isErr {
 			// 流内错误帧：提交前按成员级拒绝换成员；提交后必须返回错误如实
 			// 记 failed_after_commit（ADR 0016 D3、routing-spec §4.4）。
 			if helper.StreamCommitted(c) {
 				helper.MarkStreamReject(c, msg)
 				streamErr = types.NewError(fmt.Errorf("xai stream error: %s", msg), types.ErrorCodeBadResponseBody)
 			} else {
-				streamErr = helper.NewUpstreamStreamRejectError(msg)
+				streamErr = helper.NewUpstreamStreamError(msg, status)
 			}
 			sr.Stop(streamErr)
 			return

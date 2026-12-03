@@ -79,14 +79,16 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	// streamRejectMsg 非空 = 提交前收到流内 error 帧（routing-spec §4.4）：
 	// 该帧不转发给客户端，本次尝试按成员级拒绝失败（upstream_reject）。
 	var streamRejectMsg string
+	var streamRejectStatus int
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
-		if msg, isErr := helper.IsUpstreamErrorFrame([]byte(data)); isErr {
+		if msg, status, isErr := helper.IsUpstreamErrorFrameWithStatus([]byte(data)); isErr {
 			if !helper.StreamCommitted(c) {
 				// 提交前：不转发该帧（含 response.failed + response.error，以及
 				// type=error / upstream_error / 非空 error 对象），交车道换下一成员。
 				streamRejectMsg = msg
-				sr.Stop(helper.NewUpstreamStreamRejectError(msg))
+				streamRejectStatus = status
+				sr.Stop(helper.NewUpstreamStreamError(msg, status))
 				return
 			}
 			// 提交后：内容已交付，原样透传并如实留痕（§4.3）。
@@ -155,7 +157,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	if streamRejectMsg != "" {
 		// 提交前的成员级拒绝：本次尝试未向客户端写出任何帧，车道换下一成员。
-		return nil, helper.NewUpstreamStreamRejectError(streamRejectMsg)
+		return nil, helper.NewUpstreamStreamError(streamRejectMsg, streamRejectStatus)
 	}
 
 	// 非正常结束与零内容帧空流按真实原因分类（ADR 0013 第 4 条）。

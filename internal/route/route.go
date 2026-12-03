@@ -267,6 +267,14 @@ func Classify(err *types.NewAPIError) ErrorKind {
 	switch err.GetErrorCode() {
 	case types.ErrorCodeUpstreamReject:
 		// 流内 error 帧（提交前）由转发管道识别并以此码上报（routing-spec §4.4）。
+		// ADR 0017：帧内上游真实状态码必须参与分类——429 是上游背压、5xx/408 是
+		// 上游自身故障，都不是"这份请求被该成员拒绝"，不得进入 reject_streak。
+		switch {
+		case err.StatusCode == http.StatusTooManyRequests:
+			return KindSoftRateLimit
+		case err.StatusCode == http.StatusRequestTimeout, err.StatusCode >= 500:
+			return KindSoftTransient
+		}
 		return KindUpstreamReject
 	case types.ErrorCodeBadResponse, types.ErrorCodeBadResponseBody, types.ErrorCodeEmptyResponse,
 		types.ErrorCodeReadResponseBodyFailed:

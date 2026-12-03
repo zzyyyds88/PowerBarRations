@@ -41,6 +41,7 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 	// streamRejectMsg 非空 = 提交前收到流内 error 帧（routing-spec §4.4）：
 	// 不写任何客户端事件，本次尝试按成员级拒绝失败（upstream_reject）。
 	var streamRejectMsg string
+	var streamRejectStatus int
 	// streamFailed means a Responses-native terminal error was sent successfully.
 	// In that case the scanner stops without a transport error and the partial
 	// upstream usage remains billable.
@@ -92,11 +93,12 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 	}
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
-		if msg, isErr := helper.IsUpstreamErrorFrame([]byte(data)); isErr {
+		if msg, status, isErr := helper.IsUpstreamErrorFrameWithStatus([]byte(data)); isErr {
 			if !helper.StreamCommitted(c) {
 				// 提交前：不写客户端事件（含 response.failed），交车道换下一成员（§4.4）。
 				streamRejectMsg = msg
-				sr.Stop(helper.NewUpstreamStreamRejectError(msg))
+				streamRejectStatus = status
+				sr.Stop(helper.NewUpstreamStreamError(msg, status))
 				return
 			}
 			// 提交后：内容已交付，如实留痕（§4.3）；按 Responses 协议写失败终态
@@ -180,7 +182,7 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 	})
 	if streamRejectMsg != "" {
 		// 提交前的成员级拒绝：本次尝试未向客户端写出任何帧。
-		return nil, helper.NewUpstreamStreamRejectError(streamRejectMsg)
+		return nil, helper.NewUpstreamStreamError(streamRejectMsg, streamRejectStatus)
 	}
 	if streamErr != nil {
 		// 保留已解析的 usage 供记账/排障；失败语义由错误本身表达。

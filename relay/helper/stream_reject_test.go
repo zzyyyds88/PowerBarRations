@@ -225,4 +225,47 @@ func TestEmptyStreamErrorClassification(t *testing.T) {
 	assert.True(t, route.ShouldSwitchMember(route.Classify(err)))
 }
 
+// 流内错误帧的上游状态码提取（ADR 0017 / routing-spec §4.4）。
+func TestIsUpstreamErrorFrameWithStatus(t *testing.T) {
+	cases := []struct {
+		name       string
+		data       string
+		wantMsg    string
+		wantStatus int
+	}{
+		{"顶层 status", `{"type":"error","status":429,"message":"slow down"}`, "slow down", 429},
+		{"error.code 数字", `{"error":{"code":500,"message":"boom"}}`, "boom", 500},
+		{"error.code 三位字符串", `{"error":{"code":"503","message":"unavailable"}}`, "unavailable", 503},
+		{"报文前缀", `{"error":{"message":"500: {\"message\":\"transient\"}"}}`, `500: {"message":"transient"}`, 500},
+		{"业务码不认", `{"error":{"code":"10013","message":"SCNet transient parameter rejection"}}`, "SCNet transient parameter rejection", 0},
+		{"内容审查无状态码", `{"error":{"message":"blocked","code":"data_inspection_failed"}}`, "blocked", 0},
+		{"Responses response.error.status", `{"type":"response.failed","response":{"error":{"status":502,"message":"bad gateway"}}}`, "bad gateway", 502},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			msg, status, isErr := IsUpstreamErrorFrameWithStatus([]byte(tc.data))
+			require.True(t, isErr)
+			assert.Equal(t, tc.wantMsg, msg)
+			assert.Equal(t, tc.wantStatus, status)
+		})
+	}
+
+	// 非错误帧不返回状态码。
+	_, status, isErr := IsUpstreamErrorFrameWithStatus([]byte(`{"choices":[]}`))
+	assert.False(t, isErr)
+	assert.Zero(t, status)
+}
+
+// 构造器必须保留上游真实状态码；取不到时回落 400，维持旧的保守语义。
+func TestNewUpstreamStreamErrorKeepsStatus(t *testing.T) {
+	err := NewUpstreamStreamError("boom", http.StatusTooManyRequests)
+	require.NotNil(t, err)
+	assert.Equal(t, types.ErrorCodeUpstreamReject, err.GetErrorCode())
+	assert.Equal(t, http.StatusTooManyRequests, err.StatusCode)
+
+	fallback := NewUpstreamStreamError("blocked", 0)
+	assert.Equal(t, http.StatusBadRequest, fallback.StatusCode)
+	assert.Equal(t, types.ErrorCodeUpstreamReject, fallback.GetErrorCode())
+}
+
 func strPtr(s string) *string { return &s }

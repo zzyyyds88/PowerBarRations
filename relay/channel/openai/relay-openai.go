@@ -147,17 +147,19 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	// streamRejectMsg 非空 = 在**提交前**检测到上游流内 error 帧（routing-spec §4.4）：
 	// 该帧不转发给客户端，本次尝试按成员级拒绝失败（upstream_reject），交车道换下一成员。
 	var streamRejectMsg string
+	var streamRejectStatus int
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		if lastStreamData != "" {
-			if msg, isErr := helper.IsUpstreamErrorFrame([]byte(lastStreamData)); isErr {
+			if msg, status, isErr := helper.IsUpstreamErrorFrameWithStatus([]byte(lastStreamData)); isErr {
 				if helper.StreamCommitted(c) {
 					// 已提交（内容已交付给客户端）：照常转发，只如实留痕（§4.3/§4.4）。
 					helper.MarkStreamReject(c, msg)
 				} else {
 					// 提交前：不转发该帧，立即中止本次尝试，由车道换成员重试。
 					streamRejectMsg = msg
-					sr.Stop(helper.NewUpstreamStreamRejectError(msg))
+					streamRejectStatus = status
+					sr.Stop(helper.NewUpstreamStreamError(msg, status))
 					return
 				}
 			}
@@ -183,18 +185,19 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	// 最后一帧也要过一遍流内错误帧判定：错误帧作为**唯一帧**或**末帧**到达时，
 	// 回调里没有"下一帧"来触发转发路径，只能在这里检出（routing-spec §4.4）。
 	if streamRejectMsg == "" && lastStreamData != "" {
-		if msg, isErr := helper.IsUpstreamErrorFrame([]byte(lastStreamData)); isErr {
+		if msg, status, isErr := helper.IsUpstreamErrorFrameWithStatus([]byte(lastStreamData)); isErr {
 			if helper.StreamCommitted(c) {
 				helper.MarkStreamReject(c, msg)
 			} else {
 				streamRejectMsg = msg
+				streamRejectStatus = status
 			}
 		}
 	}
 	if streamRejectMsg != "" {
 		// 成员级拒绝：不写冷却、不计熔断分；由 controller 的选路循环换下一成员
 		// （routing-spec §4.1）。全部成员都拒绝时，本错误原样交回客户端（§4.2 例外）。
-		return nil, helper.NewUpstreamStreamRejectError(streamRejectMsg)
+		return nil, helper.NewUpstreamStreamError(streamRejectMsg, streamRejectStatus)
 	}
 
 	// 非正常结束（超时/取消/读流失败）与零内容帧空流都必须按真实原因分类
