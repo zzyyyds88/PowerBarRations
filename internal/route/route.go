@@ -303,8 +303,12 @@ func Classify(err *types.NewAPIError) ErrorKind {
 		// 402：欠费（未命中关键词时的兜底），按额度问题处理，不反复撞墙。
 		return KindHardQuota
 	case code == http.StatusRequestEntityTooLarge:
-		// 413：请求过大，同一份请求体重打必然失败；是请求本身的问题。
-		return KindClientError
+		// 413：请求体超过**该成员上游**的体积上限。上限是各成员自己的配置
+		// （例如上游网关的 server.max_body_mb），同一份请求换一条腿可能就能过，
+		// 因此按成员级拒绝换成员，而不是当成"请求本身不合法"直接中断整条链路。
+		// 成员处理正常大小的请求没有问题，不写冷却；重复的 413 也不累计
+		// reject_streak（IsRequestScopedUpstreamReject 按状态码判定）。
+		return KindUpstreamReject
 	case code == 499:
 		// 上游返回非标准 499：按坏响应处理，不得当作客户端取消。
 		// 客户端取消已由上方错误链（context.Canceled/DeadlineExceeded）判定（ADR 0016）。
@@ -363,6 +367,12 @@ func IsRequestScopedUpstreamReject(err *types.NewAPIError) bool {
 	}
 	// 424 = 上游明确拒绝重放，属于本次请求/本次重放条件，不是配置过错。
 	if err.StatusCode == http.StatusFailedDependency {
+		return true
+	}
+	// 413 = 这份请求对该成员的上游来说太大。体积上限因成员配置而异，成员处理
+	// 正常大小的请求没有问题，不属于"连续被拒说明配置可疑"，不得累计
+	// reject_streak（routing-spec §4.1.3，2026-12-03）。
+	if err.StatusCode == http.StatusRequestEntityTooLarge {
 		return true
 	}
 	msg := strings.ToLower(err.Error())

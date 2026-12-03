@@ -68,39 +68,45 @@ func TestClassifyStreamRejectCode(t *testing.T) {
 
 // 成员级拒绝不得写冷却、不得计熔断分；同一成员在本请求内不再被选中。
 func TestUpstreamRejectSwitchesMemberWithoutCooldown(t *testing.T) {
-	withFakeClock(t)
-	state := NewState(testRoute(t, "lane-reject", 2, 1))
+	// 400（内容审查/参数不支持）与 413（该成员上游体积上限）都是成员级拒绝：
+	// 换成员、不原地重试、不冷却、不计熔断分（routing-spec §4.1）。
+	for _, status := range []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			withFakeClock(t)
+			state := NewState(testRoute(t, "lane-reject", 2, 1))
 
-	first, _, ok := state.Next(nil)
-	require.True(t, ok)
-	require.Equal(t, "channel-a", memberName(first))
+			first, _, ok := state.Next(nil)
+			require.True(t, ok)
+			require.Equal(t, "channel-a", memberName(first))
 
-	second, _, ok := state.Next(apiError(http.StatusBadRequest, "", false))
-	require.True(t, ok, "成员级拒绝必须换下一成员")
-	assert.Equal(t, "channel-b", memberName(second))
+			second, _, ok := state.Next(apiError(status, "", false))
+			require.True(t, ok, "成员级拒绝必须换下一成员")
+			assert.Equal(t, "channel-b", memberName(second))
 
-	// 不冷却、不计分：留痕仍在（供排障），但熔断计分与冷却条目必须为零。
-	key := memberKeyOf(first)
-	var score, consecutive float64
-	var lastKind ErrorKind
-	var hasCooldown bool
-	state.Runtime.withLock(func() {
-		_, hasCooldown = state.Runtime.Cooldowns[key]
-		if c := state.Runtime.Circuits[key]; c != nil {
-			score = c.Score
-			consecutive = float64(c.ConsecutiveFailures)
-			lastKind = c.LastErrorKind
-		}
-	})
-	assert.False(t, hasCooldown, "成员级拒绝不得写冷却")
-	assert.Zero(t, score, "成员级拒绝不得计入熔断分")
-	assert.Zero(t, consecutive, "成员级拒绝不得计入连续失败")
-	assert.Equal(t, KindUpstreamReject, lastKind, "留痕仍要记，供排障")
+			// 不冷却、不计分：留痕仍在（供排障），但熔断计分与冷却条目必须为零。
+			key := memberKeyOf(first)
+			var score, consecutive float64
+			var lastKind ErrorKind
+			var hasCooldown bool
+			state.Runtime.withLock(func() {
+				_, hasCooldown = state.Runtime.Cooldowns[key]
+				if c := state.Runtime.Circuits[key]; c != nil {
+					score = c.Score
+					consecutive = float64(c.ConsecutiveFailures)
+					lastKind = c.LastErrorKind
+				}
+			})
+			assert.False(t, hasCooldown, "成员级拒绝不得写冷却")
+			assert.Zero(t, score, "成员级拒绝不得计入熔断分")
+			assert.Zero(t, consecutive, "成员级拒绝不得计入连续失败")
+			assert.Equal(t, KindUpstreamReject, lastKind, "留痕仍要记，供排障")
 
-	// 被拒绝的成员在本请求内不再被选中：第二个成员也失败后，请求应报"无可用"
-	// （若拒绝会冷却失效、A 又被选中，这里会拿到 A 而不是 false）。
-	_, _, ok = state.Next(apiError(http.StatusInternalServerError, "", false))
-	assert.False(t, ok, "被拒绝成员本请求内不得再被选中")
+			// 被拒绝的成员在本请求内不再被选中：第二个成员也失败后，请求应报"无可用"
+			// （若拒绝会冷却失效、A 又被选中，这里会拿到 A 而不是 false）。
+			_, _, ok = state.Next(apiError(http.StatusInternalServerError, "", false))
+			assert.False(t, ok, "被拒绝成员本请求内不得再被选中")
+		})
+	}
 }
 
 // 全部成员都拒绝：尝试链走完即"无可用"，由调用方按 §4.2 例外把最后一次上游错误返回。

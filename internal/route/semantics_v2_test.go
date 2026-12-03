@@ -28,7 +28,9 @@ func TestClassifyNewStatusCodes(t *testing.T) {
 		want   ErrorKind
 	}{
 		{http.StatusPaymentRequired, KindHardQuota},
-		{http.StatusRequestEntityTooLarge, KindClientError},
+		// 413 的上限属于各成员上游的配置，换成员可能就过：按成员级拒绝处理，
+		// 不冷却、不原地重试（routing-spec §4.1，2026-12-03）。
+		{http.StatusRequestEntityTooLarge, KindUpstreamReject},
 		{http.StatusUnavailableForLegalReasons, KindUpstreamReject},
 		// ADR 0016：上游返回的非标准 499 是坏响应，不是客户端取消；
 		// 客户端取消由错误链里的 context.Canceled 判定。
@@ -37,6 +39,20 @@ func TestClassifyNewStatusCodes(t *testing.T) {
 	for _, tc := range cases {
 		assert.Equal(t, tc.want, Classify(apiError(tc.status, "", false)), "status=%d", tc.status)
 	}
+}
+
+// 上游 413 只说明"这份请求对该成员的体积上限来说太大"：必须换成员，
+// 但不得原地重试、不得冷却，也不得累计 reject_streak（routing-spec §4.1）。
+func TestUpstream413RejectsMemberWithoutCooldown(t *testing.T) {
+	err := apiError(http.StatusRequestEntityTooLarge, "", false)
+	assert.Equal(t, KindUpstreamReject, Classify(err))
+	assert.True(t, ShouldSwitchMember(KindUpstreamReject))
+	assert.False(t, ShouldRetrySameMember(KindUpstreamReject))
+	assert.True(t, IsRequestScopedUpstreamReject(err), "413 属于本次请求，不累计连续拒绝")
+
+	// 我方中间件产生的 413 带 skipRetry，仍是 client_error：请求在网关入口就被拒绝了。
+	local := apiError(http.StatusRequestEntityTooLarge, "", true)
+	assert.Equal(t, KindClientError, Classify(local))
 }
 
 // 我方构造的坏请求（skipRetry）必须优先于错误码判定：否则 BadResponse 这类
