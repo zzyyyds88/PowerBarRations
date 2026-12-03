@@ -102,7 +102,6 @@ export function RequestLogsExportMenu(props: RequestLogsExportMenuProps) {
           <Button
             type='button'
             variant='outline'
-            size='sm'
             disabled={exporting !== null}
             aria-busy={exporting !== null}
           />

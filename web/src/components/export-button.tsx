@@ -49,7 +49,6 @@ export function ExportCsvButton(props: ExportCsvButtonProps) {
     <Button
       type='button'
       variant='outline'
-      size='sm'
       disabled={isExporting || props.disabled === true}
       aria-busy={isExporting}
       onClick={() => {
