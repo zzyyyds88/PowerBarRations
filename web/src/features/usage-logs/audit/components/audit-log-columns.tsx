@@ -51,62 +51,54 @@ export function useAuditLogColumns(
       },
     ]
     if (!accessOnly) {
-      columns.push(
-        {
-          accessorKey: 'username',
-          header: t('Username'),
-          size: 80,
-          meta: { label: t('Username') },
+      columns.push({
+        id: 'event',
+        header: t('Event'),
+        size: 150,
+        accessorFn: (entry) => {
+          const detail = buildAuditDetails(entry, t)
+          return [detail.summary, detail.operation?.description]
+            .filter(Boolean)
+            .join(' · ')
         },
-        {
-          id: 'event',
-          header: t('Event'),
-          size: 150,
-          accessorFn: (entry) => {
-            const detail = buildAuditDetails(entry, t)
-            return [detail.summary, detail.operation?.description]
-              .filter(Boolean)
-              .join(' · ')
-          },
-          cell: ({ row, getValue }) => {
-            const operation = buildAuditDetails(row.original, t).operation
-            if (!operation) {
-              return (
-                <TruncatedCell className='max-w-[12rem]'>
-                  {getValue<string>()}
-                </TruncatedCell>
-              )
-            }
+        cell: ({ row, getValue }) => {
+          const operation = buildAuditDetails(row.original, t).operation
+          if (!operation) {
             return (
-              <div className='min-w-0 space-y-1'>
-                <div className='flex min-w-0 items-baseline gap-1'>
-                  <TruncatedCell
-                    className='min-w-0 font-medium'
-                    tooltipContent={operation.summary}
-                  >
-                    {operation.headline}
-                  </TruncatedCell>
-                  {operation.identifier && (
-                    <span className='shrink-0 whitespace-nowrap'>
-                      {operation.identifier}
-                    </span>
-                  )}
-                </div>
-                {operation.description && (
-                  <TruncatedCell
-                    className='text-muted-foreground'
-                    contentClassName='line-clamp-2 whitespace-normal break-words'
-                    tooltipContent={operation.description}
-                  >
-                    {operation.description}
-                  </TruncatedCell>
+              <TruncatedCell className='max-w-[12rem]'>
+                {getValue<string>()}
+              </TruncatedCell>
+            )
+          }
+          return (
+            <div className='min-w-0 space-y-1'>
+              <div className='flex min-w-0 items-baseline gap-1'>
+                <TruncatedCell
+                  className='min-w-0 font-medium'
+                  tooltipContent={operation.summary}
+                >
+                  {operation.headline}
+                </TruncatedCell>
+                {operation.identifier && (
+                  <span className='shrink-0 whitespace-nowrap'>
+                    {operation.identifier}
+                  </span>
                 )}
               </div>
-            )
-          },
-          meta: { label: t('Event') },
-        }
-      )
+              {operation.description && (
+                <TruncatedCell
+                  className='text-muted-foreground'
+                  contentClassName='line-clamp-2 whitespace-normal break-words'
+                  tooltipContent={operation.description}
+                >
+                  {operation.description}
+                </TruncatedCell>
+              )}
+            </div>
+          )
+        },
+        meta: { label: t('Event') },
+      })
     }
     columns.push(
       {

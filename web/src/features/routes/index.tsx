@@ -334,33 +334,38 @@ export function Routes(
         description={t(
           'Route keys, their ordered fallback chains and shared chains.'
         )}
-        actions={
-          <div className='flex items-center gap-2'>
-            <Button
-              size='sm'
-              variant='outline'
-              onClick={() => void refresh()}
-              disabled={modelsQuery.isFetching || lanesQuery.isFetching}
-            >
-              <RefreshCw
-                className={cn(
-                  'size-4',
-                  (modelsQuery.isFetching || lanesQuery.isFetching) &&
-                    'animate-spin'
-                )}
-              />
-              {t('Refresh')}
-            </Button>
-            <Button size='sm' onClick={() => openNewLane()}>
-              <Plus className='size-4' />
-              {t('New lane')}
-            </Button>
-          </div>
-        }
         fixedContent
-        stackActionsOnMobile
       >
         <div className='flex h-full min-h-0 flex-col'>
+          {/* 页面动作与车道计数同一行：标题块移除后不再单独拉一条空操作带。 */}
+          <div className='mb-3 flex flex-wrap items-center justify-between gap-2'>
+            <span className='text-muted-foreground text-xs'>
+              {modelsQuery.isSuccess && models.length > 0
+                ? `${models.length} ${t('Lanes')} · ${t('Drag to reorder')}`
+                : null}
+            </span>
+            <div className='flex items-center gap-2'>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => void refresh()}
+                disabled={modelsQuery.isFetching || lanesQuery.isFetching}
+              >
+                <RefreshCw
+                  className={cn(
+                    'size-4',
+                    (modelsQuery.isFetching || lanesQuery.isFetching) &&
+                      'animate-spin'
+                  )}
+                />
+                {t('Refresh')}
+              </Button>
+              <Button size='sm' onClick={() => openNewLane()}>
+                <Plus className='size-4' />
+                {t('New lane')}
+              </Button>
+            </div>
+          </div>
           {lanesQuery.isError && (
             <div className='border-destructive/40 bg-destructive/5 text-destructive mb-3 flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs'>
               <span>{t('Failed to load lane member order')}</span>

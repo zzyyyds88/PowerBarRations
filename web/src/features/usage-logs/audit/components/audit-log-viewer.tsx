@@ -121,15 +121,15 @@ export function AuditLogViewer(props: {
         density='compact'
         toolbar={
           <div className='shrink-0 space-y-2'>
-            {!props.accessOnly && (
-              <div className='flex flex-wrap items-center justify-end gap-2'>
-                <AuditExportButton
-                  filters={filters}
-                  disabled={invalidRange || !canQuery}
-                />
-              </div>
-            )}
             <AuditLogFilterBar
+              actions={
+                props.accessOnly ? undefined : (
+                  <AuditExportButton
+                    filters={filters}
+                    disabled={invalidRange || !canQuery}
+                  />
+                )
+              }
               table={table}
               filters={filters}
               onChange={update}

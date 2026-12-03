@@ -35,7 +35,7 @@ PBR 把两者都平铺出来——左列所有车道，右列所有用到的成�
 */
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { RefreshCw, Waypoints } from 'lucide-react'
+import { RefreshCw, Waypoints, Zap } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -83,7 +83,7 @@ export interface LiveRoutingStatsRange {
 
 function LiveRoutingSkeleton() {
   return (
-    <div className='grid gap-4 lg:grid-cols-[minmax(220px,260px)_112px_minmax(0,1fr)] lg:gap-8'>
+    <div className='grid gap-4 lg:grid-cols-[minmax(220px,260px)_minmax(96px,1fr)_minmax(0,30rem)] lg:gap-8'>
       <div className='flex flex-col gap-2'>
         {['one', 'two', 'three', 'four'].map((key) => (
           <Skeleton key={key} className='h-[52px] rounded-lg' />
@@ -280,15 +280,40 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   // 恢复动作只有一个入口（2026-12-02 用户裁决）：探活成功后按 routing-spec §5.4
   // 自动清冷却/熔断，所以不再单独提供「清除冷却熔断」按钮，也不把它留在路由管理页。
   const probe = useMutation({
-    mutationFn: (lane: string) => probePBRLane(lane),
+    // 运行态按渠道共享（2026-12-03 用户裁决）：探活是全局动作，按钮只放一次。
+    // 成员集合相同的车道共用同一批渠道，只派一条代表车道探活，避免重复打上游。
+    mutationFn: async () => {
+      const probedSets = new Set<string>()
+      const busy = new Set<string>()
+      let probed = 0
+      let cleared = 0
+      for (const bundle of bundles) {
+        const setKey = [...bundle.keys].sort().join('\u001f')
+        if (probedSets.has(setKey)) continue
+        probedSets.add(setKey)
+        const result = await probePBRLane(bundle.lanes[0])
+        probed += result.probed
+        cleared += result.penalty_cleared?.members ?? 0
+        for (const name of result.penalty_cleared?.probe_busy_lanes ?? []) {
+          busy.add(name)
+        }
+      }
+      return { probed, cleared, busy: [...busy] }
+    },
     onSuccess: async (result) => {
-      const cleared = result.penalty_cleared?.members ?? 0
       toast.success(
         t('Probed {{probed}} members; cleared penalties on {{cleared}}.', {
           probed: result.probed,
-          cleared,
+          cleared: result.cleared,
         })
       )
+      if (result.busy.length > 0) {
+        toast.warning(
+          t('{{count}} lane(s) were already probing and were skipped.', {
+            count: result.busy.length,
+          })
+        )
+      }
       await lanesQuery.refetch()
     },
     onError: (error: unknown) => {
@@ -327,6 +352,24 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
               {flatRows.length} {t('Members')}
             </span>
           )}
+          {lanes.length > 0 && (
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              className='ms-auto'
+              disabled={probe.isPending}
+              title={t(
+                'Probe every member; a successful probe clears its cooldown and circuit.'
+              )}
+              onClick={() => probe.mutate()}
+            >
+              <Zap
+                className={cn('size-3.5', probe.isPending && 'animate-pulse')}
+              />
+              {t('Probe now')}
+            </Button>
+          )}
         </div>
       </header>
 
@@ -364,7 +407,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
            */
           <div
             ref={containerRef}
-            className='relative grid gap-4 lg:grid-cols-[minmax(220px,260px)_112px_minmax(0,1fr)] lg:items-center lg:gap-8'
+            className='relative grid gap-4 lg:grid-cols-[minmax(220px,260px)_minmax(96px,1fr)_minmax(0,30rem)] lg:items-center lg:gap-8'
           >
             <div className='relative z-10 min-w-0 lg:self-center'>
               <LiveRoutingLanes
@@ -373,8 +416,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
                 statsByLane={statsByLane}
                 speedByChannel={speed.byChannel}
                 accents={accents}
-                probingLane={probe.isPending ? probe.variables : undefined}
-                onProbe={(lane) => probe.mutate(lane)}
                 registerRef={registerLaneRef}
               />
             </div>
@@ -398,8 +439,8 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
               </div>
             </div>
 
-            {/* 成员列收窄并右对齐，给网关到成员的连线留出横向走廊。 */}
-            <div className='relative z-10 min-w-0 lg:ml-auto lg:w-[30rem]'>
+            {/* 成员列固定在网格末列；网关列吃掉剩余空间以保持视觉居中。 */}
+            <div className='relative z-10 min-w-0'>
               <div className='mb-2 flex items-center justify-between gap-2'>
                 <span className='text-muted-foreground text-[11px]'>
                   {flatRows.length} {t('Members')}

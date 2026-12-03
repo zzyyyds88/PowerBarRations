@@ -114,21 +114,24 @@ function SettingsPageFrame(props: SettingsPageFrameProps) {
     >
       <ConsolePage
         title={props.title}
-        actions={
-          <div className='flex flex-wrap items-center justify-end gap-2'>
-            {/* 页面壳不再渲染标题：保存状态挂在操作条里，不掉功能。 */}
-            <span
-              ref={setTitleStatusContainer}
-              className='inline-flex min-w-0 shrink-0 items-center'
-            />
-            <div
-              ref={setActionsContainer}
-              className='flex flex-wrap items-center justify-end gap-2'
-            />
+        // 标题块已移除：分节导航与保存/重置同一行靠右，不再单独占一条操作带。
+        tabs={
+          <div className='flex flex-wrap items-end justify-between gap-3'>
+            <div className='min-w-0 flex-1'>
+              <SettingsSectionTabs />
+            </div>
+            <div className='flex shrink-0 flex-wrap items-center justify-end gap-2 pb-2'>
+              <span
+                ref={setTitleStatusContainer}
+                className='inline-flex min-w-0 shrink-0 items-center'
+              />
+              <div
+                ref={setActionsContainer}
+                className='flex flex-wrap items-center justify-end gap-2'
+              />
+            </div>
           </div>
         }
-        stackActionsOnMobile={false}
-        tabs={<SettingsSectionTabs />}
       >
         <div className='flex h-full min-h-0 w-full flex-col gap-4'>
           {props.children}

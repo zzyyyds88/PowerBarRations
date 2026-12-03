@@ -480,20 +480,20 @@ it('a failed history query exposes retry and no empty history claim', async () =
   expect(await screen.findByText('No records')).toBeVisible()
 })
 
-it('administrator scope uses the admin endpoint and exposes the username filter', async () => {
+it('administrator scope uses the admin endpoint without a single-user username filter', async () => {
   const get = vi.spyOn(api, 'get').mockResolvedValue({
     data: { items: [], total: 0 },
   })
   renderViewer('all')
-  await userEvent.click(screen.getByRole('button', { name: 'Expand' }))
-  fireEvent.change(screen.getByLabelText('Username'), {
-    target: { value: 'alice' },
-  })
   await waitFor(() =>
-    expect(get).toHaveBeenLastCalledWith('/api/console/audit', {
-      params: expect.objectContaining({ username: 'alice' }),
-    })
+    expect(get).toHaveBeenCalledWith('/api/console/audit', expect.anything())
   )
+  // PBR 是单用户网关，审计里没有第二个用户名可筛、也没有可展示的 username 列。
+  expect(
+    screen.queryByRole('columnheader', { name: 'Username' })
+  ).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+  expect(screen.queryByText('Username')).not.toBeInTheDocument()
 })
 
 it('changing rows per page resets pagination and sends the selected page size', async () => {
@@ -632,7 +632,7 @@ it('clears cached records and open details when the admin audit endpoint denies 
   })
   client.setQueryData(['audit', 99, 'all'], { items: ['separate-session'] })
   renderConsolePage(<AuditLogs />, { path: '/logs/audit', client })
-  await screen.findByText('other-account')
+  await screen.findByText('PUT')
   await userEvent.click(screen.getByRole('button', { name: 'Details' }))
   expect(
     await screen.findByRole('dialog', { name: 'Log Details' })
@@ -649,7 +649,7 @@ it('clears cached records and open details when the admin audit endpoint denies 
       client.getQueriesData({ queryKey: ['audit', 1, 'all'] })
     ).toHaveLength(0)
   )
-  expect(screen.queryByText('other-account')).not.toBeInTheDocument()
+  expect(screen.queryByText('PUT')).not.toBeInTheDocument()
   // 其它会话的缓存不受影响。
   expect(client.getQueryData(['audit', 99, 'all'])).toEqual({
     items: ['separate-session'],

@@ -310,13 +310,15 @@ describe('实时路由卡', () => {
     // 密钥名同时出现在请求列表行与路由故事里，断言存在而非唯一。
     expect(screen.getAllByText('mock-key').length).toBeGreaterThan(0)
 
-    // 页面不提供车道切换；每行保留自己的「立即探活」。
+    // 页面不提供车道切换；探活是渠道级共享动作，只出现在卡片头部一次，
+    // 车道行不再各放一个按钮（2026-12-03 用户裁决）。
+    expect(screen.getAllByRole('button', { name: 'Probe now' })).toHaveLength(1)
     const laneRow = document.querySelector(
       '[data-lane-row="lane-a"]'
     ) as HTMLElement
     expect(
-      within(laneRow).getByRole('button', { name: 'Probe now' })
-    ).toBeInTheDocument()
+      within(laneRow).queryByRole('button', { name: 'Probe now' })
+    ).toBeNull()
   })
 
   it('shows the empty state when no lanes exist', async () => {
@@ -329,7 +331,7 @@ describe('实时路由卡', () => {
     ).toBeInTheDocument()
   })
 
-  it('probes the selected lane from the card header', async () => {
+  it('probes one representative lane per shared member set from the header', async () => {
     stubCard()
     mockedPost.mockResolvedValue({
       data: { lane: 'lane-a', probed: 2, penalty_cleared: { members: 1 } },
@@ -339,15 +341,16 @@ describe('实时路由卡', () => {
     })
     await screen.findByText('Current member')
 
-    const laneRow = document.querySelector(
-      '[data-lane-row="lane-a"]'
-    ) as HTMLElement
+    // 渠道状态共享：lane-a（alpha+beta）与 lane-b（gamma）成员集合不同，
+    // 各探一次；集合相同的车道不会重复打上游。
     await userEvent
       .setup()
-      .click(within(laneRow).getByRole('button', { name: 'Probe now' }))
+      .click(screen.getByRole('button', { name: 'Probe now' }))
     await waitFor(() => {
       expect(mockedPost).toHaveBeenCalledWith('/api/v1/lanes/lane-a/probe')
+      expect(mockedPost).toHaveBeenCalledWith('/api/v1/lanes/lane-b/probe')
     })
+    expect(mockedPost).toHaveBeenCalledTimes(2)
   })
 
   it('renders the page title once, in the topology card header', async () => {

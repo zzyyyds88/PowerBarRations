@@ -39,18 +39,22 @@ describe('console page shell', () => {
     expect(screen.getByText('content')).toBeVisible()
   })
 
-  it('renders only a slim actions strip when actions are given', () => {
+  // 2026-12-03 用户裁决：标题块移除后，页面按钮不再由壳单独渲染一条
+  // 右对齐操作带（会撑开布局）。壳只保留 tabs rail，按钮归各页自己的工具区。
+  it('renders the tabs rail and keeps page actions out of the shell', () => {
     render(
       <ConsolePage
-        title='Channels'
-        actions={<button type='button'>New channel</button>}
+        title='System settings'
+        tabs={<nav aria-label='sections'>sections</nav>}
       >
         <p>content</p>
       </ConsolePage>
     )
 
-    expect(screen.getByRole('button', { name: 'New channel' })).toBeVisible()
-    expect(screen.queryByRole('heading', { name: 'Channels' })).toBeNull()
+    expect(screen.getByRole('navigation', { name: 'sections' })).toBeVisible()
+    expect(
+      screen.queryByRole('heading', { name: 'System settings' })
+    ).toBeNull()
   })
 
   it('drops the whole header block when headerless', () => {

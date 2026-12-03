@@ -3553,6 +3553,7 @@
     "Lane policy is unavailable right now.": "La politique de la voie est indisponible pour le moment.",
     "Showing the latest request": "Affichage de la dernière requête",
     "Probed {{probed}} members; cleared penalties on {{cleared}}.": "{{probed}} membres sondés ; pénalités effacées sur {{cleared}}.",
+    "{{count}} lane(s) were already probing and were skipped.": "{{count}} voie(s) étaient déjà en cours de test et ont été ignorées.",
     "Cleared {{count}} cooldowns and circuits.": "{{count}} refroidissements et disjonctions effacés.",
     "Total output speed": "Débit de sortie total",
     "Generation speed (tok/s)": "Vitesse de génération (tok/s)",

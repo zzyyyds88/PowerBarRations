@@ -23,7 +23,6 @@ For commercial licensing, please contact support@quantumnous.com
 图标按钮（恢复动作放在观察页，2026-12-02 裁决）。页面不提供车道切换——所有
 车道的使用路径始终同屏显示，顺序由网关到成员的连线表达。
 */
-import { Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import type { ChannelSpeedItem } from '@/features/channel-speed/api'
@@ -50,9 +49,6 @@ export interface LiveRoutingLanesProps {
   statsByLane: Map<string, LaneWindowStats>
   speedByChannel: ReadonlyMap<string, ChannelSpeedItem>
   accents: Map<string, string>
-  /** 正在探活的车道（按钮转圈，避免重复点）。 */
-  probingLane?: string
-  onProbe: (lane: string) => void
   /** 连线测量锚点：每条车道行的 DOM 元素。 */
   registerRef: (lane: string, el: HTMLDivElement | null) => void
 }
@@ -90,7 +86,6 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
             </>
           )
         }
-        const probing = props.probingLane === lane.name
         return (
           <div
             key={lane.name}
@@ -118,21 +113,6 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
                   {t('Manual')}
                 </span>
               )}
-              <button
-                type='button'
-                aria-label={t('Probe now')}
-                title={t(
-                  'Probe every member; a successful probe clears its cooldown and circuit.'
-                )}
-                disabled={probing}
-                onClick={() => props.onProbe(lane.name)}
-                className='text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded p-0.5 transition-colors focus-visible:ring-1 focus-visible:outline-none'
-              >
-                <Zap
-                  aria-hidden='true'
-                  className={cn('size-3.5', probing && 'animate-pulse')}
-                />
-              </button>
             </div>
             <div className='mt-1 flex min-w-0 items-center gap-2 text-[11px]'>
               <span className='text-muted-foreground min-w-0 flex-1 truncate'>
@@ -144,19 +124,16 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
                   {' · '}
                 </span>
                 {formatSuccessRate(stats?.successRate ?? null)}
-                {laneSpeed > 0 && (
-                  <>
-                    <span
-                      aria-hidden='true'
-                      className='text-muted-foreground/40'
-                    >
-                      {' · '}
-                    </span>
-                    <span title={t('Output speed')}>
-                      {formatTokenRate(laneSpeed)}
-                    </span>
-                  </>
-                )}
+                <span aria-hidden='true' className='text-muted-foreground/40'>
+                  {' · '}
+                </span>
+                {/* 30s 输出速率：没有采样时显式给 —，不留空白让人猜。 */}
+                <span
+                  title={t('Output speed')}
+                  data-lane-speed={formatTokenRate(laneSpeed)}
+                >
+                  {formatTokenRate(laneSpeed)}
+                </span>
               </span>
             </div>
           </div>

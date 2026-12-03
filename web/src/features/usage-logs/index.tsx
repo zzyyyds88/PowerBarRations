@@ -34,17 +34,20 @@ function UsageLogsContent() {
     <WorkspacePage
       title={t('Request logs')}
       description={t('Every model-face request, including attempt chains.')}
-      actions={
-        <div className='flex flex-wrap items-center justify-end gap-2'>
-          <RequestLogsTailSelect />
-          <RequestLogsExportMenu search={search} />
-        </div>
-      }
       fixedContent
     >
       <div className='flex h-full min-h-0 flex-col'>
         <div className='min-h-0 flex-1'>
-          <UsageLogsTable logCategory='pbr' />
+          {/* 页面动作并入筛选工具条右侧：标题块移除后不再单独占一行。 */}
+          <UsageLogsTable
+            logCategory='pbr'
+            actions={
+              <div className='flex flex-wrap items-center justify-end gap-2'>
+                <RequestLogsTailSelect />
+                <RequestLogsExportMenu search={search} />
+              </div>
+            }
+          />
         </div>
       </div>
     </WorkspacePage>

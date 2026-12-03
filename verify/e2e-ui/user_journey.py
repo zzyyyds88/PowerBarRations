@@ -883,10 +883,15 @@ def main():
               (cdp.val("location.pathname") == "/live-routing")
               and ("Live routing" in body or "实时路由" in body), cdp.val("location.pathname"))
         check("实时路由独立页渲染车道平铺", MODEL in body, body[-500:])
-        check("每条车道行有独立的「立即探活」",
-              cdp.val("(() => { const row=document.querySelector('[data-lane-row]');"
-                      " if(!row) return false;"
-                      " return !!row.querySelector('button[aria-label=\"Probe now\"], button[aria-label=\"立即探活\"]'); })()"),
+        # 2026-12-03 用户裁决：渠道状态共享，探活只在卡头出现一次，车道行不再各放按钮。
+        check("探活只在卡片头部出现一次，车道行没有单独探活",
+              cdp.val("(() => {"
+                      " const section=document.querySelector('section[aria-label=\"Live routing\"]');"
+                      " if(!section) return false;"
+                      " const buttons=[...section.querySelectorAll('button')].filter(b=>"
+                      "   (b.textContent||'').includes('Probe now') || (b.textContent||'').includes('立即探活'));"
+                      " const laneButtons=[...document.querySelectorAll('[data-lane-row] button')];"
+                      " return buttons.length===1 && laneButtons.length===0; })()"),
               body[-600:])
         # magpie 同构 map（2026-12-03）：车道全平铺 → PBR → 成员全平铺，
         # 跨网关画线；同序车道合并成线束（线头带车道色点）。
