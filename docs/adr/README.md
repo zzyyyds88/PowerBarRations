@@ -21,6 +21,7 @@
 | [0014](0014-request-resource-leases-and-route-snapshots.md) | 请求资源租约与路由快照 | 有效 |
 | [0015](0015-channel-test-unification.md) | 渠道测试路径统一 | 待实施 |
 | [0016](0016-outbound-error-contract-and-truth-layer.md) | 对外错误契约与真相层 | 有效（当前重构基线） |
+| [0017](0017-stream-error-frame-classification.md) | 流内错误帧按上游状态码分类 | 待实施 |
 
 ## 使用约定
 
