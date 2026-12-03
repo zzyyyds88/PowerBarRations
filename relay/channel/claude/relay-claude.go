@@ -79,10 +79,10 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 	// 流内错误帧（routing-spec §4.4）：共享探测器判定，先于任何写出。
 	// Anthropic 的 `event: error` 与 data 内的 `type=error` 同义——扫描器只投递
 	// `data:` 帧，因此按 data 判定即覆盖该事件；`error: null` 不算。
-	if msg, isUpstreamError := helper.IsUpstreamErrorFrame([]byte(data)); isUpstreamError {
+	if msg, status, isUpstreamError := helper.IsUpstreamErrorFrameWithStatus([]byte(data)); isUpstreamError {
 		if !helper.StreamCommitted(c) {
 			// 提交前：不转发该帧，本次尝试按成员级拒绝失败，由车道换下一成员。
-			return helper.NewUpstreamStreamRejectError(msg)
+			return helper.NewUpstreamStreamError(msg, status)
 		}
 		// 提交后：内容已交付，原样透传并如实留痕（§4.3）。Claude 客户端的
 		// 事件形态与上游完全一致（event 名取帧内 type），逐字透传即可；

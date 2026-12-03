@@ -359,7 +359,7 @@ type LaneRuntime struct {
 | `hard_auth` | 401 / 403（非欠费类）、key 失效 | 否，立即 | 是，冷却取较长档（§6） | 是 |
 | `hard_quota` | 命中欠费/额度关键词（如 `arrearage` 等，条目属部署数据）；**内置判定（2026-11-21 立，2026-12-01 补中文）**：报文含 `free-limit` / `free usage limit` / `usage limit` / `quota exceeded` / `insufficient quota` 之一，或中文 `额度已用完` / `额度不足` / `余额不足` / `账户欠费` / `欠费` / `配额已用尽` / `配额不足` 即归本类（上游免费档/配额耗尽，秒级不会自愈，不得反复撞墙） | 否，立即 | 是，冷却取较长档（§6） | 是 |
 | `config_invalid` | **成员映射与上游套餐/模型清单不匹配（2026-12-01 立）**：HTTP 400/403/404，且报文命中明确标记——`isn't included in` / `is not included in` / `model not found` / `no such model` / `model_not_found` / `does not have access to model` / `unsupported model` / `not supported by` / `模型不存在` / `不支持该模型` / `未开通该模型`（大小写不敏感）。判定顺序：`client_error`（skipRetry）→ 欠费/额度关键词 → 本类标记 → 状态码（因此 403 带模型不存在标记时归本类，而不是 `hard_auth`） | 否（配置不匹配是确定性的，同一成员再打仍失败） | **是，冷却** `reject_cooldown_seconds`（默认 300s），冷却原因记 `config_invalid`；**不计熔断分、不计入 `reject_streak`** | **是** |
-| `upstream_reject` | **上游对"该成员"的拒绝**：400/422（未命中欠费关键词、非我方校验错误）、**413**（请求体超过该成员上游的体积上限，如上游网关的 `server.max_body_mb`；上限因成员而异，换一条腿可能就过）、**424**（上游明确拒绝重放，如 `Automatic replay is not allowed`）、**451**（因法律原因不可用），或**流内 error 帧**（§4.4，提交前）；200 + 上游错误对象（OpenAI/Claude/Gemini 任一格式）同样归本类 | 否（同一份请求体再打一次仍是拒绝） | **否**——成员无过错；请求级 400/413（内容审查/参数不支持/上下文超限/体积超限等）也不累计 `reject_streak`（§4.1.3） | **是** |
+| `upstream_reject` | **上游对"该成员"的拒绝**：400/422（未命中欠费关键词、非我方校验错误）、**413**（请求体超过该成员上游的体积上限，如上游网关的 `server.max_body_mb`；上限因成员而异，换一条腿可能就过）、**424**（上游明确拒绝重放，如 `Automatic replay is not allowed`）、**451**（因法律原因不可用），或**流内 error 帧**（§4.4，提交前；按帧内上游状态码分类：429→`soft_rate_limit`、408/5xx→`soft_transient`，其余归本类）；200 + 上游错误对象（OpenAI/Claude/Gemini 任一格式）同样归本类 | 否（同一份请求体再打一次仍是拒绝） | **否**——成员无过错；请求级 400/413（内容审查/参数不支持/上下文超限/体积超限等）也不累计 `reject_streak`（§4.1.3） | **是** |
 | `client_error` | **仅限我方可判定的"请求本身不合法"**：我方校验类错误（skipRetry，含网关入口中间件自己产生的 413/请求体解析失败） | 否 | **否** | **否**，原样返回客户端 |
 | `bad_response` | 200 但响应体不合法/无法解析；**含流式上游建流后零有效帧**（读超时、立即 EOF、只有 `[DONE]`） | 是（预算内） | 是 | 是 |
 | `canceled` | 客户端断开 / 上下文取消；**499**（客户端关闭请求） | 否 | 否 | 否，静默结束 |
@@ -392,6 +392,12 @@ type LaneRuntime struct {
   上游网关的 `server.max_body_mb`），同一份请求换一条腿可能就能过，因此归 `upstream_reject`
   换成员；成员处理正常大小的请求没有问题，不写冷却，也不累计 `reject_streak`。只有网关入口
   中间件自己产生的 413（skipRetry）才是 `client_error`。
+- **流内错误帧的上游状态码优先于 `upstream_reject`（2026-12-03 立，ADR 0017）**：提交前的
+  流内 error 帧可能携带上游真实状态码。429 归 `soft_rate_limit`（只减速），408/5xx 归
+  `soft_transient`（正常冷却与熔断计分），两者都**不进入 `reject_streak`**；只有真正的
+  请求级 4xx 拒绝（400/422/413/424/451 且命中请求级标记）与无状态码的不可识别帧才按
+  `upstream_reject` 处理。状态码提取顺序：帧内 `status`/`status_code`/`code` → 报文前缀
+  `NNN:`；只认 100–599，业务码（如 5 位数字）不认。
 - `upstream_reject` 仍不写冷却；但同一成员**连续**被上游拒绝达到 `reject_streak_threshold`
   （默认 5）时，写 `reject_cooldown_seconds`（默认 300s）的短期冷却（§6）。该机制只针对
   **配置可疑**的持续拒绝（例如上游要求网关未转发的头），不是对单次内容审查的惩罚。
@@ -583,7 +589,7 @@ type LaneRuntime struct {
 - **判定（收敛到共享实现，仅识别这两种形态，避免误判）**：`data:` 帧为合法 JSON，且满足其一——
   1. 含**非空** `error` 对象（`{"error":{...}}`；`"error": null` 不算）；
   2. `type` 字段为 `error` 或 `upstream_error`。
-- **提交前**（本请求尚无任何 `data:` 帧写给客户端）：该帧**不得转发给客户端**；按 §4.1 记一次 `upstream_reject` 失败（含 `msg` = 从帧内提取的上游报文），立即换下一成员。心跳/注释帧不计入提交判定（§3 第 6 步）。**提交判定为内容帧口径（§3 第 6 步）**：此前仅收到角色/开场帧的不算已提交——此时出现的流内错误帧按本条换成员，已暂存的开场帧一并丢弃。
+- **提交前**（本请求尚无任何 `data:` 帧写给客户端）：该帧**不得转发给客户端**；按帧内上游状态码分类（ADR 0017）：429 归 `soft_rate_limit`、408/5xx 归 `soft_transient`，其余（含无状态码）归 `upstream_reject`；`msg` = 从帧内提取的上游报文，立即换下一成员。心跳/注释帧不计入提交判定（§3 第 6 步）。**提交判定为内容帧口径（§3 第 6 步）**：此前仅收到角色/开场帧的不算已提交——此时出现的流内错误帧按本条换成员，已暂存的开场帧一并丢弃。
 - **提交后**：按 §4.3 原样透传并如实记日志。
 - 适用范围（**全部入站格式，共享同一个探测器**）：
   - OpenAI chat 等 SSE：`data:` 帧 JSON 满足上述两条；

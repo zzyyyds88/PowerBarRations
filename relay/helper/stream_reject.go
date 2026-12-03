@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,35 +39,141 @@ import (
 // 返回 (上游报文, 是否错误帧)。报文优先取顶层 `message`、`error.message`、
 // `response.error.message`，再回落 `error` / `response.error` 原文，最终回落固定文案。
 func IsUpstreamErrorFrame(data []byte) (string, bool) {
+	msg, _, isErr := IsUpstreamErrorFrameWithStatus(data)
+	return msg, isErr
+}
+
+// IsUpstreamErrorFrameWithStatus 在 IsUpstreamErrorFrame 的基础上提取上游真实状态码
+// （ADR 0017 / routing-spec §4.4）。状态码只用于后续分类：429 是上游背压、
+// 5xx/408 是上游自身故障，都不能被当成"这份请求被成员拒绝"。
+//
+// 提取顺序：帧内结构化字段（status / status_code / code）→ 报文前缀 `NNN:` →
+// 取不到返回 0，调用方按无状态码回落。只认 100–599，业务码（如 5 位数字）不认。
+func IsUpstreamErrorFrameWithStatus(data []byte) (string, int, bool) {
 	trimmed := strings.TrimSpace(string(data))
 	if trimmed == "" || !json.Valid([]byte(trimmed)) {
-		return "", false
+		return "", 0, false
 	}
 	var payload struct {
-		Type     string          `json:"type"`
-		Message  string          `json:"message"`
-		Error    json.RawMessage `json:"error"`
-		Response json.RawMessage `json:"response"`
+		Type       string          `json:"type"`
+		Message    string          `json:"message"`
+		Status     json.RawMessage `json:"status"`
+		StatusCode json.RawMessage `json:"status_code"`
+		Code       json.RawMessage `json:"code"`
+		Error      json.RawMessage `json:"error"`
+		Response   json.RawMessage `json:"response"`
 	}
 	if err := common.UnmarshalJsonStr(trimmed, &payload); err != nil {
-		return "", false
+		return "", 0, false
 	}
 	payloadType := strings.ToLower(strings.TrimSpace(payload.Type))
 	errorField := nonNullJSON(payload.Error)
 	responsesError := responsesFrameError(payloadType, payload.Response)
 	if payloadType != "error" && payloadType != "upstream_error" && len(errorField) == 0 && len(responsesError) == 0 {
-		return "", false
+		return "", 0, false
 	}
-	if msg := strings.TrimSpace(payload.Message); msg != "" {
-		return msg, true
+	msg := ""
+	if msg = strings.TrimSpace(payload.Message); msg == "" {
+		if msg = nestedErrorMessage(errorField); msg == "" {
+			if msg = nestedErrorMessage(responsesError); msg == "" {
+				msg = "upstream stream returned error event"
+			}
+		}
 	}
-	if msg := nestedErrorMessage(errorField); msg != "" {
-		return msg, true
+	status := firstValidStatus(
+		statusFromFields(payload.Status, payload.StatusCode, payload.Code),
+		statusFromFields(nestedStatusFields(errorField)...),
+		statusFromFields(nestedStatusFields(responsesError)...),
+	)
+	if status == 0 {
+		status = statusFromMessagePrefix(msg)
 	}
-	if msg := nestedErrorMessage(responsesError); msg != "" {
-		return msg, true
+	return msg, status, true
+}
+
+// statusFromFields 返回第一个落在 100–599 的状态码；字段缺失或非数字返回 0。
+func statusFromFields(fields ...json.RawMessage) int {
+	for _, raw := range fields {
+		if code := statusFromRaw(raw); code != 0 {
+			return code
+		}
 	}
-	return "upstream stream returned error event", true
+	return 0
+}
+
+// statusFromRaw 解析 int 或数字字符串形态的状态码；业务码（非 100–599）不认。
+func statusFromRaw(raw json.RawMessage) int {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || strings.EqualFold(trimmed, "null") {
+		return 0
+	}
+	var asInt int
+	if err := common.Unmarshal([]byte(trimmed), &asInt); err == nil {
+		return validStatus(asInt)
+	}
+	var asString string
+	if err := common.Unmarshal([]byte(trimmed), &asString); err == nil {
+		asString = strings.TrimSpace(asString)
+		if n, err := strconv.Atoi(asString); err == nil {
+			return validStatus(n)
+		}
+	}
+	return 0
+}
+
+func validStatus(code int) int {
+	if code >= 100 && code <= 599 {
+		return code
+	}
+	return 0
+}
+
+// nestedStatusFields 取 error 对象里的 status / status_code / code 字段。
+func nestedStatusFields(raw json.RawMessage) []json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	var nested struct {
+		Status     json.RawMessage `json:"status"`
+		StatusCode json.RawMessage `json:"status_code"`
+		Code       json.RawMessage `json:"code"`
+	}
+	if err := common.Unmarshal(raw, &nested); err != nil {
+		return nil
+	}
+	return []json.RawMessage{nested.Status, nested.StatusCode, nested.Code}
+}
+
+// statusFromMessagePrefix 识别上游把状态码写进报文前缀的形态（`500: {...}`）。
+func statusFromMessagePrefix(msg string) int {
+	s := strings.TrimSpace(msg)
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	if i+3 > len(s) {
+		return 0
+	}
+	if s[i] < '1' || s[i] > '5' || s[i+1] < '0' || s[i+1] > '9' || s[i+2] < '0' || s[i+2] > '9' {
+		return 0
+	}
+	j := i + 3
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+		j++
+	}
+	if j >= len(s) || s[j] != ':' {
+		return 0
+	}
+	return validStatus(int(s[i]-'0')*100 + int(s[i+1]-'0')*10 + int(s[i+2]-'0'))
+}
+
+func firstValidStatus(codes ...int) int {
+	for _, code := range codes {
+		if code != 0 {
+			return code
+		}
+	}
+	return 0
 }
 
 // responsesFrameError 取 `type=response.failed` 帧里的 `response.error`。
@@ -118,11 +225,23 @@ func nestedErrorMessage(raw json.RawMessage) string {
 // NewUpstreamStreamRejectError 把提交前流内错误帧的上游报文包装成一次成员级拒绝失败
 // （routing-spec §4.1/§4.4）：车道据此换下一成员、同一成员不原地重试、不写冷却、
 // 不计熔断分。四条入站流式路径共用这一个构造，不各自拼一条错误链。
+//
+// 无状态码时沿用 400 + upstream_reject（保守，进入连续拒绝计数）。
 func NewUpstreamStreamRejectError(msg string) *types.NewAPIError {
+	return NewUpstreamStreamError(msg, http.StatusBadRequest)
+}
+
+// NewUpstreamStreamError 按上游真实状态码包装提交前的流内错误帧（ADR 0017）：
+// 429 交给分类器归 soft_rate_limit、5xx/408 归 soft_transient，避免把上游自身
+// 故障记成"成员级拒绝"并累计 reject_streak。状态码不可识别时回落 400。
+func NewUpstreamStreamError(msg string, statusCode int) *types.NewAPIError {
+	if validStatus(statusCode) == 0 {
+		statusCode = http.StatusBadRequest
+	}
 	return types.NewOpenAIError(
 		fmt.Errorf("upstream stream rejected: %s", msg),
 		types.ErrorCodeUpstreamReject,
-		http.StatusBadRequest,
+		statusCode,
 	)
 }
 

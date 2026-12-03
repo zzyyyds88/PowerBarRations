@@ -172,16 +172,18 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	// streamRejectMsg 非空 = 提交前收到流内 error 帧（routing-spec §4.4）：
 	// 该帧不转发给客户端，本次尝试按成员级拒绝失败（upstream_reject）。
 	var streamRejectMsg string
+	var streamRejectStatus int
 	var accumulatedUsageMetadata *dto.GeminiUsageMetadata
 	responseText := strings.Builder{}
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		// Gemini 的流式 JSON 帧只要带非空 error 对象就是上游拒绝（routing-spec §4.4），
 		// 与 OpenAI/Anthropic/Responses 共用同一个探测器。
-		if msg, isErr := helper.IsUpstreamErrorFrame([]byte(data)); isErr {
+		if msg, status, isErr := helper.IsUpstreamErrorFrameWithStatus([]byte(data)); isErr {
 			if !helper.StreamCommitted(c) {
 				streamRejectMsg = msg
-				sr.Stop(helper.NewUpstreamStreamRejectError(msg))
+				streamRejectStatus = status
+				sr.Stop(helper.NewUpstreamStreamError(msg, status))
 				return
 			}
 			// 提交后：内容已交付；原生 Gemini 路径原样透传该帧，只补留痕（§4.3）。
@@ -234,7 +236,7 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 
 	if streamRejectMsg != "" {
 		// 提交前的成员级拒绝：不写冷却、不计熔断分，由车道换下一成员（§4.1）。
-		return usage, helper.NewUpstreamStreamRejectError(streamRejectMsg)
+		return usage, helper.NewUpstreamStreamError(streamRejectMsg, streamRejectStatus)
 	}
 
 	if !hasBillableUsageMetadata {
@@ -411,7 +413,6 @@ func GeminiChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 				http.StatusInternalServerError,
 			)
 		}
-
 
 		// 不再自写错误响应后返回 nil：那会让 controller 记 success=true、触发
 		// OnSuccess 并把这次失败从运行态抹掉（ADR 0013 第 8 条）。交回错误，

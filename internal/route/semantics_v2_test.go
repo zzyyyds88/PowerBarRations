@@ -337,3 +337,27 @@ func TestPruneDoesNotMigrateAmbiguousDuplicateMembers(t *testing.T) {
 		assert.Empty(t, runtime.Cooldowns)
 	})
 }
+
+// ADR 0017：流内错误帧携带上游真实状态码时，429/5xx 是上游自身状态，
+// 必须按瞬时故障分类，只有真正的请求级 4xx 拒绝才进入 upstream_reject /
+// reject_streak。无状态码时保持旧的保守口径。
+func TestClassifyStreamErrorFrameByUpstreamStatus(t *testing.T) {
+	cases := []struct {
+		status int
+		want   ErrorKind
+	}{
+		{http.StatusTooManyRequests, KindSoftRateLimit},
+		{http.StatusRequestTimeout, KindSoftTransient},
+		{http.StatusInternalServerError, KindSoftTransient},
+		{http.StatusBadGateway, KindSoftTransient},
+		{http.StatusServiceUnavailable, KindSoftTransient},
+		{http.StatusBadRequest, KindUpstreamReject},
+		{http.StatusUnprocessableEntity, KindUpstreamReject},
+		{0, KindUpstreamReject},
+	}
+	for _, tc := range cases {
+		err := types.NewOpenAIError(errors.New("upstream stream rejected: x"),
+			types.ErrorCodeUpstreamReject, tc.status)
+		assert.Equal(t, tc.want, Classify(err), "status=%d", tc.status)
+	}
+}

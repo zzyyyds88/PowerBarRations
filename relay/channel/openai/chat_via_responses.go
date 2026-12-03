@@ -259,10 +259,10 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return
 		}
 
-		if msg, isErr := helper.IsUpstreamErrorFrame([]byte(data)); isErr {
+		if msg, status, isErr := helper.IsUpstreamErrorFrameWithStatus([]byte(data)); isErr {
 			if !helper.StreamCommitted(c) {
 				// 提交前：不转发、不写客户端，按成员级拒绝交车道换下一成员（§4.4）。
-				streamErr = helper.NewUpstreamStreamRejectError(msg)
+				streamErr = helper.NewUpstreamStreamError(msg, status)
 				sr.Stop(streamErr)
 				return
 			}
