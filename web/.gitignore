@@ -9,7 +9,8 @@ lerna-debug.log*
 
 node_modules
 # 控制台构建产物：index.html 与 static/、图标一并纳入版本库
-# （目的：容器构建可离线内嵌已提交产物，见 Dockerfile 的 WEB_SOURCE=web-prebuilt）
+# （go:embed web/dist 需要；verify/console-assets.sh 校验入口引用的资源都存在。
+#   改前端源后跑 pnpm build，并连同产物一起提交。）
 dist/*
 !dist/index.html
 !dist/static/

@@ -162,7 +162,7 @@ verification: "`go build ./... && go vet ./... && go test ./... -count=1`"
 - 生产路径必须用项目统一错误类型、结构化错误、`context` 或等价机制返回失败；禁止用 `panic`、裸异常、固定字符串或静默吞错处理可恢复问题。
 - 命名与标识遵循 design §17：二进制 `pbr`、日志前缀 `[pbr]`、环境变量前缀 `PBR_`、本地存储键前缀 `pbr_`、数据库文件 `pbr.db`。
 - 上游适配器（`relay/channel/**`、`relaykit/**`）是**移植自 new-api 的 AGPL 代码**：保留溯源注释与 AGPL 版权头，不要顺手重构、不要改格式；确需改动时在提交信息里说明理由。
-- `web/dist/index.html` 是 tracked 构建产物且被 `main.go` 的 `go:embed web/dist` 内嵌：**并发跑 `go build` 与前端构建会命中 `pattern web/dist/index.html: no matching files found` 假失败**（test-spec §8.1），必须串行。
+- `web/dist/**` 是 tracked 构建产物且被 `main.go` 的 `go:embed web/dist` 内嵌：**并发跑 `go build` 与前端构建会命中 `pattern web/dist/index.html: no matching files found` 假失败**（test-spec §8.1），必须串行。
 
 ### ADAPTER:database/sqlite-gorm
 
@@ -309,7 +309,7 @@ SQLite 在线快照；不随开机自启，存续 30 分钟（`refresh`/`up` 重
 - 提交信息使用清晰的中文或约定式前缀。
 - 提交后工作区须回到干净状态，不留任何过程垃圾；仓库当前版本只保留设计文档和最终成品，中间过程仅存于 Git 历史。
 - 除可生成或运行时产物（模型文件、临时输出、日志、上传资源、`.env`、依赖缓存等）外，所有源码、配置、迁移脚本、插件源码等唯一知识来源一律追踪；不确定时，能由已追踪文件生成则不追踪。
-- 例外：`web/dist/index.html` 是**刻意追踪的构建产物**（`go:embed` 需要它才能编译），`web/dist/*` 其余内容忽略。
+- 例外：`web/dist/**`（`index.html`、`static/`、`favicon.ico`、`logo.png`）是**刻意追踪的构建产物**——`go:embed web/dist` 需要它们，`verify/console-assets.sh` 校验入口与资源一致。改前端源后必须 `pnpm build` 并连同产物一起提交，禁止手改。
 - 禁止把 API Key、访问令牌、私钥、签名口令、真实用户数据和带凭据的远程 URL 提交到任何 Git 历史。仓库里出现的 key 一律用占位符（如 `__INJECT_BY_OPERATOR__`）。
 - **密钥字形同样要避开**：仓库一旦公开，GitHub secret scanning 按**形状**匹配，测试夹具里写成完整字面量的连接串会挂成 Security 告警，访问者会误读成真实泄露。需要喂真实字形时拆成 `"前缀" + "其余"` 的运行时拼接（`slug_test.go`、`redact_test.go` 已有先例）。发布前跑 `python3 scripts/check-public-secrets.py`（`deploy/release.sh` 已内置该闸口）。**同理不要写内网 IP / 主机名 / 登录方式**——脚本里的错误提示也算。
 - 公钥可以提交；私钥只能保存在被 `.gitignore` 排除的本地路径中。

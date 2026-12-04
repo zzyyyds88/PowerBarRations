@@ -248,7 +248,8 @@ L2 与 L3 是本文新增的两层，专门回答"真实用户操作"与"真实 
 
 ## 8.1 并发与构建产物冲突（重要）
 
-`web/dist/index.html` 是 tracked 构建产物，且 `main.go` 用 `go:embed web/dist` 内嵌它。
+`web/dist/**`（入口 `index.html`、`static/` 与图标）是 tracked 构建产物，且 `main.go` 用
+`go:embed web/dist` 内嵌它。
 L3（`user_journey.py`）会先 `pnpm build`，构建过程会**清空并重写** `web/dist/`；若此刻
 其他脚本正在 `go build`，会命中 `pattern web/dist/index.html: no matching files found` 而假失败。
 

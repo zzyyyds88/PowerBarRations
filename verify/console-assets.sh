@@ -2,7 +2,7 @@
 # 控制台产物一致性闸口（docs/test-spec-v1.md §8）。
 #
 # 背景：web/dist/index.html 是**被跟踪的真实构建产物**，Go 通过 go:embed 内嵌它。
-# 它引用的 /static/** 资源由 pnpm build 生成（不跟踪）。若 index.html 落后于
+# 它引用的 /static/** 资源由 pnpm build 生成并随入口一并提交（AGENTS.md）。若 index.html 落后于
 # 实际构建，浏览器请求到的会是 SPA 兜底 HTML（Content-Type: text/html），
 # 表现为整站白屏。本脚本把这种"陈旧入口"变成显式失败。
 #
