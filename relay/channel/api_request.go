@@ -578,7 +578,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		c.Set(common2.UpstreamRequestIdKey, upID)
 	}
 
-	_ = req.Body.Close()
+	// 出站请求体由 http.Client/Transport 负责关闭（Do 的契约），这里不能再显式关：
+	// HTTP/2 是全双工，Do 拿到响应头时请求体可能仍在上传，提前 Close 会让上游读到
+	// "http: invalid Read on closed Body"（/v1/images/edits 大图上传实测）。
 	_ = c.Request.Body.Close()
 	return resp, nil
 }
