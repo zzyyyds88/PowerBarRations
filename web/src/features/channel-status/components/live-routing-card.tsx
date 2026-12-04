@@ -264,7 +264,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
           <LiveBadge connected={runtime.sseDriven} />
           {lanes.length > 0 && (
             <span className='text-muted-foreground text-[11px]'>
-              {lanes.length} {lanes.length === 1 ? t('Lane') : t('Lanes')} ·{' '}
               {cards.length} {cards.length === 1 ? t('Channel') : t('Channels')}
             </span>
           )}

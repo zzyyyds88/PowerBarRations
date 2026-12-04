@@ -210,10 +210,18 @@ export function LiveRoutingChannels(props: LiveRoutingChannelsProps) {
                 )}
               </span>
               <span className='text-muted-foreground shrink-0 tabular-nums'>
-                {t('{{count}} models', { count: card.models.length })}
-                <span aria-hidden='true' className='text-muted-foreground/40'>
-                  {' · '}
-                </span>
+                {/* 单模型是常态，不再显示「1 models」；多模型才报数量。 */}
+                {card.models.length > 1 && (
+                  <>
+                    {t('{{count}} models', { count: card.models.length })}
+                    <span
+                      aria-hidden='true'
+                      className='text-muted-foreground/40'
+                    >
+                      {' · '}
+                    </span>
+                  </>
+                )}
                 <span
                   title={t('Output speed')}
                   data-channel-speed={formatTokenRate(speed)}
