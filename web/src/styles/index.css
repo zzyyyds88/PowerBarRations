@@ -938,89 +938,62 @@ For commercial licensing, please contact support@quantumnous.com
   }
 }
 
-/* ── Live routing map wires (2026-12-03 magpie 同构) ─────────────────────
- * 车道 → 网关 → 成员的全量连线：选中车道着强调色，其他车道压暗；
- * 冷却/熔断/限流/连拒走更疏的虚线；正在服务的成员那根流动。
- * 顺序名次标在线束靠网关一端（不同线束已按 14px 错开）。 */
+/* ── Live routing map wires（2026-12-04 简化） ───────────────────────────
+ * 网关 → 成员的静态连线：线型只编码运行态，不靠持续动画。
+ * 就绪/当前：实线；冷却/限流：疏虚线；熔断/不可用：点线；停用：灰色低透明。
+ * 唯一动效是「最近 2 秒真实尝试」的有限脉冲（2 次后自然停止）。 */
 .pbr-wire {
   fill: none;
   stroke: var(--muted-foreground);
   stroke-width: 1;
-  stroke-dasharray: 4 5;
   stroke-linecap: round;
   transition:
     stroke 240ms ease-out,
     opacity 240ms ease-out;
 }
 
-.pbr-wire-idle,
+.pbr-wire-ready {
+  opacity: 0.55;
+}
+
 .pbr-wire-rest {
+  stroke-dasharray: 2 6;
+  opacity: 0.35;
+}
+
+.pbr-wire-alert {
+  stroke: var(--tone-destructive-text);
+  stroke-dasharray: 1 4;
+  opacity: 0.5;
+}
+
+.pbr-wire-off {
+  stroke-dasharray: 2 6;
+  opacity: 0.15;
+}
+
+.pbr-wire-idle {
   stroke-dasharray: 2 6;
   opacity: 0.3;
 }
 
-.pbr-wire-lit {
-  opacity: 0.9;
+/* 有限脉冲：只在 last_attempt_at 的 2s 窗口内挂上，播 2 次后停止。
+ * 只动画 stroke-width（paint-only），不触发重排，也不使用滤镜。 */
+.pbr-wire-pulse {
+  animation: pbr-wire-pulse 0.4s ease-out 2;
 }
 
-.pbr-wire-live {
-  opacity: 1;
-  stroke-dasharray: 3 5;
-  animation: pbr-wire-flow 0.7s linear infinite;
-}
-
-@keyframes pbr-wire-flow {
-  to {
-    stroke-dashoffset: -8;
+@keyframes pbr-wire-pulse {
+  0% {
+    stroke-width: 2.4;
   }
-}
-
-.pbr-wire-label {
-  fill: var(--muted-foreground);
-  font-size: 9px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  paint-order: stroke;
-  stroke: var(--card);
-  stroke-width: 2.5px;
-}
-
-.pbr-wire-packet {
-  fill: var(--primary);
-  filter: drop-shadow(0 0 3px var(--primary));
-  animation: pbr-wire-packet-pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes pbr-wire-packet-pulse {
-  50% {
-    opacity: 0.45;
+  100% {
+    stroke-width: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pbr-wire-live {
-    animation-duration: 2.6s;
-  }
-
-  .pbr-wire-packet {
+  .pbr-wire-pulse {
     animation: none;
-  }
-}
-
-/* 电流光点（SMIL animateMotion 沿线飞行）：带光晕的短脉冲。 */
-.pbr-wire-spark {
-  filter: drop-shadow(0 0 3px var(--card));
-  animation: pbr-spark-pulse 0.5s ease-in-out infinite alternate;
-}
-
-@keyframes pbr-spark-pulse {
-  to {
-    opacity: 0.55;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pbr-wire-spark {
-    display: none;
   }
 }

@@ -264,6 +264,10 @@ export function laneMemberRows(params: {
  * 页面不做车道切换，所以「当前成员」按**任一**车道正在用它来标：成员在 A 车道
  * 是当前成员、在 B 车道不是时，卡片仍显示「当前成员」（它确实在服务某条车道）。
  * 顺序取「首次出现」的车道顺序，位置稳定。
+ *
+ * `lastAttemptAtMs` 是运行态事实，按**所有车道里的最新值**合并：同一成员可能被
+ * 多条车道引用，脉冲只应由最近一次真实尝试触发，不能因为先出现的那条车道没流量
+ * 就丢掉另一条车道的尝试。
  */
 export function flattenMembers(
   byLane: readonly LaneMemberRows[]
@@ -278,9 +282,16 @@ export function flattenMembers(
         rows.push(row)
         continue
       }
+      const current = rows[existing]
       // 同一成员在别的车道是当前成员：换成带 current 的那份状态。
-      if (row.state.current && !rows[existing].state.current) {
-        rows[existing] = row
+      const base = row.state.current && !current.state.current ? row : current
+      const latestAttempt = Math.max(
+        current.lastAttemptAtMs ?? 0,
+        row.lastAttemptAtMs ?? 0
+      )
+      rows[existing] = {
+        ...base,
+        lastAttemptAtMs: latestAttempt > 0 ? latestAttempt : null,
       }
     }
   }
@@ -288,35 +299,21 @@ export function flattenMembers(
 }
 
 /**
- * 同序车道合并：成员顺序**完全相同**的车道共用一组线（magpie 同构 map）。
+ * 成员最近一次尝试是否落在脉冲窗口内（默认 2 秒）。
  *
- * 例如 hermes / deepseek / Rice 都是同一组 8 个成员、同一顺序时只画一组线，
- * 线头用三条车道的色点标记；顺序不同才拆成不同的线束。这样既有全量线路，
- * 又不会把 5×8 根线叠成一团。
+ * 只用于「网关 → 成员」连线的有限脉冲；不是"在途"判定（在途看 inflight）。
+ * `lastAttemptAtMs` 为 null（从未尝试）永远返回 false。
  */
-export interface LaneBundle {
-  /** 成员顺序完全相同的车道（按展示顺序）。 */
-  lanes: string[]
-  /** 该顺序的成员 key 序列。 */
-  keys: string[]
-}
-
-export function laneBundles(byLane: readonly LaneMemberRows[]): LaneBundle[] {
-  const bundles: LaneBundle[] = []
-  const bySignature = new Map<string, LaneBundle>()
-  for (const item of byLane) {
-    const keys = item.rows.map((row) => row.key)
-    const signature = keys.join('\u001f')
-    const existing = bySignature.get(signature)
-    if (existing) {
-      existing.lanes.push(item.lane)
-      continue
-    }
-    const bundle: LaneBundle = { lanes: [item.lane], keys }
-    bySignature.set(signature, bundle)
-    bundles.push(bundle)
+export function isRecentlyAttempted(
+  lastAttemptAtMs: number | null,
+  nowMs: number,
+  windowMs = 2000
+): boolean {
+  if (lastAttemptAtMs === null || !Number.isFinite(lastAttemptAtMs)) {
+    return false
   }
-  return bundles
+  const delta = nowMs - lastAttemptAtMs
+  return delta >= 0 && delta <= windowMs
 }
 
 /** 车道可用度：优先用运行态快照；没有快照时只报配置态可用的估算值。 */
@@ -550,7 +547,19 @@ export interface LiveMemberRow {
   label: string
   group?: string
   groupMemberCount?: number
+  /**
+   * 最近一次被选路选中、开始转发的时间（Unix ms；从未尝试为 null）。
+   * 只驱动连线短脉冲，不参与状态判定；合并规则见 `flattenMembers`。
+   */
+  lastAttemptAtMs: number | null
   state: MemberLiveState
+}
+
+/** RFC3339 → Unix ms；无效/缺席返回 null（不把坏时间当成"刚刚服务"）。 */
+function attemptAtMs(value: string | null | undefined): number | null {
+  if (!value) return null
+  const parsed = dayjs(value)
+  return parsed.isValid() ? parsed.valueOf() : null
 }
 
 export function buildMemberRows(params: {
@@ -575,6 +584,7 @@ export function buildMemberRows(params: {
       upstreamModel: member.upstream_model,
       // 快照里的 `member` 就是后端 memberLabel（channel/所选模型），直接用。
       label: member.member,
+      lastAttemptAtMs: attemptAtMs(member.last_attempt_at),
       state: resolveMemberLiveState(
         memberStateInput(member, {
           laneEnabled: params.lane.enabled,
@@ -596,6 +606,7 @@ export function buildMemberRows(params: {
         label: '',
         group: member.group,
         groupMemberCount: member.group_member_count,
+        lastAttemptAtMs: null,
         state: {
           kind: 'waiting' as const,
           current: false,
@@ -609,6 +620,7 @@ export function buildMemberRows(params: {
       channel: member.channel,
       upstreamModel: member.upstream_model,
       label: `${member.channel}/${member.model}`,
+      lastAttemptAtMs: null,
       state: {
         kind: 'waiting' as const,
         current: false,

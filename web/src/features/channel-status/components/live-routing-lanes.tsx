@@ -17,11 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /*
-车道平铺区（2026-12-03 magpie 同构 map 的左列）。
+车道列表（实时路由左列，2026-12-04 简化）。
 
-所有车道各一行：车道名、模式、本车道当前成员、窗口统计，以及一个「立即探活」
-图标按钮（恢复动作放在观察页，2026-12-02 裁决）。页面不提供车道切换——所有
-车道的使用路径始终同屏显示，顺序由网关到成员的连线表达。
+所有车道各一行：车道名、模式、本车道当前成员、窗口统计。车道列只作信息列表，
+不再画车道→网关的连线（连线只表达网关→成员）。探活是渠道级共享动作，只在卡头
+出现一次；页面不提供车道切换。
 */
 import { useTranslation } from 'react-i18next'
 
@@ -49,8 +49,6 @@ export interface LiveRoutingLanesProps {
   statsByLane: Map<string, LaneWindowStats>
   speedByChannel: ReadonlyMap<string, ChannelSpeedItem>
   accents: Map<string, string>
-  /** 连线测量锚点：每条车道行的 DOM 元素。 */
-  registerRef: (lane: string, el: HTMLDivElement | null) => void
 }
 
 export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
@@ -89,7 +87,6 @@ export function LiveRoutingLanes(props: LiveRoutingLanesProps) {
         return (
           <div
             key={lane.name}
-            ref={(el) => props.registerRef(lane.name, el)}
             data-lane-row={lane.name}
             className='border-border/50 bg-card/40 rounded-lg border px-2.5 py-2'
           >

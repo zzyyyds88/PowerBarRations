@@ -393,7 +393,10 @@ type Runtime struct {
 	// 与 Cooldowns 分开：减速不改变成员可选性，只影响本轮是否立即发送。
 	PacedUntil map[MemberKey]int64
 	Circuits   map[MemberKey]*Circuit
-	Events     []Event
+	// LastAttempt 该成员最近一次被选路选中、开始向上游发起请求的时间（Unix ms）。
+	// 只记录"选中"这一事实，不代表本次尝试的结果（成功/失败由熔断表与冷却表承载）。
+	LastAttempt map[MemberKey]int64
+	Events      []Event
 
 	// laneDown 车道级停摆期标记：一次请求因"全部成员不可选"按 503 收尾时置位并
 	// 发出 lane_unavailable（同一停摆期只发一次），此后第一次成功服务发出
@@ -417,6 +420,7 @@ func newRuntime() *Runtime {
 		CooldownReasons: map[MemberKey]ErrorKind{},
 		PacedUntil:      map[MemberKey]int64{},
 		Circuits:        map[MemberKey]*Circuit{},
+		LastAttempt:     map[MemberKey]int64{},
 		Events:          []Event{},
 	}
 }
@@ -1248,6 +1252,7 @@ func (r *Runtime) Reset() ResetResult {
 	r.CooldownReasons = map[MemberKey]ErrorKind{}
 	r.PacedUntil = map[MemberKey]int64{}
 	r.Circuits = map[MemberKey]*Circuit{}
+	r.LastAttempt = map[MemberKey]int64{}
 	r.probe = nil
 	r.generation++
 	r.AffinityArmed = false
@@ -1553,6 +1558,11 @@ func (r *Runtime) pruneStaleLocked(valid map[MemberKey]bool) {
 			delete(r.Circuits, key)
 		}
 	}
+	for key := range r.LastAttempt {
+		if !valid[key] {
+			delete(r.LastAttempt, key)
+		}
+	}
 	if r.HasCurrent && !valid[r.CurrentMember] {
 		r.HasCurrent = false
 		r.CurrentMember = MemberKey{}
@@ -1646,16 +1656,19 @@ type MemberHealth struct {
 	FailureScore        float64 `json:"failure_score"`
 	RollingSuccessRate  float64 `json:"rolling_success_rate"`
 	// RollingSamples 滚动窗口样本数：区分"冷启动无样本"与"最近全失败"（api-spec §6.5）。
-	RollingSamples   int                       `json:"rolling_samples"`
-	CooldownUntil    *string                   `json:"cooldown_until"`
-	CooldownReason   *ErrorKind                `json:"cooldown_reason"`
-	PacedUntil       *string                   `json:"paced_until"`
-	CircuitOpenUntil *string                   `json:"circuit_open_until"`
-	LastErrorKind    ErrorKind                 `json:"last_error_kind,omitempty"`
-	LastErrorAt      *string                   `json:"last_error_at"`
-	ProbeSince       *string                   `json:"probe_since"`
-	ProbeLeaseUntil  *string                   `json:"probe_lease_until"`
-	ConfigError      *model.ChannelConfigError `json:"config_error"`
+	RollingSamples   int        `json:"rolling_samples"`
+	CooldownUntil    *string    `json:"cooldown_until"`
+	CooldownReason   *ErrorKind `json:"cooldown_reason"`
+	PacedUntil       *string    `json:"paced_until"`
+	CircuitOpenUntil *string    `json:"circuit_open_until"`
+	LastErrorKind    ErrorKind  `json:"last_error_kind,omitempty"`
+	LastErrorAt      *string    `json:"last_error_at"`
+	// LastAttemptAt 该成员最近一次被选路选中、开始向上游发起请求的时间
+	// （RFC3339 UTC；从未被选中为 null）。
+	LastAttemptAt   *string                   `json:"last_attempt_at"`
+	ProbeSince      *string                   `json:"probe_since"`
+	ProbeLeaseUntil *string                   `json:"probe_lease_until"`
+	ConfigError     *model.ChannelConfigError `json:"config_error"`
 	// OverrideError 成员级覆盖配置错误（无错误为 null）；非 null 时该成员不可选。
 	OverrideError *model.LaneConfigError `json:"override_error"`
 	// FailsByKind 按错误类型的连续失败计数（用于解释 circuit_allowed_fails）。
@@ -1792,6 +1805,10 @@ func (r *Runtime) Health(resolved *model.ResolvedRoute, settings CircuitSettings
 			}
 		}
 		item.PacedUntil = msToRFC3339(r.paceUntil(key))
+		// 最近一次被选中发起上游请求的时间；从未尝试（0）保持 null。
+		if at := r.LastAttempt[key]; at != 0 {
+			item.LastAttemptAt = msToRFC3339(at)
+		}
 		// 出站准入运行态（routing-spec §3.2）：按 (channelId, 成员所选模型) 读。
 		cfg := RateLimitConfig{Mode: AdmissionModeDisabled}
 		if member.RateLimit != nil {

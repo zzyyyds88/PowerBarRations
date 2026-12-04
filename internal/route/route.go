@@ -1372,6 +1372,8 @@ func (s *State) markCurrentLocked(idx int) {
 		}
 		s.Runtime.CurrentMember = key
 		s.Runtime.HasCurrent = true
+		// 选中即视为开始向上游发起请求：记录该成员最近一次尝试时间（Health 投影用）。
+		s.Runtime.LastAttempt[key] = nowMs()
 		s.current = idx
 	})
 }
