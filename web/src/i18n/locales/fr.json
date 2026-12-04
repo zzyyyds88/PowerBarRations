@@ -2942,6 +2942,8 @@
     "Affinity (s)": "Affinity (s)",
     "No lanes yet": "Aucune voie pour l'instant",
     "No channels in use": "Aucun canal utilisé",
+    "Attention": "Attention",
+    "Fault": "Panne",
     "Call count": "Nombre d'appels",
     "No call data yet": "Aucune donnée d'appel pour l'instant",
     "Create a lane by hand: enter a route key and pick members from any channel. Declaring models on channels does not create lanes.": "Créez une voie manuellement : saisissez une clé de route et choisissez des membres dans n'importe quel canal. Déclarer des modèles sur les canaux ne crée pas de voie.",

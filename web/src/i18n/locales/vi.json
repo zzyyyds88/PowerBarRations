@@ -2942,6 +2942,8 @@
     "Affinity (s)": "Affinity (s)",
     "No lanes yet": "Chưa có làn nào",
     "No channels in use": "Không có kênh nào đang dùng",
+    "Attention": "Cần chú ý",
+    "Fault": "Lỗi",
     "Call count": "Số lượt gọi",
     "No call data yet": "Chưa có dữ liệu gọi",
     "Create a lane by hand: enter a route key and pick members from any channel. Declaring models on channels does not create lanes.": "Tạo làn thủ công: nhập khóa định tuyến rồi chọn thành viên từ bất kỳ kênh nào. Khai báo model trên kênh không tạo làn.",

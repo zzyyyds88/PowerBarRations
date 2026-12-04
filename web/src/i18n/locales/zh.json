@@ -2942,6 +2942,8 @@
     "Affinity (s)": "亲和（秒）",
     "No lanes yet": "还没有车道",
     "No channels in use": "暂无在用渠道",
+    "Attention": "注意",
+    "Fault": "故障",
     "Call count": "调用次数",
     "No call data yet": "暂无调用数据",
     "Create a lane by hand: enter a route key and pick members from any channel. Declaring models on channels does not create lanes.": "手动新建车道：输入路由键，再从任意渠道挑选成员。在渠道里声明模型不会创建车道。",

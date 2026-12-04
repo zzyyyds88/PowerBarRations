@@ -17,20 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /*
-渠道卡片网格（2026-12-04 用户裁决：去掉网关与连线，用卡片样式区分状态）。
+渠道卡片网格（2026-12-04：去掉网关/连线，卡内列出模型）。
 
-一个渠道一张卡（同一渠道被多条车道/多个模型引用时只出现一次），卡内只显示
-聚合状态、模型数与 30s 输出速度。状态用**卡片样式**表达，而不是再堆一行行小字：
+一个渠道一张卡（同一渠道被多条车道引用时只出现一次）。卡头是渠道名 + **6 档
+状态徽章**（服务中/就绪/注意/故障/停用/无数据），卡内按模型列出该渠道下的每个
+上游模型及其运行态（当前成员/就绪/冷却/限流/熔断/停用/…），卡尾是 30s 输出速度。
 
-- `serving` 服务中：强调色描边 + 浅底，右上角「当前成员」；
-- `ready`   就绪：普通卡片；
-- `warning` 注意：琥珀色左条（冷却 / 限流 / 上游连拒 / 探活 / 半开）；
-- `fault`   故障：红色左条（熔断打开 / 不可用）；
-- `off`     停用：灰色虚线（车道 / 成员 / 渠道停用）；
-- `unknown` 无数据：中性虚线（快照未到）。
-
-唯一动效是「最近 2 秒真实尝试」的有限脉冲（2 次后停止），由 `last_attempt_at`
-驱动；空闲时没有任何持续动画。
+卡片的边框/底色/左条同样按状态分档，扫视时先看颜色再看徽章文字。唯一动效是
+「最近 2 秒真实尝试」的有限脉冲（2 次后停止），由 `last_attempt_at` 驱动。
 */
 import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -40,9 +34,12 @@ import { formatTokenRate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import {
+  channelTone,
   formatCountdown,
   type ChannelCard,
   type ChannelCardTone,
+  type ChannelModelState,
+  type MemberLiveKind,
 } from '../lib/live-routing'
 import { ChannelAvatar } from './channel-avatar'
 
@@ -75,11 +72,31 @@ const TONE_TEXT: Record<ChannelCardTone, string> = {
   unknown: 'text-muted-foreground/70',
 }
 
+const TONE_BADGE: Record<ChannelCardTone, string> = {
+  serving: 'border-primary/30 bg-primary/10 text-primary',
+  ready: 'border-success/30 bg-success/10 text-[var(--tone-success-text)]',
+  warning: 'border-warning/30 bg-warning/10 text-[var(--tone-warning-text)]',
+  fault:
+    'border-destructive/30 bg-destructive/10 text-[var(--tone-destructive-text)]',
+  off: 'border-border/60 bg-muted/40 text-muted-foreground',
+  unknown: 'border-border/60 bg-muted/30 text-muted-foreground',
+}
+
+/** 6 档徽章的短标签：卡头只回答"渠道现在处于哪一档"。 */
+const TONE_LABEL_KEY: Record<ChannelCardTone, string> = {
+  serving: 'Serving',
+  ready: 'Ready',
+  warning: 'Attention',
+  fault: 'Fault',
+  off: 'Disabled',
+  unknown: 'No data',
+}
+
 function statusLabel(
   t: (key: string, options?: Record<string, unknown>) => string,
-  card: ChannelCard
+  state: { kind: MemberLiveKind; streak?: number }
 ): string {
-  switch (card.kind) {
+  switch (state.kind) {
     case 'lane-disabled':
       return t('Lane disabled')
     case 'disabled':
@@ -98,7 +115,7 @@ function statusLabel(
       return t('Half-open')
     case 'rejected':
       return t('Upstream rejected · {{count}} in a row', {
-        count: card.streak ?? 0,
+        count: state.streak ?? 0,
       })
     case 'current':
       return t('Current member')
@@ -111,16 +128,19 @@ function statusLabel(
   }
 }
 
-function statusCountdown(card: ChannelCard): string | null {
+function statusCountdown(state: {
+  kind: MemberLiveKind
+  secondsLeft: number | null
+}): string | null {
   if (
-    card.kind !== 'cooldown' &&
-    card.kind !== 'rate-limited' &&
-    card.kind !== 'circuit-open'
+    state.kind !== 'cooldown' &&
+    state.kind !== 'rate-limited' &&
+    state.kind !== 'circuit-open'
   ) {
     return null
   }
-  if (card.secondsLeft === null) return null
-  return formatCountdown(card.secondsLeft)
+  if (state.secondsLeft === null) return null
+  return formatCountdown(state.secondsLeft)
 }
 
 export interface LiveRoutingChannelsProps {
@@ -143,6 +163,9 @@ export function LiveRoutingChannels(props: LiveRoutingChannelsProps) {
       </p>
     )
   }
+
+  const modelTone = (model: ChannelModelState): ChannelCardTone =>
+    channelTone(model.kind)
 
   return (
     <div
@@ -183,6 +206,21 @@ export function LiveRoutingChannels(props: LiveRoutingChannelsProps) {
               <span className='min-w-0 flex-1 truncate text-sm font-medium'>
                 {card.channel}
               </span>
+              <span
+                data-channel-status={card.tone}
+                title={statusLabel(t, card)}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium',
+                  TONE_BADGE[card.tone]
+                )}
+              >
+                <span
+                  aria-hidden='true'
+                  className={cn('size-1.5 rounded-full', TONE_DOT[card.tone])}
+                />
+                {t(TONE_LABEL_KEY[card.tone])}
+                {countdown && <span className='tabular-nums'>{countdown}</span>}
+              </span>
               {answered && (
                 <Check
                   className='text-success size-3.5 shrink-0'
@@ -190,44 +228,58 @@ export function LiveRoutingChannels(props: LiveRoutingChannelsProps) {
                 />
               )}
             </div>
-            <div className='mt-1.5 flex min-w-0 items-center justify-between gap-2 text-[11px]'>
-              <span
-                className={cn(
-                  'inline-flex min-w-0 items-center gap-1.5',
-                  TONE_TEXT[card.tone]
-                )}
-              >
-                <span
-                  aria-hidden='true'
-                  className={cn(
-                    'size-1.5 shrink-0 rounded-full',
-                    TONE_DOT[card.tone]
-                  )}
-                />
-                <span className='truncate'>{statusLabel(t, card)}</span>
-                {countdown && (
-                  <span className='shrink-0 tabular-nums'>{countdown}</span>
-                )}
-              </span>
-              <span className='text-muted-foreground shrink-0 tabular-nums'>
-                {/* 单模型是常态，不再显示「1 models」；多模型才报数量。 */}
-                {card.models.length > 1 && (
-                  <>
-                    {t('{{count}} models', { count: card.models.length })}
-                    <span
-                      aria-hidden='true'
-                      className='text-muted-foreground/40'
-                    >
-                      {' · '}
+
+            <ul className='mt-1.5 flex flex-col gap-0.5'>
+              {card.models.map((model) => {
+                const tone = modelTone(model)
+                const modelCountdown = statusCountdown(model)
+                const isCurrent = model.current || model.kind === 'current'
+                return (
+                  <li
+                    key={model.model}
+                    data-channel-model={model.model}
+                    data-model-kind={model.kind}
+                    className='flex min-w-0 items-center justify-between gap-2 text-[11px] leading-5'
+                  >
+                    <span className='inline-flex min-w-0 items-center gap-1.5'>
+                      <span
+                        aria-hidden='true'
+                        className={cn(
+                          'size-1.5 shrink-0 rounded-full',
+                          TONE_DOT[tone]
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          'truncate font-mono',
+                          isCurrent
+                            ? 'text-foreground font-medium'
+                            : 'text-muted-foreground'
+                        )}
+                        title={model.model}
+                      >
+                        {model.model}
+                      </span>
                     </span>
-                  </>
-                )}
-                <span
-                  title={t('Output speed')}
-                  data-channel-speed={formatTokenRate(speed)}
-                >
-                  {formatTokenRate(speed)}
-                </span>
+                    <span
+                      className={cn('shrink-0 tabular-nums', TONE_TEXT[tone])}
+                    >
+                      {statusLabel(t, model)}
+                      {modelCountdown && (
+                        <span className='ms-1'>{modelCountdown}</span>
+                      )}
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+
+            <div className='text-muted-foreground mt-1 text-right text-[11px] tabular-nums'>
+              <span
+                title={t('Output speed')}
+                data-channel-speed={formatTokenRate(speed)}
+              >
+                {formatTokenRate(speed)}
               </span>
             </div>
           </div>

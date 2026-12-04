@@ -316,10 +316,23 @@ export function channelTone(kind: MemberLiveKind): ChannelCardTone {
  * `ready`，全都不可用才显示阻塞原因。这样一张卡回答的是"这个渠道现在还能不能用"，
  * 而不是把某条车道的局部故障误报成整渠道故障。
  */
+/** 渠道卡内的一行：模型 + 该模型的运行态。 */
+export interface ChannelModelState {
+  /** 上游模型名（渠道实际收到的模型）。 */
+  model: string
+  kind: MemberLiveKind
+  /** 是否为某条车道的当前成员。 */
+  current: boolean
+  /** 冷却/限流/熔断剩余秒数。 */
+  secondsLeft: number | null
+  /** 连续上游拒绝次数（仅 kind=rejected）。 */
+  streak?: number
+}
+
 export interface ChannelCard {
   channel: string
-  /** 该渠道被哪些模型使用（按上游模型去重，首次出现顺序）。 */
-  models: string[]
+  /** 该渠道下的模型（按上游模型去重，首次出现顺序）。 */
+  models: ChannelModelState[]
   /** 聚合后的运行态（最可用的一档）。 */
   kind: MemberLiveKind
   /** 视觉分档（由 `kind` 映射）。 */
@@ -349,51 +362,91 @@ const CHANNEL_STATE_RANK: Record<MemberLiveKind, number> = {
   waiting: 12,
 }
 
+/** 同一模型在多个车道里出现时合并：取更可用的一档，同类取更长倒计时/更大连拒。 */
+function mergeModelState(
+  existing: ChannelModelState,
+  incoming: ChannelModelState
+): void {
+  const incomingRank = CHANNEL_STATE_RANK[incoming.kind]
+  const currentRank = CHANNEL_STATE_RANK[existing.kind]
+  if (incomingRank < currentRank) {
+    existing.kind = incoming.kind
+    existing.secondsLeft = incoming.secondsLeft
+    existing.streak = incoming.streak
+  } else if (incoming.kind === existing.kind) {
+    if ((incoming.secondsLeft ?? 0) > (existing.secondsLeft ?? 0)) {
+      existing.secondsLeft = incoming.secondsLeft
+    }
+    if ((incoming.streak ?? 0) > (existing.streak ?? 0)) {
+      existing.streak = incoming.streak
+    }
+  }
+  existing.current = existing.current || incoming.current
+}
+
 export function channelCards(rows: readonly LiveMemberRow[]): ChannelCard[] {
   const byChannel = new Map<string, ChannelCard>()
+  const modelsByChannel = new Map<string, Map<string, ChannelModelState>>()
+
   for (const row of rows) {
     // 成员组不是渠道：快照未到时组行按等待态展示，不冒充真实渠道。
     if (row.group) continue
-    const model = row.upstreamModel || row.label
-    const existing = byChannel.get(row.channel)
-    if (!existing) {
-      byChannel.set(row.channel, {
+    const model = row.upstreamModel || row.label.split('/').pop() || row.channel
+    let card = byChannel.get(row.channel)
+    let modelIndex = modelsByChannel.get(row.channel)
+    if (!card || !modelIndex) {
+      card = {
         channel: row.channel,
-        models: model ? [model] : [],
+        models: [],
         kind: row.state.kind,
         tone: channelTone(row.state.kind),
-        secondsLeft: row.state.secondsLeft,
-        streak: row.state.streak,
-        lastAttemptAtMs: row.lastAttemptAtMs,
-      })
-      continue
-    }
-    if (model && !existing.models.includes(model)) {
-      existing.models.push(model)
-    }
-    const incoming = CHANNEL_STATE_RANK[row.state.kind]
-    const current = CHANNEL_STATE_RANK[existing.kind]
-    if (incoming < current) {
-      existing.kind = row.state.kind
-      existing.tone = channelTone(row.state.kind)
-      existing.secondsLeft = row.state.secondsLeft
-      existing.streak = row.state.streak
-    } else if (row.state.kind === existing.kind) {
-      // 同类状态取更长的倒计时 / 更大的连拒次数，避免低估。
-      if ((row.state.secondsLeft ?? 0) > (existing.secondsLeft ?? 0)) {
-        existing.secondsLeft = row.state.secondsLeft
+        secondsLeft: null,
+        lastAttemptAtMs: null,
       }
-      if ((row.state.streak ?? 0) > (existing.streak ?? 0)) {
-        existing.streak = row.state.streak
-      }
+      modelIndex = new Map()
+      byChannel.set(row.channel, card)
+      modelsByChannel.set(row.channel, modelIndex)
+    }
+    const incoming: ChannelModelState = {
+      model,
+      kind: row.state.kind,
+      current: row.state.current,
+      secondsLeft: row.state.secondsLeft,
+      streak: row.state.streak,
+    }
+    const existingModel = modelIndex.get(model)
+    if (existingModel) {
+      mergeModelState(existingModel, incoming)
+    } else {
+      modelIndex.set(model, incoming)
+      card.models.push(incoming)
     }
     if (
       row.lastAttemptAtMs !== null &&
-      (existing.lastAttemptAtMs === null ||
-        row.lastAttemptAtMs > existing.lastAttemptAtMs)
+      (card.lastAttemptAtMs === null ||
+        row.lastAttemptAtMs > card.lastAttemptAtMs)
     ) {
-      existing.lastAttemptAtMs = row.lastAttemptAtMs
+      card.lastAttemptAtMs = row.lastAttemptAtMs
     }
+  }
+
+  // 渠道聚合从模型行重新计算，避免同一行在多个车道重复时把倒计时叠错。
+  for (const card of byChannel.values()) {
+    if (card.models.length === 0) continue
+    let best = card.models[0]
+    for (const model of card.models) {
+      if (
+        CHANNEL_STATE_RANK[model.kind] < CHANNEL_STATE_RANK[best.kind] ||
+        (model.kind === best.kind &&
+          (model.secondsLeft ?? 0) > (best.secondsLeft ?? 0))
+      ) {
+        best = model
+      }
+    }
+    card.kind = best.kind
+    card.tone = channelTone(best.kind)
+    card.secondsLeft = best.secondsLeft
+    card.streak = best.streak
   }
   return [...byChannel.values()]
 }

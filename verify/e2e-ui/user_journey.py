@@ -907,6 +907,13 @@ def main():
                       " const cards=[...document.querySelectorAll('[data-channel-card]')];"
                       " return cards.length>0 && cards.every(c=>tones.includes(c.getAttribute('data-channel-tone'))); })()"),
               body[-700:])
+        check("渠道卡内列出模型并带 6 档状态徽章",
+              cdp.val("(() => {"
+                      " const cards=[...document.querySelectorAll('[data-channel-card]')];"
+                      " if(cards.length===0) return false;"
+                      " return cards.every(c => c.querySelector('[data-channel-status]'))"
+                      "   && cards.every(c => c.querySelectorAll('[data-channel-model]').length >= 1); })()"),
+              body[-700:])
         check("不再有车道行/网关/连线",
               cdp.val("(() => {"
                       " const section=document.querySelector('section[aria-label=\"Live routing\"]');"

@@ -475,7 +475,12 @@ describe('channel cards', () => {
       row('beta', 'm2', 'disabled'),
     ])
     expect(cards.map((card) => card.channel)).toEqual(['alpha', 'beta'])
-    expect(cards[0].models).toEqual(['m1', 'm2'])
+    // 卡内按模型列出各自状态：alpha 的 m1 冷却、m2 就绪。
+    expect(cards[0].models.map((model) => model.model)).toEqual(['m1', 'm2'])
+    expect(cards[0].models.map((model) => model.kind)).toEqual([
+      'cooldown',
+      'ready',
+    ])
     expect(cards[0].kind).toBe('ready')
     expect(cards[0].tone).toBe('ready')
     // 同渠道全部不可用时取较轻的阻塞态：熔断优先于人工停用。
@@ -507,6 +512,33 @@ describe('channel cards', () => {
     expect(cards).toHaveLength(1)
     expect(cards[0].lastAttemptAtMs).toBe(5000)
     expect(cards[0].secondsLeft).toBe(40)
+  })
+
+  it('merges the same model referenced by several lanes and keeps current', () => {
+    const cards = channelCards([
+      row('alpha', 'm1', 'cooldown', {
+        state: {
+          kind: 'cooldown',
+          current: false,
+          secondsLeft: 30,
+          pulse: false,
+        },
+      }),
+      row('alpha', 'm1', 'current', {
+        state: {
+          kind: 'current',
+          current: true,
+          secondsLeft: null,
+          pulse: false,
+        },
+      }),
+    ])
+    expect(cards).toHaveLength(1)
+    expect(cards[0].models).toHaveLength(1)
+    expect(cards[0].models[0].kind).toBe('current')
+    expect(cards[0].models[0].current).toBe(true)
+    expect(cards[0].kind).toBe('current')
+    expect(cards[0].tone).toBe('serving')
   })
 
   it('ignores member-group rows and maps every runtime kind to a card tone', () => {

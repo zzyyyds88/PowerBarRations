@@ -266,7 +266,8 @@ describe('实时路由卡', () => {
     expect(await screen.findByText('Current member')).toBeInTheDocument()
     // 状态话术统一为短标签 + 紧凑时长（`Rate limited` + `30s`），不再拼句子。
     expect(screen.getByText(/Rate limited/)).toBeInTheDocument()
-    expect(screen.getByText(/^\d+s$/)).toBeInTheDocument()
+    // 倒计时同时出现在卡头徽章与模型行，断言存在即可。
+    expect(screen.getAllByText(/^\d+s$/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/left/)).not.toBeInTheDocument()
     // 渠道卡显示本渠道的 30s 输出速度（alpha 有流量，beta 无流量显示 —）。
     expect(screen.getAllByText('1.7k tok/s')).toHaveLength(1)
@@ -388,6 +389,13 @@ describe('实时路由卡', () => {
     expect(cards[0].getAttribute('data-channel-tone')).toBe('serving')
     expect(cards[1].getAttribute('data-channel-tone')).toBe('warning')
     expect(cards[2].getAttribute('data-channel-tone')).toBe('ready')
+    // 卡头有明确的 6 档状态徽章，卡内列出该渠道的模型。
+    expect(
+      cards[0].querySelector('[data-channel-status="serving"]')
+    ).not.toBeNull()
+    expect(within(cards[0]).getByText('model')).toBeInTheDocument()
+    expect(cards[0].querySelectorAll('[data-channel-model]')).toHaveLength(1)
+    expect(cards[1].querySelectorAll('[data-channel-model]')).toHaveLength(1)
     // 渠道卡不再画连线/网关，也不再有固定行高。
     expect(container.querySelector('[data-member-wire]')).toBeNull()
     expect(container.querySelector('[data-lane-wire]')).toBeNull()
