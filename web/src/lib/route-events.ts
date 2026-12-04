@@ -56,6 +56,14 @@ export interface LaneMemberHealth {
   circuit_open_until?: string | null
   last_error_kind?: string
   /**
+   * 最近一次被选路选中、开始向上游发起请求的时间（RFC3339；从未尝试为 null）。
+   *
+   * 只陈述"最近一次真实流量到达该成员"这一事实：不代表成功（失败尝试同样更新），
+   * 也不代表仍在途（在途量看 `inflight`，且 `inflight` 只在配置准入控制时计数）。
+   * 控制台用它驱动「网关 → 成员」连线的一次短脉冲（ui-spec-v2 §实时路由）。
+   */
+  last_attempt_at?: string | null
+  /**
    * 连续配置可疑的 `upstream_reject` 次数（routing-spec §4.1.3，后端恒回）。
    *
    * 请求级 400（内容审查/参数不支持等）不累计；只有后端判定为配置可疑的

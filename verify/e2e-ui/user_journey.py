@@ -893,16 +893,30 @@ def main():
                       " const laneButtons=[...document.querySelectorAll('[data-lane-row] button')];"
                       " return buttons.length===1 && laneButtons.length===0; })()"),
               body[-600:])
-        # magpie 同构 map（2026-12-03）：车道全平铺 → PBR → 成员全平铺，
-        # 跨网关画线；同序车道合并成线束（线头带车道色点）。
-        check("车道全平铺（每车道一行）",
+        # 2026-12-04 简化：只画「网关 → 成员」静态线；不再有车道线、线束色点与名次标签。
+        check("车道列表每车道一行",
               cdp.val("document.querySelectorAll('[data-lane-row]').length > 0"),
               body[-700:])
-        check("网关到成员画线，且线头标出共用它的车道",
-              cdp.val("(() => { const wires=[...document.querySelectorAll('[data-member-wire]')];"
-                      " const dots=[...document.querySelectorAll('[data-bundle-lane]')];"
-                      " const rows=[...document.querySelectorAll('[data-lane-wire]')];"
-                      " return wires.length>0 && dots.length>0 && rows.length>0; })()"),
+        check("网关到每个成员一条静态线，无线道线/线束色点/名次标签",
+              cdp.val("(() => {"
+                      " const section=document.querySelector('section[aria-label=\"Live routing\"]');"
+                      " if(!section) return false;"
+                      " const wires=[...section.querySelectorAll('[data-member-wire]')];"
+                      " const tones=['ready','rest','alert','off','idle'];"
+                      " return wires.length>0"
+                      "   && section.querySelectorAll('[data-lane-wire]').length===0"
+                      "   && section.querySelectorAll('[data-bundle-lane]').length===0"
+                      "   && section.querySelectorAll('[data-wire-order]').length===0"
+                      "   && wires.every(w=>tones.includes(w.getAttribute('data-wire-tone'))); })()"),
+              body[-700:])
+        # 性能契约：拓扑不得使用 SVG 滤镜或 SMIL 动画（空闲时零持续动画）。
+        check("拓扑不使用 SVG 滤镜与 SMIL 动画",
+              cdp.val("(() => {"
+                      " const section=document.querySelector('section[aria-label=\"Live routing\"]');"
+                      " if(!section) return false;"
+                      " const svg=section.querySelector('svg');"
+                      " if(!svg) return true;"
+                      " return svg.querySelectorAll('filter, animateMotion, animate').length===0; })()"),
               body[-700:])
         check("成员平铺区每个成员只出现一次",
               cdp.val("(() => { const cards=[...document.querySelectorAll('[role=listitem][data-member]')];"

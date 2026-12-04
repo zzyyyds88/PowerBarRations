@@ -1,0 +1,74 @@
+"use strict";(self.rspackChunkpowerbar_rations_web=self.rspackChunkpowerbar_rations_web||[]).push([["z"],{Qt(e,t,r){r.d(t,{K:()=>M});var a=r("B"),n=r("iDI"),o=r("h"),l=r("YV");let i=`
+<style>
+  :host {
+    display: block;
+    width: 100%;
+    color: inherit;
+    font: inherit;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  img,
+  video,
+  iframe {
+    max-width: 100%;
+  }
+
+  iframe {
+    border: 0;
+  }
+</style>
+`,d={ADD_ATTR:["allowfullscreen","autoplay","class","controls","default","id","kind","label","loading","loop","muted","playsinline","poster","preload","referrerpolicy","rel","srclang","style","target"],ADD_TAGS:["audio","iframe","picture","source","style","track","video"],FORBID_ATTR:["srcdoc"],FORBID_TAGS:["base","embed","link","meta","object","script"],FORCE_BODY:!0};function m(e){let t=document.documentElement.classList.contains("dark");e.classList.toggle("dark",t)}function s(e){let t=(0,o.useRef)(null);return(0,o.useEffect)(()=>{let r=t.current;if(!r)return;let a=r.shadowRoot??r.attachShadow({mode:"open"}),n=[...document.head.querySelectorAll('style, link[rel="stylesheet"]')].map(e=>e.cloneNode(!0)),o=document.createElement("div");m(o),o.innerHTML=e.html;let l=document.createElement("template");l.innerHTML=i,a.replaceChildren(...n,l.content,o);let d=new MutationObserver(()=>m(o));return d.observe(document.documentElement,{attributes:!0,attributeFilter:["class"]}),()=>d.disconnect()},[e.html]),(0,a.jsx)("div",{ref:t,className:(0,l.cn)("block w-full",e.className)})}function c(e){let t=e.variant??"inline",r=(0,o.useMemo)(()=>(function(e,t){if("isolated"===t){var r=n.A.sanitize(e,d);if("u"<typeof document)return r;let t=document.createElement("template");return t.innerHTML=r,t.content.querySelectorAll('a[target="_blank"]').forEach(e=>{let t=new Set(e.getAttribute("rel")?.split(/\s+/).filter(Boolean)??[]);t.add("noopener"),t.add("noreferrer"),e.setAttribute("rel",[...t].join(" "))}),t.content.querySelectorAll("iframe").forEach(e=>{e.removeAttribute("srcdoc"),e.setAttribute("sandbox","allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"),e.setAttribute("referrerpolicy","no-referrer"),e.hasAttribute("loading")||e.setAttribute("loading","lazy")}),t.innerHTML}return n.A.sanitize(e)})(e.content,t),[e.content,t]);return"isolated"===t?(0,a.jsx)(s,{className:e.className,html:r}):(0,a.jsx)("div",{className:(0,l.cn)("prose prose-neutral dark:prose-invert max-w-none",e.className),dangerouslySetInnerHTML:{__html:r}})}var h=r("wj");r("uKM");var u=r("fwl");let p={async:!1,breaks:!1,gfm:!0},g={":fa-gear:":"⚙️",":fa-star:":"⭐",":smiley:":"😃",":star:":"⭐"},x={ADD_ATTR:["checked","class","d","data-diagram","disabled","fill","height","id","marker-end","markerheight","markerHeight","markerUnits","markerunits","markerWidth","markerwidth","offset","orient","points","preserveAspectRatio","preserveaspectratio","r","refX","refx","refY","refy","rx","ry","stroke","stroke-dasharray","stroke-width","style","target","text-anchor","dominant-baseline","dy","viewBox","viewbox","width","x","x1","x2","y","y1","y2"],ADD_TAGS:["annotation","circle","defs","ellipse","line","math","marker","mfrac","mi","mn","mo","mover","mpadded","mrow","mspace","msqrt","mstyle","msub","msubsup","msup","mtable","mtd","mtext","mtr","path","polygon","rect","semantics","stop","svg","text","tspan"]};function f(e){return e.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;")}function w(e,t){return h.F0(e.trim().replace(/^\\\(/,"").replace(/\\\)$/,"").replace(/^\\\[/,"").replace(/\\\]$/,""),{displayMode:t,output:"htmlAndMathml",throwOnError:!1})}function k(e){return[...e].reduce((e,t)=>/\s/.test(t)?e+.5:/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/.test(t)?e+2:e+1,0)}function y(e,t){return"top"===t?{x:e.x,y:e.y-e.height/2}:"bottom"===t?{x:e.x,y:e.y+e.height/2}:"left"===t?{x:e.x-e.width/2,y:e.y}:{x:e.x+e.width/2,y:e.y}}let _=new u.A4,b=_.code.bind(_);_.code=e=>{let t=e.lang?.toLowerCase();return"math"===t||"katex"===t||"latex"===t?w(e.text,!0):"flow"===t?function(e){let t,r,a,{edges:n,nodes:o}=(t=e.split("\n").map(e=>e.trim()).filter(Boolean),r=[],a=[],t.forEach(e=>{let t=/^([A-Za-z][\w-]*)=>([A-Za-z]+):\s*(.+)$/.exec(e);if(t){let[,e,a,n]=t;r.push({id:e,label:n,type:a.toLowerCase()});return}let n=e.split("->");if(!(n.length<2))for(let e=0;e<n.length-1;e+=1){let t=/^([A-Za-z][\w-]*)(?:\(([^)]+)\))?$/.exec(n[e]),r=/^([A-Za-z][\w-]*)(?:\(([^)]+)\))?$/.exec(n[e+1]);if(!t||!r)continue;let o=t[1],l=r[1],i=t[2];a.push({from:o,label:i,to:l})}}),{edges:a,nodes:r}),l=new Map(o.map((e,t)=>[e.id,t])),i=new Map(o.map((e,t)=>{var r,a;let n,o,l,i,d,m,s;return[e.id,(n="condition"===e.type,r=e.label,a=n?14:18,o=r.trim().split(/(\s+)/).filter(Boolean),l=[],i="",o.forEach(e=>{let t=`${i}${e}`;if(i&&k(t)>a){l.push(i.trim()),i=e.trimStart();return}i=t}),i.trim()&&l.push(i.trim()),m=Math.max(...(d=l.length>0?l:[r]).map(e=>7.2*k(e))),s=18*d.length,n?{height:Math.max(112,s+76),labelLines:d,node:e,width:Math.max(190,m+92),x:300,y:64+132*t}:"start"===e.type||"end"===e.type?{height:38,labelLines:d,node:e,width:Math.max(124,m+44),x:300,y:64+132*t}:{height:Math.max(54,s+28),labelLines:d,node:e,width:Math.max(166,m+52),x:300,y:64+132*t})]})),d=o.length>0?i.get(o.at(-1)?.id??""):void 0,m=Math.max(180,(d?.y??64)+(d?.height??40)/2+54),s=n.map(e=>{let t=i.get(e.from),r=i.get(e.to);if(!t||!r)return"";if((l.get(e.to)??0)<=(l.get(e.from)??0)){let a=y(t,"right"),n=y(r,"right"),o=`M ${a.x} ${a.y} C 520 ${a.y}, 520 ${n.y}, ${n.x} ${n.y}`,l=e.label?`<text x="482" y="${(a.y+n.y)/2-8}" class="markdown-diagram-edge-label">${f(e.label)}</text>`:"";return`<path d="${o}" class="markdown-diagram-edge" marker-end="url(#markdown-diagram-arrow)" />${l}`}let a=y(t,"bottom"),n=y(r,"top"),o=e.label?`<text x="${a.x+38}" y="${(a.y+n.y)/2-8}" class="markdown-diagram-edge-label">${f(e.label)}</text>`:"";return`
+        <line x1="${a.x}" y1="${a.y}" x2="${n.x}" y2="${n.y}" class="markdown-diagram-edge" marker-end="url(#markdown-diagram-arrow)" />
+        ${o}
+      `}).join(""),c=o.map(e=>{let t,r,a,n,o=i.get(e.id);return o?(t=o.width/2,r=o.height/2,a=o.y-(o.labelLines.length-1)*18/2+5,n=o.labelLines.map((e,t)=>`<text x="${o.x}" y="${a+18*t}" text-anchor="middle" class="markdown-diagram-text">${f(e)}</text>`).join(""),"condition"===o.node.type?`
+      <polygon points="${o.x},${o.y-r} ${o.x+t},${o.y} ${o.x},${o.y+r} ${o.x-t},${o.y}" class="markdown-diagram-node markdown-flow-condition" />
+      ${n}
+    `:"start"===o.node.type||"end"===o.node.type?`
+      <rect x="${o.x-t}" y="${o.y-r}" width="${o.width}" height="${o.height}" rx="${r}" ry="${r}" class="markdown-diagram-node markdown-flow-terminal" />
+      ${n}
+    `:`
+    <rect x="${o.x-t}" y="${o.y-r}" width="${o.width}" height="${o.height}" rx="6" ry="6" class="markdown-diagram-node markdown-flow-operation" />
+    ${n}
+  `):""}).join("");return`
+    <div class="not-prose markdown-diagram">
+      <svg data-diagram="flow" viewBox="0 0 660 ${m}" width="100%" height="${m}" preserveAspectRatio="xMidYMin meet">
+        <defs>
+          <marker id="markdown-diagram-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
+            <path d="M 0 0 L 8 4 L 0 8 z" class="markdown-diagram-arrow" />
+          </marker>
+        </defs>
+        ${s}
+        ${c}
+      </svg>
+    </div>
+  `}(e.text):"seq"===t?function(e){let{messages:t,participants:r}=function(e){let t=e.split("\n").map(e=>e.trim()).filter(Boolean),r=[],a=[];function n(e){r.includes(e)||r.push(e)}return t.forEach(e=>{let t=/^Note\s+(left|right)\s+of\s+([^:]+):\s*(.+)$/.exec(e);if(t){let[,e,r,o]=t,l=r.trim();n(l),a.push({isNote:!0,label:o.replaceAll("\\n","\n"),noteSide:e,target:l});return}let r=/^([^-\s]+)\s*(-{1,2}>>?|-->)\s*([^:]+):\s*(.+)$/.exec(e);if(!r)return;let[,o,l,i,d]=r,m=o.trim(),s=i.trim();n(m),n(s),a.push({from:m,label:d,lineStyle:l.startsWith("--")?"dashed":"solid",target:s,to:s})}),{messages:a,participants:r}}(e),a=Math.max(360,160+190*Math.max(0,r.length-1)),n=Math.max(180,126+72*t.length),o=new Map(r.map((e,t)=>[e,80+190*t])),l=r.map(e=>{let t=o.get(e)??80,r=f(e);return`
+        <rect x="${t-64}" y="42" width="128" height="44" rx="4" ry="4" class="markdown-diagram-node" />
+        <text x="${t}" y="69" text-anchor="middle" class="markdown-diagram-text">${r}</text>
+        <line x1="${t}" y1="86" x2="${t}" y2="${n-46}" class="markdown-sequence-lifeline" />
+        <rect x="${t-64}" y="${n-46}" width="128" height="44" rx="4" ry="4" class="markdown-diagram-node" />
+        <text x="${t}" y="${n-19}" text-anchor="middle" class="markdown-diagram-text">${r}</text>
+      `}).join(""),i=t.map((e,t)=>{let r=120+72*t;if(e.isNote){let t=o.get(e.target)??80,a="left"===e.noteSide?t-154:t+24,n=e.label.split("\n"),l=28+16*Math.max(0,n.length-1),i=n.map((e,t)=>`<text x="${a+8}" y="${r+18+16*t}" class="markdown-sequence-note-text">${f(e)}</text>`).join("");return`
+          <rect x="${a}" y="${r}" width="132" height="${l}" rx="3" ry="3" class="markdown-sequence-note" />
+          ${i}
+        `}let a=o.get(e.from??"")??80,n=o.get(e.to??"")??80,l=f(e.label),i="dashed"===e.lineStyle?' stroke-dasharray="4 4"':"";return`
+        <line x1="${a}" y1="${r}" x2="${n}" y2="${r}" class="markdown-diagram-edge"${i} marker-end="url(#markdown-diagram-arrow)" />
+        <text x="${(a+n)/2}" y="${r-8}" text-anchor="middle" class="markdown-diagram-edge-label">${l}</text>
+      `}).join("");return`
+    <div class="not-prose markdown-diagram">
+      <svg data-diagram="sequence" viewBox="0 0 ${a} ${n}" width="100%" height="${n}" preserveAspectRatio="xMidYMin meet">
+        <defs>
+          <marker id="markdown-diagram-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth">
+            <path d="M 0 0 L 8 4 L 0 8 z" class="markdown-diagram-arrow" />
+          </marker>
+        </defs>
+        ${l}
+        ${i}
+      </svg>
+    </div>
+  `}(e.text):b(e)};let $=[{walkTokens(e){"text"===e.type&&(e.text=e.text.replaceAll(/:(?:smiley|star|fa-star|fa-gear):/g,e=>g[e]??e))},extensions:[{level:"block",name:"pageBreak",renderer:()=>'<hr class="markdown-page-break">',start:e=>e.match(/^\[========\]/m)?.index,tokenizer(e){let t=/^\[========\](?:\n|$)/.exec(e);if(t)return{raw:t[0],type:"pageBreak"}}},{level:"block",name:"blockMath",renderer:e=>w(String(e.text),!0),start:e=>e.match(/^\$\$/m)?.index,tokenizer(e){let t=/^\$\$\n?([\s\S]+?)\n?\$\$(?:\n|$)/.exec(e);if(t)return{raw:t[0],text:t[1],type:"blockMath"}}},{level:"inline",name:"inlineMath",renderer:e=>w(String(e.text),!1),start(e){let t=e.indexOf("$$");if(-1!==t)return t},tokenizer(e){let t=/^\$\$([^\n$]+?)\$\$/.exec(e);if(t)return{raw:t[0],text:t[1],type:"inlineMath"}}}]}],v=new u.Dz({...p,renderer:_});function A(e){let t=(0,o.useMemo)(()=>(function(e){let t=arguments.length>1&&void 0!==arguments[1]&&arguments[1],r=arguments.length>2?arguments[2]:void 0,a=v.parse(e,{...p,breaks:t});var o=n.A.sanitize(a,x);if("u"<typeof window)return o;let l=document.createElement("template");return l.innerHTML=o,l.content.querySelectorAll("a[href]").forEach(e=>{if(r)try{let t=new URL(e.getAttribute("href")??"",r);["http:","https:","mailto:"].includes(t.protocol)?e.setAttribute("href",t.href):e.removeAttribute("href")}catch{e.removeAttribute("href")}e.setAttribute("target","_blank"),e.setAttribute("rel","noopener noreferrer")}),l.innerHTML})(e.children,e.breaks,e.baseUrl),[e.breaks,e.children,e.baseUrl]);return(0,a.jsx)("div",{className:(0,l.cn)("prose prose-sm dark:prose-invert max-w-none","[&_h1]:mt-6 [&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-semibold","[&_h2]:mt-5 [&_h2]:mb-3 [&_h2]:text-xl [&_h2]:font-semibold","[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-lg [&_h3]:font-semibold","[&_h4]:mt-4 [&_h4]:mb-2 [&_h4]:font-semibold","[&_p]:my-2 [&_p]:leading-relaxed [&_strong]:font-semibold [&_em]:italic","[&_a]:text-primary [&_a]:underline hover:[&_a]:text-primary/80","[&_ol]:my-2 [&_ul]:my-2 [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-5 [&_ul]:pl-5 [&_li]:my-1 [&_li]:pl-1","[&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-primary [&_blockquote]:bg-muted/50 [&_blockquote]:py-1 [&_blockquote]:pl-4","[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono","[&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:border [&_pre]:bg-muted [&_pre]:p-3 [&_table]:my-4 [&_table]:block [&_table]:w-full [&_table]:overflow-x-auto","[&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-sm","[&_thead]:bg-muted [&_th]:border [&_td]:border [&_th]:px-3 [&_td]:px-3 [&_th]:py-2 [&_td]:py-2 [&_th]:text-left","[&_hr]:my-6 [&_img]:my-4 [&_img]:max-w-full [&_img]:rounded-lg","[&_.katex-display]:my-4 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden","[&_.markdown-page-break]:my-6 [&_.markdown-page-break]:border-dashed","[&_.markdown-diagram]:my-4 [&_.markdown-diagram]:overflow-x-auto [&_.markdown-diagram]:rounded-md [&_.markdown-diagram]:border [&_.markdown-diagram]:bg-background [&_.markdown-diagram]:p-4","[&_.markdown-diagram_svg]:mx-auto [&_.markdown-diagram_svg]:max-w-full","[&_.markdown-diagram-node]:fill-[color-mix(in_oklch,var(--primary)_8%,var(--background))] [&_.markdown-diagram-node]:stroke-primary [&_.markdown-diagram-node]:stroke-[1.5]","[&_.markdown-diagram-text]:fill-foreground [&_.markdown-diagram-text]:text-sm [&_.markdown-diagram-text]:font-medium","[&_.markdown-diagram-edge]:stroke-muted-foreground [&_.markdown-diagram-edge]:stroke-[1.5] [&_.markdown-diagram-edge]:fill-none","[&_.markdown-diagram-arrow]:fill-muted-foreground","[&_.markdown-diagram-edge-label]:fill-muted-foreground [&_.markdown-diagram-edge-label]:text-xs","[&_.markdown-sequence-lifeline]:stroke-primary [&_.markdown-sequence-lifeline]:stroke-[1.5]","[&_.markdown-sequence-note]:fill-warning/20 [&_.markdown-sequence-note]:stroke-warning","[&_.markdown-sequence-note-text]:fill-foreground [&_.markdown-sequence-note-text]:text-xs","[&>*:first-child]:mt-0 [&>*:last-child]:mb-0","[overflow-wrap:anywhere]",e.className),dangerouslySetInnerHTML:{__html:t}})}function M(e){return"html"===e.mode?(0,a.jsx)(c,{content:e.content,className:e.className,variant:e.htmlVariant}):(0,a.jsx)(A,{breaks:e.breaks,className:e.className,children:e.content})}v.use(...$)},ZE(e,t,r){function a(e){try{let t=new URL(e);return"http:"===t.protocol||"https:"===t.protocol}catch{return!1}}function n(e){return/<!doctype html|<html[\s>]|<head[\s>]|<body[\s>]|<style[\s>]|<script[\s>]|<\/?[a-z][\s\S]*>/i.test(e)}r.d(t,{q:()=>a,y:()=>n})}}]);

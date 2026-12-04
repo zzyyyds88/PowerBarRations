@@ -59,11 +59,12 @@ import {
 } from '../lib/live-requests'
 import {
   flattenMembers,
-  laneBundles,
+  isRecentlyAttempted,
   laneMemberRows,
   laneStatsMap,
   liveStatsWindow,
   sortLanesForRail,
+  type MemberLiveKind,
 } from '../lib/live-routing'
 import { LiveRequestsList } from './live-requests-list'
 import { LiveRouteStory } from './live-route-story'
@@ -142,7 +143,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const hubRef = useRef<HTMLDivElement>(null)
-  const laneRefs = useRef(new Map<string, HTMLDivElement>())
   const memberRefs = useRef(new Map<string, HTMLDivElement>())
 
   const lanesQuery = useQuery({
@@ -198,31 +198,52 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
   )
   // 成员平铺：每个成员只出现一次，状态共享。
   const flatRows = useMemo(() => flattenMembers(laneRows), [laneRows])
-  // 同序车道合并的线束；成员状态供连线选择线型。
-  const bundles = useMemo(() => laneBundles(laneRows), [laneRows])
-  const memberStates = useMemo(
-    () => new Map(flatRows.map((row) => [row.key, row.state.kind])),
+
+  // 连线 props 用「内容签名」稳定身份：SSE 每秒都会重建 flatRows，
+  // 但成员集合与运行态大类通常不变，空闲时连线子树不应跟着 1s 心跳重绘。
+  const memberKeysSig = useMemo(
+    () => flatRows.map((row) => row.key).join('\n'),
     [flatRows]
   )
-  // 每条车道「正在服务」的成员：所有车道的线路同时显示，不做切换。
-  const active = useMemo(() => {
-    const byMember = new Map<string, string[]>()
-    const activeLaneNames = new Set<string>()
-    for (const item of laneRows) {
-      const current = item.rows.find(
-        (row) =>
-          row.state.current &&
-          (row.state.kind === 'current' || row.state.kind === 'ready')
-      )
-      if (!current) continue
-      activeLaneNames.add(item.lane)
-      byMember.set(current.key, [
-        ...(byMember.get(current.key) ?? []),
-        item.lane,
-      ])
+  const memberKeys = useMemo(
+    () => (memberKeysSig === '' ? [] : memberKeysSig.split('\n')),
+    [memberKeysSig]
+  )
+  const memberStatesSig = useMemo(
+    () => flatRows.map((row) => `${row.key}\u0001${row.state.kind}`).join('\n'),
+    [flatRows]
+  )
+  const memberStates = useMemo(() => {
+    const map = new Map<string, MemberLiveKind>()
+    for (const entry of memberStatesSig === ''
+      ? []
+      : memberStatesSig.split('\n')) {
+      const split = entry.lastIndexOf('\u0001')
+      if (split < 0) continue
+      map.set(entry.slice(0, split), entry.slice(split + 1) as MemberLiveKind)
     }
-    return { byMember, lanes: activeLaneNames }
-  }, [laneRows])
+    return map
+  }, [memberStatesSig])
+  // 脉冲只由真实尝试驱动：最近 2 秒内被选路选中过的成员。
+  // 值带上尝试时间，供连线把「每次新尝试」映射成一次重新播放的有限脉冲。
+  const pulseSig = useMemo(
+    () =>
+      flatRows
+        .filter((row) => isRecentlyAttempted(row.lastAttemptAtMs, nowMs))
+        .map((row) => `${row.key}\u0001${row.lastAttemptAtMs ?? ''}`)
+        .join('\n'),
+    [flatRows, nowMs]
+  )
+  const pulseTokens = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const entry of pulseSig === '' ? [] : pulseSig.split('\n')) {
+      const split = entry.lastIndexOf('\u0001')
+      if (split < 0) continue
+      const at = Number(entry.slice(split + 1))
+      if (Number.isFinite(at)) map.set(entry.slice(0, split), at)
+    }
+    return map
+  }, [pulseSig])
   const accents = useMemo(
     () =>
       new Map(lanes.map((lane, index) => [lane.name, getChartColor(index)])),
@@ -284,11 +305,14 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
       const busy = new Set<string>()
       let probed = 0
       let cleared = 0
-      for (const bundle of bundles) {
-        const setKey = [...bundle.keys].sort().join('\u001f')
+      for (const lane of laneRows) {
+        const setKey = lane.rows
+          .map((row) => row.key)
+          .sort()
+          .join('\u001f')
         if (probedSets.has(setKey)) continue
         probedSets.add(setKey)
-        const result = await probePBRLane(bundle.lanes[0])
+        const result = await probePBRLane(lane.lane)
         probed += result.probed
         cleared += result.penalty_cleared?.members ?? 0
         for (const name of result.penalty_cleared?.probe_busy_lanes ?? []) {
@@ -318,10 +342,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     },
   })
 
-  const registerLaneRef = (lane: string, el: HTMLDivElement | null) => {
-    if (el) laneRefs.current.set(lane, el)
-    else laneRefs.current.delete(lane)
-  }
   const registerMemberRef = (key: string, el: HTMLDivElement | null) => {
     if (el) memberRefs.current.set(key, el)
     else memberRefs.current.delete(key)
@@ -413,7 +433,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
                 statsByLane={statsByLane}
                 speedByChannel={speed.byChannel}
                 accents={accents}
-                registerRef={registerLaneRef}
               />
             </div>
 
@@ -461,14 +480,10 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
             <RoutingConnectors
               containerRef={containerRef}
               hubRef={hubRef}
-              laneRefs={laneRefs}
               memberRefs={memberRefs}
-              laneKeys={lanes.map((lane) => lane.name)}
-              bundles={bundles}
-              activeByMember={active.byMember}
-              activeLanes={active.lanes}
+              memberKeys={memberKeys}
               memberStates={memberStates}
-              laneAccent={laneAccent}
+              pulseTokens={pulseTokens}
             />
           </div>
         )}

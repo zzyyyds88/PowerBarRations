@@ -28,8 +28,8 @@ import {
   firstAvailableMember,
   flattenMembers,
   formatCountdown,
+  isRecentlyAttempted,
   laneAvailability,
-  laneBundles,
   laneMemberCount,
   laneMemberRows,
   laneStatsMap,
@@ -41,6 +41,7 @@ import {
   resolveMemberLiveState,
   secondsUntil,
   sortLanesForRail,
+  type LiveMemberRow,
 } from '../lib/live-routing'
 
 const NOW = dayjs('2026-11-05T10:00:00Z').valueOf()
@@ -478,8 +479,6 @@ describe('lane defaults', () => {
 describe('flat member list', () => {
   const alpha = lane().members[0]
   const beta = lane().members[1]
-  const key = (member: { channel: string; upstream_model: string }) =>
-    `${member.channel}\u0000${member.upstream_model}`
 
   it('lists every member once in first-appearance order', () => {
     const lanes = [
@@ -499,21 +498,39 @@ describe('flat member list', () => {
     expect(flat.map((row) => row.label)).toEqual(['alpha/model', 'beta/model'])
   })
 
-  it('groups lanes with an identical member order into one bundle', () => {
-    const lanes = [
-      lane({ name: 'a' }),
-      lane({ name: 'b' }),
-      lane({ name: 'c', members: [beta, alpha] }),
-    ]
-    const byLane = laneMemberRows({ lanes, snapshots: new Map(), now: NOW })
-    const bundles = laneBundles(byLane)
-    expect(bundles).toHaveLength(2)
-    // 同序（alpha→beta）的两条车道合并成一束。
-    expect(bundles[0].lanes).toEqual(['a', 'b'])
-    expect(bundles[0].keys).toEqual([key(alpha), key(beta)])
-    // 顺序不同才另起一束。
-    expect(bundles[1].lanes).toEqual(['c'])
-    expect(bundles[1].keys).toEqual([key(beta), key(alpha)])
+  it('keeps the latest last_attempt_at when a member appears in several lanes', () => {
+    const row = (
+      lastAttemptAtMs: number | null,
+      current = false
+    ): LiveMemberRow => ({
+      key: 'alpha\u0000model',
+      channel: 'alpha',
+      upstreamModel: 'model',
+      label: 'alpha/model',
+      lastAttemptAtMs,
+      state: {
+        kind: current ? 'current' : 'ready',
+        current,
+        secondsLeft: null,
+        pulse: false,
+      },
+    })
+    const flat = flattenMembers([
+      { lane: 'a', rows: [row(1000)] },
+      { lane: 'b', rows: [row(5000)] },
+    ])
+    expect(flat).toHaveLength(1)
+    // 运行态按渠道共享：脉冲应由最近一次真实尝试触发，不能被先出现的车道盖掉。
+    expect(flat[0].lastAttemptAtMs).toBe(5000)
+  })
+
+  it('pulses only inside the 2s window and never for future timestamps', () => {
+    expect(isRecentlyAttempted(null, NOW)).toBe(false)
+    expect(isRecentlyAttempted(NOW - 1999, NOW)).toBe(true)
+    expect(isRecentlyAttempted(NOW - 2000, NOW)).toBe(true)
+    expect(isRecentlyAttempted(NOW - 2001, NOW)).toBe(false)
+    // 时钟漂移导致 last_attempt_at 在未来时不能变成永久脉冲。
+    expect(isRecentlyAttempted(NOW + 1000, NOW)).toBe(false)
   })
 
   it('marks a member current when any lane is serving it', () => {
