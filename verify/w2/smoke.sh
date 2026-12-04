@@ -101,11 +101,16 @@ ADMIN_KEY=$(curl -s $H -d '{"password":"'"$PBR_PW"'"}' "$BASE/api/v1/setup" | jg
 A=(-H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json')
 echo "admin_key: 已取得（${#ADMIN_KEY} 字节，不打印）"
 
-echo "--- 5) 收紧熔断参数（经 /api/v1/system/options）：阈值 1、打开 2s、退避上限 10s"
-curl -s "${A[@]}" -X PUT -d '{"circuit_failure_threshold":1,"circuit_open_seconds":2,"circuit_max_open_seconds":10}' \
+echo "--- 5) 收紧熔断参数（经 /api/v1/system/options）：阈值 1、打开 2s、退避上限 10s、半开 1 次成功复通"
+# circuit_half_open_successes 默认 2（routing-spec §4.1），本门禁要验证"半开自动复通"
+# 这条链路本身，显式降到 1 以保持单次探测即可观测；默认 2 的语义由 internal/route 单测覆盖。
+curl -s "${A[@]}" -X PUT -d '{"circuit_failure_threshold":1,"circuit_open_seconds":2,"circuit_max_open_seconds":10,"circuit_half_open_successes":1}' \
   "$BASE/api/v1/system/options" | head -c 400; echo
 OPTS=$(curl -s "${A[@]}" "$BASE/api/v1/system/options")
 check "选项已落库并可回读" "$OPTS" '"circuit_failure_threshold":1'
+
+# 假上游跑在本机 loopback，必须显式放行私有上游（与 e2e/fault_injection/ops_runbook 一致）。
+curl -s "${A[@]}" -X PUT -d '{"allow_private_upstream":true}' "$BASE/api/v1/system/options" > /dev/null
 
 echo "--- 6) 建两个渠道（同一假上游，"'"$GOOD_KEY"'"，PBR 渠道没有 priority）"
 # 渠道声明本脚本会用作**成员所选模型**的全部路由键（ADR 0008：成员只存所选模型，
@@ -287,7 +292,8 @@ check "挂起成员被跳过，由下一成员服务" "$SERVED" 'channel=2:chann
 check_not "响应体不是错误包" "$(cat "$WORK/body.json")" '"error"'
 H_HANG=$(health hang-model)
 echo "  hang health: $(echo "$H_HANG" | jq1 "json.dumps({m['member']:{'kind':m.get('last_error_kind'),'cooldown_until':m['cooldown_until'],'circuit':m['circuit']} for m in d['members']},ensure_ascii=False)")"
-check "超时归类为 soft_transient（不是 canceled）" "$H_HANG" '"soft_transient"'
+# 2026-11-21 起成员级超时从 soft_transient 拆出为独立 kind（routing-spec §4.1）。
+check "超时归类为 timeout（不是 canceled）" "$H_HANG" '"timeout"'
 check_not "超时不得被标成 canceled" "$H_HANG" '"last_error_kind":"canceled"'
 assert_json "挂起成员进入冷却/熔断（未被静默放过）" "$H_HANG" "any(m['member'].startswith('channel-a') and (m['cooldown_until'] is not None or m['circuit']!='closed') for m in d['members'])"
 control '{"model":"hang-a","status":200,"delay_ms":0}'
