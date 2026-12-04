@@ -16,7 +16,7 @@
 
 [快速开始](#快速开始) · [它怎么工作](#它怎么工作) · [功能](#功能) · [运维](#运维) · [文档](#文档) · [English](#english)
 
-<img src="docs/screenshots/live-routing.png" width="920" alt="实时路由：所有车道、网关与共享成员同屏，线路显示当前使用路径">
+<img src="docs/screenshots/live-routing.png" width="920" alt="实时路由：一个渠道一张卡，卡头状态徽章，卡内逐个模型显示运行态">
 
 </div>
 
@@ -32,7 +32,8 @@
 - **渠道只是目录，车道才可调用。** 渠道声明“我能提供 model-1 / model-2”；没有同名车道就
   不能路由，避免“看起来配好了、实际跳过路由层”的意外。
 - **状态按渠道共享。** 同一渠道×模型被多条车道使用时，冷却、熔断、速度、探活只有一份。
-  实时路由页把所有车道和成员平铺出来，线束表达顺序，电流表达正在服务。
+  实时路由页把渠道平铺成卡片，卡内逐个模型显示当前/就绪/冷却/限流/熔断；最近一次
+  真实尝试只触发 2 秒短脉冲，空闲时没有持续动画。
 - **只属于一个人。** 单用户、单节点、无计费、无额度、无多租户。管理密钥由登录口令派生，
   客户端密钥只用于 `/v1/*`。
 
@@ -110,15 +111,16 @@ curl -s -X POST $BASE/api/v1/keys -H "Authorization: Bearer $ADMIN_KEY" \
 
 ## 功能
 
-### 实时路由地图
+### 实时路由
 
-所有车道、所有被用到的成员同屏：车道在左、网关居中、成员在右，成员只出现一次（渠道状态
-共享）。顺序相同的车道合并成一条线束，线头的色点标记共用者；某条车道正在服务时，对应线路
-发光、流动并沿线飞过电流光点。不做车道切换——你看到的就是全局的真实路径。
+一个渠道一张卡，同一渠道被多条车道引用时也只出现一次（运行态按渠道共享）。卡头是渠道名
+与 6 档状态徽章（服务中 / 就绪 / 注意 / 故障 / 停用 / 无数据），卡内逐个上游模型列出它
+此刻的状态与倒计时（冷却、限流、熔断），卡尾是 30 秒实时速度。聚合取「最可用的一档」：
+任一模型还能服务，这张卡就不算故障。
 
-卡头只有一个「立即探活」：按成员集合去重后逐集合探活，不会把同一批渠道重复打一遍。
-
-<img src="docs/screenshots/routes.png" width="920" alt="路由页：每条车道的成员顺序、可用状态与编辑入口">
+状态由卡片样式直接表达：服务中强调色描边、注意琥珀左条、故障红色左条、停用灰色虚线。
+最近一次真实尝试（`last_attempt_at`）只做一次 2 秒短脉冲，空闲时没有任何持续动画；车道
+编排在「路由管理」里看，本页只做运行态观察。页头只有一个「立即探活」，按成员集合去重。
 
 ### 车道与自愈
 
@@ -130,6 +132,8 @@ curl -s -X POST $BASE/api/v1/keys -H "Authorization: Bearer $ADMIN_KEY" \
 
 六个车道键（尝试次数、重试间隔、非流式/流式超时、冷却、亲和）与完整算法见
 [`docs/routing-spec-v1.md`](docs/routing-spec-v1.md)。
+
+<img src="docs/screenshots/routes.png" width="920" alt="路由页：每条车道的成员顺序、可用状态与编辑入口">
 
 ### 隐私脱敏
 
@@ -159,6 +163,13 @@ curl -s -X POST $BASE/api/v1/keys -H "Authorization: Bearer $ADMIN_KEY" \
 入站与上游都支持 **OpenAI Chat、OpenAI Responses、Anthropic、Gemini**，按协议自动补全端点
 路径；流式、工具调用与推理字段原样透传。Files / Batch 用 `X-PBR-Lane` 显式寻址，创建即
 固定渠道，不参与故障转移。
+
+### 生图接口
+
+`POST /v1/images/generations`、`/v1/images/edits`、`/v1/images/variations` 与对话走同一套
+渠道和车道：`model` 仍是路由键，需要多上游兜底就建同名车道。generations 的 JSON 与
+edits / variations 的 multipart 原样转发（含大图上传），请求日志同样记录车道、成员、attempts
+与上游折算花费。`variations` 是否可用取决于上游（OpenAI 仅 dall-e-2 支持）。
 
 ### 单二进制运维
 
@@ -317,8 +328,8 @@ verify/            分波次端到端验收
 
 转发管道与控制台基座移植自 [new-api](https://github.com/QuantumNous/new-api)；
 路由顺序、冷却、亲和、熔断语义参考 [octopus](https://github.com/bestruirui/octopus)；
-实时路由地图的信息架构与交互参考 [magpie](https://github.com/yetone/magpie)（仅设计参考，
-未复用其代码）。各项目的许可与署名见 [`NOTICE`](NOTICE) 与
+早期实时路由拓扑以 [magpie](https://github.com/yetone/magpie) 为设计参考（当前版本已改为
+渠道卡片网格，未复用其代码）。各项目的许可与署名见 [`NOTICE`](NOTICE) 与
 [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md)。
 
 ## 贡献与安全
@@ -344,7 +355,9 @@ The `model` in a request **is** the route key. Channels only declare which model
 a same-named **lane** is the only routing entry point, and its ordered members fail over with
 cooldown, affinity and a three-state circuit breaker. A model without a lane always returns
 `503`, so clients need no special case. Four protocols work in both directions (OpenAI Chat,
-OpenAI Responses, Anthropic, Gemini). Admin credentials are derived from the login passphrase;
+OpenAI Responses, Anthropic, Gemini), and the OpenAI image endpoints
+(`/v1/images/generations|edits|variations`) route through the same lanes. Admin credentials are
+derived from the login passphrase;
 metadata-only request logs and hourly aggregates feed the console, with upstream spend shown as
 reporting — never billing. Privacy masking is off by default and runs before requests leave the
 gateway.
