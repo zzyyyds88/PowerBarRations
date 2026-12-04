@@ -2941,6 +2941,7 @@
     "Cooldown (s)": "Cooldown (s)",
     "Affinity (s)": "Affinity (s)",
     "No lanes yet": "No lanes yet",
+    "No channels in use": "No channels in use",
     "Call count": "Call count",
     "No call data yet": "No call data yet",
     "Create a lane by hand: enter a route key and pick members from any channel. Declaring models on channels does not create lanes.": "Create a lane by hand: enter a route key and pick members from any channel. Declaring models on channels does not create lanes.",

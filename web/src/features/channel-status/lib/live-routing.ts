@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { PBRStatBucket } from '@/features/dashboard/pbr-stats-api'
 import type { PBRLaneSummary } from '@/features/routes/api'
 /*
 渠道状态页「实时路由」的纯逻辑（不依赖 React，便于单测）。
@@ -184,40 +183,7 @@ export function memberStateInput(
   }
 }
 
-/** 车道可用度（车道卡片用）。无快照时返回 `waiting`，不把配置态冒充运行态。 */
-export type LaneHealth =
-  | 'healthy'
-  | 'degraded'
-  | 'unavailable'
-  | 'disabled'
-  | 'waiting'
-
-export interface LaneAvailability {
-  available: number
-  total: number
-  health: LaneHealth
-}
-
-/** 车道成员数：组引用按组内成员数计，散成员计 1。 */
-export function laneMemberCount(lane: PBRLaneSummary): number {
-  return lane.members.reduce(
-    (sum, member) =>
-      sum + (member.group ? Math.max(1, member.group_member_count ?? 1) : 1),
-    0
-  )
-}
-
-/**
- * 成员卡固定高度与行距（px）。
- *
- * 成员卡由两行文本（渠道名 + 上游模型）和右侧状态组成；两行的高度是稳定的，
- * 这里把行高钉成 62px（`MemberRows` 用 inline min-height 落实），行距 8px。
- * 平铺后卡片高度只由「全局成员数」决定，与选中车道无关。
- */
-export const MEMBER_ROW_HEIGHT = 62
-export const MEMBER_ROW_GAP = 8
-
-/** 一条车道按选路顺序排好的成员行（magpie 的 group 行）。 */
+/** 一条车道按选路顺序排好的成员行（快照展开后的顺序）。 */
 export interface LaneMemberRows {
   lane: string
   rows: LiveMemberRow[]
@@ -227,22 +193,6 @@ export interface LaneMemberRows {
  * 所有车道的成员行：每条车道各自解析运行态与顺序（顺序属于车道）。
  * 快照未到的车道退回摘要顺序，成员组保持单行。
  */
-/**
- * 实时路由卡的车道统计窗口：最近 24 个小时桶，**包含当前正在累积的桶**。
- *
- * 小时聚合按 `from <= bucket_ts < to` 取数，所以 `to` 必须是下一个整点；
- * 用当前整点会把用户此刻最关心的这一小时排除掉，有流量时仍显示 0。
- * `key` 只在整点变化，避免每秒重取。
- */
-export function liveStatsWindow(nowMs: number): {
-  from: number
-  to: number
-  key: string
-} {
-  const to = Math.floor(nowMs / 1000 / 3600) * 3600 + 3600
-  return { from: to - 24 * 3600, to, key: `live-24h:${to}` }
-}
-
 export function laneMemberRows(params: {
   lanes: readonly PBRLaneSummary[]
   snapshots: ReadonlyMap<string, LaneHealthSnapshot>
@@ -316,43 +266,136 @@ export function isRecentlyAttempted(
   return delta >= 0 && delta <= windowMs
 }
 
-/** 车道可用度：优先用运行态快照；没有快照时只报配置态可用的估算值。 */
-export function laneAvailability(
-  lane: PBRLaneSummary,
-  snapshot?: LaneHealthSnapshot
-): LaneAvailability {
-  const total = snapshot?.members.length
-    ? snapshot.members.length
-    : laneMemberCount(lane)
-  if (lane.enabled === false) {
-    return { available: 0, total, health: 'disabled' }
-  }
-  if (!snapshot) {
-    const configured = lane.members.reduce((sum, member) => {
-      if (member.group) {
-        const off = member.enabled === false || member.group_enabled === false
-        return sum + (off ? 0 : Math.max(1, member.group_member_count ?? 1))
-      }
-      const off = member.enabled === false || member.channel_enabled === false
-      return sum + (off ? 0 : 1)
-    }, 0)
-    return { available: configured, total, health: 'waiting' }
-  }
+/**
+ * 渠道卡的视觉分档（2026-12-04 用户裁决：不画网关/连线，用卡片样式区分状态）。
+ *
+ * 运行态有 13 种，但卡片样式只分 6 档——太多颜色等于没有区分：
+ * - `serving`：正在服务（当前成员），强调色描边 + 浅底；
+ * - `ready`：就绪，普通卡片；
+ * - `warning`：冷却/限流/上游连拒/探活/半开，琥珀色左条；
+ * - `fault`：熔断打开/不可用，红色左条；
+ * - `off`：车道/成员/渠道停用，灰色虚线；
+ * - `unknown`：快照未到（等待运行数据），中性虚线。
+ */
+export type ChannelCardTone =
+  | 'serving'
+  | 'ready'
+  | 'warning'
+  | 'fault'
+  | 'off'
+  | 'unknown'
 
-  const available = snapshot.members.filter(
-    (member) => member.enabled !== false && member.available
-  ).length
-  if (lane.mode === 'manual') {
-    // manual 只有点名成员参与选路：非点名成员 available=false 是设计使然，
-    // 不能算进 degraded 分母（否则每条 manual 车道永远显示"部分可用"）。
-    return available > 0
-      ? { available: 1, total: 1, health: 'healthy' }
-      : { available: 0, total: 1, health: 'unavailable' }
+export function channelTone(kind: MemberLiveKind): ChannelCardTone {
+  switch (kind) {
+    case 'current':
+      return 'serving'
+    case 'ready':
+      return 'ready'
+    case 'cooldown':
+    case 'rate-limited':
+    case 'rejected':
+    case 'probing':
+    case 'half-open':
+      return 'warning'
+    case 'circuit-open':
+    case 'unavailable':
+      return 'fault'
+    case 'disabled':
+    case 'channel-disabled':
+    case 'lane-disabled':
+      return 'off'
+    default:
+      return 'unknown'
   }
-  if (total === 0) return { available: 0, total, health: 'healthy' }
-  if (available === 0) return { available, total, health: 'unavailable' }
-  if (available < total) return { available, total, health: 'degraded' }
-  return { available, total, health: 'healthy' }
+}
+
+/**
+ * 一个渠道的聚合运行态（同一渠道被多条车道/多个模型引用时只出现一张卡）。
+ *
+ * 聚合规则是"取最可用的一档"：任一模型在服务就是 `current`，任一就绪就是
+ * `ready`，全都不可用才显示阻塞原因。这样一张卡回答的是"这个渠道现在还能不能用"，
+ * 而不是把某条车道的局部故障误报成整渠道故障。
+ */
+export interface ChannelCard {
+  channel: string
+  /** 该渠道被哪些模型使用（按上游模型去重，首次出现顺序）。 */
+  models: string[]
+  /** 聚合后的运行态（最可用的一档）。 */
+  kind: MemberLiveKind
+  /** 视觉分档（由 `kind` 映射）。 */
+  tone: ChannelCardTone
+  /** 冷却/限流/熔断的剩余秒数（同类取最大值；其它为 null）。 */
+  secondsLeft: number | null
+  /** 连续上游拒绝次数（仅 kind=rejected）。 */
+  streak?: number
+  /** 最近一次真实尝试（Unix ms，取所有模型最大值）。 */
+  lastAttemptAtMs: number | null
+}
+
+/** 状态优先级：数字越小越"可用"。 */
+const CHANNEL_STATE_RANK: Record<MemberLiveKind, number> = {
+  current: 0,
+  ready: 1,
+  probing: 2,
+  'half-open': 3,
+  rejected: 4,
+  'rate-limited': 5,
+  cooldown: 6,
+  'circuit-open': 7,
+  unavailable: 8,
+  'lane-disabled': 9,
+  disabled: 10,
+  'channel-disabled': 11,
+  waiting: 12,
+}
+
+export function channelCards(rows: readonly LiveMemberRow[]): ChannelCard[] {
+  const byChannel = new Map<string, ChannelCard>()
+  for (const row of rows) {
+    // 成员组不是渠道：快照未到时组行按等待态展示，不冒充真实渠道。
+    if (row.group) continue
+    const model = row.upstreamModel || row.label
+    const existing = byChannel.get(row.channel)
+    if (!existing) {
+      byChannel.set(row.channel, {
+        channel: row.channel,
+        models: model ? [model] : [],
+        kind: row.state.kind,
+        tone: channelTone(row.state.kind),
+        secondsLeft: row.state.secondsLeft,
+        streak: row.state.streak,
+        lastAttemptAtMs: row.lastAttemptAtMs,
+      })
+      continue
+    }
+    if (model && !existing.models.includes(model)) {
+      existing.models.push(model)
+    }
+    const incoming = CHANNEL_STATE_RANK[row.state.kind]
+    const current = CHANNEL_STATE_RANK[existing.kind]
+    if (incoming < current) {
+      existing.kind = row.state.kind
+      existing.tone = channelTone(row.state.kind)
+      existing.secondsLeft = row.state.secondsLeft
+      existing.streak = row.state.streak
+    } else if (row.state.kind === existing.kind) {
+      // 同类状态取更长的倒计时 / 更大的连拒次数，避免低估。
+      if ((row.state.secondsLeft ?? 0) > (existing.secondsLeft ?? 0)) {
+        existing.secondsLeft = row.state.secondsLeft
+      }
+      if ((row.state.streak ?? 0) > (existing.streak ?? 0)) {
+        existing.streak = row.state.streak
+      }
+    }
+    if (
+      row.lastAttemptAtMs !== null &&
+      (existing.lastAttemptAtMs === null ||
+        row.lastAttemptAtMs > existing.lastAttemptAtMs)
+    ) {
+      existing.lastAttemptAtMs = row.lastAttemptAtMs
+    }
+  }
+  return [...byChannel.values()]
 }
 
 /** 当前首选（failover 下第一个可用成员；manual 下 available 只对点名成员为真）。 */
@@ -373,31 +416,6 @@ export function memberLabel(member: {
   upstream_model: string
 }): string {
   return `${member.channel}/${member.upstream_model}`
-}
-
-/** 车道卡片排序：启用的在前，其余保持后端创建顺序（stable sort）。 */
-export function sortLanesForRail(lanes: PBRLaneSummary[]): PBRLaneSummary[] {
-  return [...lanes].sort(
-    (left, right) =>
-      Number(right.enabled !== false) - Number(left.enabled !== false)
-  )
-}
-
-/** 默认选中车道：启用车道里窗口请求数最高者；全为 0 时取第一条启用车道。 */
-export function pickDefaultLane(
-  lanes: PBRLaneSummary[],
-  statsByLane: Map<string, LaneWindowStats>
-): string | undefined {
-  const enabled = lanes.filter((lane) => lane.enabled !== false)
-  const pool = enabled.length > 0 ? enabled : lanes
-  let best: { name: string; requests: number } | null = null
-  for (const lane of pool) {
-    const requests = statsByLane.get(lane.name)?.requests ?? 0
-    if (!best || requests > best.requests) {
-      best = { name: lane.name, requests }
-    }
-  }
-  return best?.name
 }
 
 /** 车道策略六键（缺省回落内置默认值；与后端 `BuiltinLaneRelayConfig` 一致）。 */
@@ -458,81 +476,6 @@ export function formatCountdown(totalSeconds: number): string {
   const hours = Math.floor(safe / 3600)
   const minutes = Math.floor((safe % 3600) / 60)
   return minutes > 0 ? `${hours}h${minutes}m` : `${hours}h`
-}
-
-/**
- * 车道涉及的渠道名（去重）：优先用运行态快照（成员组会展开成真实渠道），
- * 快照未到时只能用摘要里的散成员——组引用没有单一渠道名，不猜。
- */
-export function laneChannelNames(
-  lane: PBRLaneSummary,
-  snapshot?: LaneHealthSnapshot
-): string[] {
-  const names = new Set<string>()
-  if (snapshot) {
-    for (const member of snapshot.members) {
-      if (member.channel) names.add(member.channel)
-    }
-  } else {
-    for (const member of lane.members) {
-      if (!member.group && member.channel) names.add(member.channel)
-    }
-  }
-  return [...names]
-}
-
-/** 渠道集合的 30s 输出速度合计（无数据为 0，由展示层折叠成 `—`）。 */
-export function sumChannelSpeed(
-  channels: readonly string[],
-  byChannel: ReadonlyMap<string, { output_tokens_per_second: number }>
-): number {
-  let total = 0
-  for (const channel of channels) {
-    total += byChannel.get(channel)?.output_tokens_per_second ?? 0
-  }
-  return total
-}
-
-/** 车道窗口统计（从 /api/stats?group_by=lane 的小时桶汇总）。 */
-export interface LaneWindowStats {
-  requests: number
-  failures: number
-  successRate: number | null
-}
-
-export function laneWindowStats(
-  buckets: PBRStatBucket[],
-  lane: string
-): LaneWindowStats {
-  return (
-    laneStatsMap(buckets).get(lane) ?? {
-      requests: 0,
-      failures: 0,
-      successRate: null,
-    }
-  )
-}
-
-export function laneStatsMap(
-  buckets: PBRStatBucket[]
-): Map<string, LaneWindowStats> {
-  const raw = new Map<string, { requests: number; successes: number }>()
-  for (const bucket of buckets) {
-    const current = raw.get(bucket.group) ?? { requests: 0, successes: 0 }
-    current.requests += bucket.requests
-    current.successes += bucket.successes
-    raw.set(bucket.group, current)
-  }
-  const map = new Map<string, LaneWindowStats>()
-  for (const [group, counts] of raw) {
-    map.set(group, {
-      requests: counts.requests,
-      failures: Math.max(0, counts.requests - counts.successes),
-      successRate:
-        counts.requests > 0 ? counts.successes / counts.requests : null,
-    })
-  }
-  return map
 }
 
 /** 实时路由右栏的一行：快照优先；无快照时用车道摘要（组引用不展开）。 */

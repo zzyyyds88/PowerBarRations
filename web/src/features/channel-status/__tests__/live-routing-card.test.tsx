@@ -166,27 +166,6 @@ const HEALTH = {
   },
 }
 
-const STATS = [
-  {
-    bucket_ts: 1790000000,
-    group: 'lane-a',
-    requests: 8,
-    successes: 7,
-    prompt_tokens: 0,
-    completion_tokens: 0,
-    estimated_cost: 0,
-  },
-  {
-    bucket_ts: 1790000000,
-    group: 'lane-b',
-    requests: 2,
-    successes: 2,
-    prompt_tokens: 0,
-    completion_tokens: 0,
-    estimated_cost: 0,
-  },
-]
-
 const LOG = {
   id: 1,
   ts: dayjs().toISOString(),
@@ -227,8 +206,6 @@ const LOG = {
   estimated_cost: 0,
 }
 
-const RANGE = { from: 1790000000, to: 1790086400, key: '24h' }
-
 // 30s 输出速度：alpha 有流量（50000/30 ≈ 1.7k tok/s），beta 窗口内 0 请求（显示 —）。
 const SPEED = [
   {
@@ -259,21 +236,11 @@ function stubCard(options: { lanes?: unknown[] } = {}) {
     if (url === '/api/channel-speed') {
       return { data: { from: 1, to: 2, items: SPEED } } as never
     }
-    if (url === '/api/stats') {
-      return {
-        data: { granularity: 'hour', group_by: 'lane', items: STATS },
-      } as never
-    }
     if (url.startsWith('/api/v1/lanes/') && url.endsWith('/health')) {
       const name = decodeURIComponent(
         url.slice('/api/v1/lanes/'.length, -'/health'.length)
       )
       return { data: HEALTH[name as keyof typeof HEALTH] } as never
-    }
-    if (url.startsWith('/api/v1/lanes/')) {
-      return {
-        data: { mode: 'failover', active_member: '', config: {} },
-      } as never
     }
     if (url === '/api/v1/logs') {
       return { data: { items: [LOG], next_cursor: null } } as never
@@ -291,9 +258,9 @@ afterEach(() => {
 })
 
 describe('实时路由卡', () => {
-  it('renders current/cooldown states, recent attempts and lane switching', async () => {
+  it('renders channel states and recent attempts', async () => {
     stubCard()
-    renderConsolePage(<LiveRoutingCard range={RANGE} />, { path: '/overview' })
+    renderConsolePage(<LiveRoutingCard />, { path: '/overview' })
 
     expect(await screen.findByText('Live routing')).toBeInTheDocument()
     expect(await screen.findByText('Current member')).toBeInTheDocument()
@@ -301,8 +268,8 @@ describe('实时路由卡', () => {
     expect(screen.getByText(/Rate limited/)).toBeInTheDocument()
     expect(screen.getByText(/^\d+s$/)).toBeInTheDocument()
     expect(screen.queryByText(/left/)).not.toBeInTheDocument()
-    // 速度同时出现在车道行（本车道合计）与成员卡（单渠道）。
-    expect(screen.getAllByText('1.7k tok/s').length).toBeGreaterThanOrEqual(2)
+    // 渠道卡显示本渠道的 30s 输出速度（alpha 有流量，beta 无流量显示 —）。
+    expect(screen.getAllByText('1.7k tok/s')).toHaveLength(1)
     // 2026-12-02 版式重做：页脚换成「实时请求」列表 + 「路由故事」两段。
     expect(
       await screen.findByText('How the last request was routed')
@@ -310,20 +277,17 @@ describe('实时路由卡', () => {
     // 密钥名同时出现在请求列表行与路由故事里，断言存在而非唯一。
     expect(screen.getAllByText('mock-key').length).toBeGreaterThan(0)
 
-    // 页面不提供车道切换；探活是渠道级共享动作，只出现在卡片头部一次，
-    // 车道行不再各放一个按钮（2026-12-03 用户裁决）。
+    // 页面不提供车道切换；探活是渠道级共享动作，只出现在卡片头部一次。
     expect(screen.getAllByRole('button', { name: 'Probe now' })).toHaveLength(1)
-    const laneRow = document.querySelector(
-      '[data-lane-row="lane-a"]'
+    const card = document.querySelector(
+      '[data-channel-card="alpha"]'
     ) as HTMLElement
-    expect(
-      within(laneRow).queryByRole('button', { name: 'Probe now' })
-    ).toBeNull()
+    expect(within(card).queryByRole('button', { name: 'Probe now' })).toBeNull()
   })
 
   it('shows the empty state when no lanes exist', async () => {
     stubCard({ lanes: [] })
-    renderConsolePage(<LiveRoutingCard range={RANGE} />, { path: '/overview' })
+    renderConsolePage(<LiveRoutingCard />, { path: '/overview' })
 
     expect(await screen.findByText('No lanes yet')).toBeInTheDocument()
     expect(
@@ -336,7 +300,7 @@ describe('实时路由卡', () => {
     mockedPost.mockResolvedValue({
       data: { lane: 'lane-a', probed: 2, penalty_cleared: { members: 1 } },
     } as never)
-    renderConsolePage(<LiveRoutingCard range={RANGE} />, {
+    renderConsolePage(<LiveRoutingCard />, {
       path: '/overview',
     })
     await screen.findByText('Current member')
@@ -355,7 +319,7 @@ describe('实时路由卡', () => {
 
   it('renders the page title once, in the topology card header', async () => {
     stubCard()
-    const { container } = renderConsolePage(<LiveRoutingCard range={RANGE} />, {
+    const { container } = renderConsolePage(<LiveRoutingCard />, {
       path: '/live-routing',
     })
 
@@ -372,14 +336,14 @@ describe('实时路由卡', () => {
 
   it('stacks story above a full-width request list', async () => {
     stubCard()
-    const { container } = renderConsolePage(<LiveRoutingCard range={RANGE} />, {
+    const { container } = renderConsolePage(<LiveRoutingCard />, {
       path: '/overview',
     })
     await screen.findByText('Current member')
 
-    // map 完整展示、不封顶：不再有内滚窗口裁掉成员行。
+    // 渠道网格完整展示、不封顶：不再有内滚窗口裁掉卡片。
     expect(
-      container.querySelector('[data-lane-row="lane-a"]')
+      container.querySelector('[data-channel-card="alpha"]')
     ).toBeInTheDocument()
     expect(container.querySelector('[data-topology-scroll]')).toBeNull()
 
@@ -404,32 +368,28 @@ describe('实时路由卡', () => {
     expect(story?.className).not.toContain('rounded-xl')
   })
 
-  it('shows every lane and member at once without lane switching', async () => {
+  it('shows each channel once with its aggregate state', async () => {
     stubCard()
-    const { container } = renderConsolePage(<LiveRoutingCard range={RANGE} />, {
+    const { container } = renderConsolePage(<LiveRoutingCard />, {
       path: '/overview',
     })
     expect(await screen.findByText('Current member')).toBeInTheDocument()
 
-    // 所有车道同屏，没有选中态（不做车道切换）。
-    const laneA = container.querySelector('[data-lane-row="lane-a"]')
-    const laneB = container.querySelector('[data-lane-row="lane-b"]')
-    expect(laneA).not.toBeNull()
-    expect(laneB).not.toBeNull()
-    expect(laneA?.hasAttribute('aria-pressed')).toBe(false)
-    expect(laneA?.textContent).toContain('alpha/model')
-
-    // 成员平铺：3 个成员只出现一次，行高固定。
-    const members = [
-      ...container.querySelectorAll<HTMLElement>('[data-member]'),
+    // 一个渠道一张卡：alpha/beta/gamma 各一次，顺序取首次出现。
+    const cards = [
+      ...container.querySelectorAll<HTMLElement>('[data-channel-card]'),
     ]
-    expect(members.map((el) => el.getAttribute('data-member'))).toEqual([
-      'alpha/model',
-      'beta/model',
-      'gamma/model',
+    expect(cards.map((el) => el.getAttribute('data-channel-card'))).toEqual([
+      'alpha',
+      'beta',
+      'gamma',
     ])
-    for (const row of members) {
-      expect(row.style.minHeight).toBe('62px')
-    }
+    // 卡片样式直接表达状态：服务中 / 限流注意 / 就绪。
+    expect(cards[0].getAttribute('data-channel-tone')).toBe('serving')
+    expect(cards[1].getAttribute('data-channel-tone')).toBe('warning')
+    expect(cards[2].getAttribute('data-channel-tone')).toBe('ready')
+    // 渠道卡不再画连线/网关，也不再有固定行高。
+    expect(container.querySelector('[data-member-wire]')).toBeNull()
+    expect(container.querySelector('[data-lane-wire]')).toBeNull()
   })
 })

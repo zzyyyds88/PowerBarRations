@@ -2941,6 +2941,7 @@
     "Cooldown (s)": "Cooldown (s)",
     "Affinity (s)": "Affinity (s)",
     "No lanes yet": "Полос пока нет",
+    "No channels in use": "Нет используемых каналов",
     "Call count": "Число вызовов",
     "No call data yet": "Данных о вызовах пока нет",
     "Create a lane by hand: enter a route key and pick members from any channel. Declaring models on channels does not create lanes.": "Создайте полосу вручную: введите ключ маршрута и выберите участников из любого канала. Объявление моделей в каналах не создаёт полосы.",

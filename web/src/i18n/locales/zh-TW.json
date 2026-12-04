@@ -2941,6 +2941,7 @@
     "Cooldown (s)": "冷卻（秒）",
     "Affinity (s)": "親和（秒）",
     "No lanes yet": "還沒有車道",
+    "No channels in use": "暫無在用渠道",
     "Call count": "呼叫次數",
     "No call data yet": "暫無呼叫資料",
     "Create a lane by hand: enter a route key and pick members from any channel. Declaring models on channels does not create lanes.": "手動新增車道：輸入路由鍵，再從任意渠道挑選成員。在渠道裡宣告模型不會建立車道。",

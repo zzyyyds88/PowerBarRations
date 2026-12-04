@@ -893,49 +893,46 @@ def main():
                       " const laneButtons=[...document.querySelectorAll('[data-lane-row] button')];"
                       " return buttons.length===1 && laneButtons.length===0; })()"),
               body[-600:])
-        # 2026-12-04 简化：只画「网关 → 成员」静态线；不再有车道线、线束色点与名次标签。
-        check("车道列表每车道一行",
-              cdp.val("document.querySelectorAll('[data-lane-row]').length > 0"),
-              body[-700:])
-        check("网关到每个成员一条静态线，无线道线/线束色点/名次标签",
+        # 2026-12-04 精简：渠道卡片网格；不画网关/连线，也不保留左列车道。
+        check("渠道卡片网格渲染（一个渠道一张卡）",
               cdp.val("(() => {"
-                      " const section=document.querySelector('section[aria-label=\"Live routing\"]');"
-                      " if(!section) return false;"
-                      " const wires=[...section.querySelectorAll('[data-member-wire]')];"
-                      " const tones=['ready','rest','alert','off','idle'];"
-                      " return wires.length>0"
-                      "   && section.querySelectorAll('[data-lane-wire]').length===0"
-                      "   && section.querySelectorAll('[data-bundle-lane]').length===0"
-                      "   && section.querySelectorAll('[data-wire-order]').length===0"
-                      "   && wires.every(w=>tones.includes(w.getAttribute('data-wire-tone'))); })()"),
-              body[-700:])
-        # 性能契约：拓扑不得使用 SVG 滤镜或 SMIL 动画（空闲时零持续动画）。
-        check("拓扑不使用 SVG 滤镜与 SMIL 动画",
-              cdp.val("(() => {"
-                      " const section=document.querySelector('section[aria-label=\"Live routing\"]');"
-                      " if(!section) return false;"
-                      " const svg=section.querySelector('svg');"
-                      " if(!svg) return true;"
-                      " return svg.querySelectorAll('filter, animateMotion, animate').length===0; })()"),
-              body[-700:])
-        check("成员平铺区每个成员只出现一次",
-              cdp.val("(() => { const cards=[...document.querySelectorAll('[role=listitem][data-member]')];"
+                      " const cards=[...document.querySelectorAll('[data-channel-card]')];"
                       " if(cards.length===0) return false;"
-                      " const keys=cards.map(c=>c.getAttribute('data-member'));"
+                      " const keys=cards.map(c=>c.getAttribute('data-channel-card'));"
                       " return new Set(keys).size===keys.length; })()"),
+              body[-700:])
+        check("卡片样式表达状态（6 档之一）",
+              cdp.val("(() => {"
+                      " const tones=['serving','ready','warning','fault','off','unknown'];"
+                      " const cards=[...document.querySelectorAll('[data-channel-card]')];"
+                      " return cards.length>0 && cards.every(c=>tones.includes(c.getAttribute('data-channel-tone'))); })()"),
+              body[-700:])
+        check("不再有车道行/网关/连线",
+              cdp.val("(() => {"
+                      " const section=document.querySelector('section[aria-label=\"Live routing\"]');"
+                      " if(!section) return false;"
+                      " return section.querySelectorAll('[data-lane-row]').length===0"
+                      "   && section.querySelectorAll('[data-member-wire]').length===0"
+                      "   && section.querySelectorAll('[data-lane-wire]').length===0; })()"),
+              body[-700:])
+        # 性能契约：页面 SVG 只允许图标，不得有滤镜或 SMIL 动画。
+        check("页面不使用 SVG 滤镜与 SMIL 动画",
+              cdp.val("(() => {"
+                      " const section=document.querySelector('section[aria-label=\"Live routing\"]');"
+                      " if(!section) return false;"
+                      " return section.querySelectorAll('filter, animateMotion, animate').length===0; })()"),
               body[-700:])
         check("实时路由页只出现一次页面标题",
               cdp.val("[...document.querySelectorAll('h2')].filter(e=>e.textContent.trim()==='Live routing'||e.textContent.trim()==='实时路由').length === 1"),
               body[:300])
-        # 2026-12-02 重做：渠道速度内联在成员卡/车道行，独立「渠道速度」
-        # 面板与空闲折叠整体取消；速度值用稳定钩子 data-member-speed 断言。
+        # 渠道速度内联在卡片；独立「渠道速度」面板整体取消。
         check("实时路由不再有独立渠道速度面板",
               cdp.val("document.querySelector('section[aria-label=\"Channel speed\"]') === null"),
               body[-700:])
-        check("成员行带 30s 输出速度（窗口无流量时为 —）",
-              cdp.val("(() => { const rows=[...document.querySelectorAll('[role=listitem][data-member]')];"
-                      " if(rows.length===0) return false;"
-                      " return rows.every(r => r.hasAttribute('data-member-speed')); })()"),
+        check("渠道卡带 30s 输出速度（窗口无流量时为 —）",
+              cdp.val("(() => { const cards=[...document.querySelectorAll('[data-channel-card]')];"
+                      " if(cards.length===0) return false;"
+                      " return cards.every(c => c.querySelector('[data-channel-speed]')); })()"),
               body[-700:])
         check("实时仪表盘不再独立为菜单入口",
               cdp.val("![...document.querySelectorAll('button,a')].some(e=>['Live dashboard','实时仪表盘'].includes((e.textContent||'').trim()))"),
@@ -980,13 +977,13 @@ def main():
         check("实时路由出现「最近一个请求是怎么路由的」故事区",
               ("How the last request was routed" in body)
               or ("最近一个请求是怎么路由的" in body), body[-900:])
-        # 归属联动（用户明确要的观察面）：该请求的成员卡标成「回答了这个请求」。
-        # 横排卡把徽章收成图标，文案在 aria-label（读屏/悬浮可取）。
-        check("成员卡标出回答了这个请求的成员",
-              cdp.val("document.querySelector('[role=listitem][data-answered]') !== null"),
+        # 归属联动（用户明确要的观察面）：该请求的渠道卡标成「回答了这个请求」。
+        # 卡面把徽章收成图标，文案在 aria-label（读屏/悬浮可取）。
+        check("渠道卡标出回答了这个请求的渠道",
+              cdp.val("document.querySelector('[data-channel-answered]') !== null"),
               body[-900:])
         check("归属标记带无障碍文案",
-              cdp.val("(() => { const el=document.querySelector('[role=listitem][data-answered] [aria-label]');"
+              cdp.val("(() => { const el=document.querySelector('[data-channel-answered] [aria-label]');"
                       " return !!el && (el.getAttribute('aria-label')||'').length > 0; })()"),
               body[-900:])
         # 故事区断言全部限定在该 section 内：`MODEL in body` 会被页头/车道行的
@@ -1000,23 +997,22 @@ def main():
                       " && /#\\d+/.test(t) && s.querySelectorAll('ol > li').length >= 2; })()"
                       % STORY),
               body[-900:])
-        # 归属必须落在「真正回答该请求的成员」上，不是随便哪个成员：
-        # 故事里尝试行的 `channel/model` 必须出现在 data-answered 那一行里。
-        # 精确比对：成功尝试行的 data-attempt-member 必须等于 data-answered 行的
-        # data-member（都是后端 memberLabel `channel/所选模型`），不用文本子串猜。
-        check("回答徽章标在实际回答的成员上",
+        # 归属必须落在「真正回答该请求的渠道」上，不是随便哪个渠道：
+        # 成功尝试行的 `channel/model` 必须以回答卡片的 data-channel-card 开头。
+        check("回答徽章标在实际回答的渠道上",
               cdp.val("(() => { const s=%s;"
                       " if(!s) return false;"
                       " const ok=[...s.querySelectorAll('[data-attempt-status=success]')];"
                       " if(ok.length===0) return false;"
                       " const want=ok[ok.length-1].getAttribute('data-attempt-member');"
-                      " const answered=document.querySelector('[role=listitem][data-answered]');"
+                      " const answered=document.querySelector('[data-channel-answered]');"
                       " if(!want || !answered) return false;"
-                      " return answered.getAttribute('data-member') === want; })()" % STORY),
+                      " const channel=answered.getAttribute('data-channel-card');"
+                      " return !!channel && want.startsWith(channel + '/'); })()" % STORY),
               body[-900:])
-        # 单次成功的请求不该把任何成员标成「已绕过」（防过度标注）。
-        check("单次成功请求不误标已绕过",
-              cdp.val("document.querySelector('[role=listitem][data-bypassed]') === null"),
+        # 一次请求只可能由一个渠道回答：回答标记最多一个。
+        check("回答标记只落在一个渠道卡上",
+              cdp.val("document.querySelectorAll('[data-channel-answered]').length <= 1"),
               body[-900:])
         # 版式收口：路由故事在请求列表之前且同宽（真实浏览器量，class 证明不了）。
         check("路由故事在请求列表之前且同宽",

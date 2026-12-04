@@ -19,29 +19,24 @@ For commercial licensing, please contact support@quantumnous.com
 import dayjs from 'dayjs'
 import { describe, expect, it } from 'vitest'
 
-import type { PBRStatBucket } from '@/features/dashboard/pbr-stats-api'
 import type { PBRLaneSummary } from '@/features/routes/api'
 import type { LaneHealthSnapshot, LaneMemberHealth } from '@/lib/route-events'
 
 import {
   buildMemberRows,
+  channelCards,
+  channelTone,
   firstAvailableMember,
   flattenMembers,
   formatCountdown,
   isRecentlyAttempted,
-  laneAvailability,
-  laneMemberCount,
   laneMemberRows,
-  laneStatsMap,
-  laneWindowStats,
-  liveStatsWindow,
   memberLabel,
-  pickDefaultLane,
   resolveLanePolicy,
   resolveMemberLiveState,
   secondsUntil,
-  sortLanesForRail,
   type LiveMemberRow,
+  type MemberLiveKind,
 } from '../lib/live-routing'
 
 const NOW = dayjs('2026-11-05T10:00:00Z').valueOf()
@@ -110,22 +105,6 @@ function lane(overrides: Partial<PBRLaneSummary> = {}): PBRLaneSummary {
       },
     ],
     ...overrides,
-  }
-}
-
-function bucket(
-  group: string,
-  requests: number,
-  successes: number
-): PBRStatBucket {
-  return {
-    bucket_ts: 1790000000,
-    group,
-    requests,
-    successes,
-    prompt_tokens: 0,
-    completion_tokens: 0,
-    estimated_cost: 0,
   }
 }
 
@@ -260,65 +239,6 @@ describe('resolveMemberLiveState', () => {
   })
 })
 
-describe('laneAvailability', () => {
-  it('counts live availability from the snapshot', () => {
-    const live = snapshot([
-      laneMember(),
-      laneMember({ member: 'beta/model', channel: 'beta', available: false }),
-    ])
-    expect(laneAvailability(lane(), live)).toEqual({
-      available: 1,
-      total: 2,
-      health: 'degraded',
-    })
-  })
-
-  it('reports disabled and waiting states without pretending live data', () => {
-    expect(laneAvailability(lane({ enabled: false }))).toEqual({
-      available: 0,
-      total: 2,
-      health: 'disabled',
-    })
-    expect(laneAvailability(lane()).health).toBe('waiting')
-  })
-
-  it('uses only the named member as the manual lane denominator', () => {
-    // manual 只有 active_member 参与选路：其他成员 available=false 是设计使然，
-    // 不能把整条车道渲染成 degraded（routing-spec §2.1/§7）。
-    const live = snapshot([
-      laneMember(),
-      laneMember({ member: 'beta/model', channel: 'beta', available: false }),
-    ])
-    expect(laneAvailability(lane({ mode: 'manual' }), live)).toEqual({
-      available: 1,
-      total: 1,
-      health: 'healthy',
-    })
-  })
-
-  it('counts group references by their member count', () => {
-    const grouped = lane({
-      members: [
-        {
-          channel: '',
-          model: '',
-          upstream_model: '',
-          group: 'group-a',
-          group_member_count: 3,
-          enabled: true,
-          group_enabled: true,
-        },
-      ],
-    })
-    expect(laneMemberCount(grouped)).toBe(3)
-    expect(laneAvailability(grouped)).toEqual({
-      available: 3,
-      total: 3,
-      health: 'waiting',
-    })
-  })
-})
-
 describe('member rows and first available', () => {
   it('uses snapshot order and the channel-enabled map', () => {
     const live = snapshot([
@@ -387,7 +307,7 @@ describe('member rows and first available', () => {
   })
 })
 
-describe('lane policy and stats', () => {
+describe('lane policy', () => {
   it('falls back to built-in policy values and normalizes the mode', () => {
     expect(resolveLanePolicy(undefined, null)).toEqual({
       mode: 'failover',
@@ -409,70 +329,10 @@ describe('lane policy and stats', () => {
     })
   })
 
-  it('aggregates lane buckets and ignores other groups', () => {
-    const buckets = [
-      bucket('lane-a', 3, 3),
-      bucket('lane-a', 2, 1),
-      bucket('lane-b', 100, 100),
-    ]
-    expect(laneWindowStats(buckets, 'lane-a')).toEqual({
-      requests: 5,
-      failures: 1,
-      successRate: 0.8,
-    })
-    expect(laneStatsMap(buckets).get('lane-b')?.requests).toBe(100)
-  })
-
-  it('live stats window includes the current, still-filling hour bucket', () => {
-    // 03:26 的请求落在 03:00 这个桶里；窗口必须覆盖它，否则有流量也显示 0。
-    const at = Date.UTC(2026, 11, 3, 3, 26, 0)
-    const win = liveStatsWindow(at)
-    expect(win.to).toBe(Date.UTC(2026, 11, 3, 4, 0, 0) / 1000)
-    expect(win.from).toBe(win.to - 24 * 3600)
-    expect(Date.UTC(2026, 11, 3, 3, 0, 0) / 1000).toBeGreaterThanOrEqual(
-      win.from
-    )
-    expect(Date.UTC(2026, 11, 3, 3, 0, 0) / 1000).toBeLessThan(win.to)
-    // 同一小时内 key 稳定，跨小时才换键。
-    expect(liveStatsWindow(at + 30 * 60 * 1000).key).toBe(win.key)
-    expect(liveStatsWindow(at + 60 * 60 * 1000).key).not.toBe(win.key)
-  })
-
   it('formats countdowns compactly', () => {
     expect(formatCountdown(45)).toBe('45s')
     expect(formatCountdown(80)).toBe('1m20s')
     expect(formatCountdown(7500)).toBe('2h5m')
-  })
-})
-
-describe('lane defaults', () => {
-  it('keeps enabled lanes first without reordering within groups', () => {
-    const lanes = [
-      lane({ name: 'off', enabled: false }),
-      lane({ name: 'first', enabled: true }),
-      lane({ name: 'second', enabled: true }),
-    ]
-    expect(sortLanesForRail(lanes).map((item) => item.name)).toEqual([
-      'first',
-      'second',
-      'off',
-    ])
-  })
-
-  it('picks the busiest enabled lane, falling back to the first one', () => {
-    const lanes = [
-      lane({ name: 'alpha' }),
-      lane({ name: 'beta' }),
-      lane({ name: 'off', enabled: false }),
-    ]
-    const stats = new Map([
-      ['alpha', { requests: 1, failures: 0, successRate: 1 }],
-      ['beta', { requests: 9, failures: 0, successRate: 1 }],
-      ['off', { requests: 100, failures: 0, successRate: 1 }],
-    ])
-    expect(pickDefaultLane(lanes, stats)).toBe('beta')
-    expect(pickDefaultLane(lanes, new Map())).toBe('alpha')
-    expect(pickDefaultLane([], new Map())).toBeUndefined()
   })
 })
 
@@ -576,5 +436,95 @@ describe('flat member list', () => {
     expect(gammaRow?.state.current).toBe(true)
     expect(alphaRow?.state.current).toBe(true)
     expect(alphaRow?.state.kind).toBe('current')
+  })
+})
+
+describe('channel cards', () => {
+  const row = (
+    channel: string,
+    model: string,
+    kind: MemberLiveKind,
+    overrides: Partial<LiveMemberRow> = {}
+  ): LiveMemberRow => ({
+    key: `${channel}\u0000${model}`,
+    channel,
+    upstreamModel: model,
+    label: `${channel}/${model}`,
+    lastAttemptAtMs: null,
+    state: {
+      kind,
+      current: kind === 'current',
+      secondsLeft: null,
+      pulse: false,
+    },
+    ...overrides,
+  })
+
+  it('dedupes by channel and keeps the most usable state', () => {
+    const cards = channelCards([
+      row('alpha', 'm1', 'cooldown', {
+        state: {
+          kind: 'cooldown',
+          current: false,
+          secondsLeft: 30,
+          pulse: false,
+        },
+      }),
+      row('alpha', 'm2', 'ready'),
+      row('beta', 'm1', 'circuit-open'),
+      row('beta', 'm2', 'disabled'),
+    ])
+    expect(cards.map((card) => card.channel)).toEqual(['alpha', 'beta'])
+    expect(cards[0].models).toEqual(['m1', 'm2'])
+    expect(cards[0].kind).toBe('ready')
+    expect(cards[0].tone).toBe('ready')
+    // 同渠道全部不可用时取较轻的阻塞态：熔断优先于人工停用。
+    expect(cards[1].kind).toBe('circuit-open')
+    expect(cards[1].tone).toBe('fault')
+  })
+
+  it('keeps the latest attempt and the longest countdown across models', () => {
+    const cards = channelCards([
+      row('alpha', 'm1', 'cooldown', {
+        lastAttemptAtMs: 1000,
+        state: {
+          kind: 'cooldown',
+          current: false,
+          secondsLeft: 10,
+          pulse: false,
+        },
+      }),
+      row('alpha', 'm2', 'cooldown', {
+        lastAttemptAtMs: 5000,
+        state: {
+          kind: 'cooldown',
+          current: false,
+          secondsLeft: 40,
+          pulse: false,
+        },
+      }),
+    ])
+    expect(cards).toHaveLength(1)
+    expect(cards[0].lastAttemptAtMs).toBe(5000)
+    expect(cards[0].secondsLeft).toBe(40)
+  })
+
+  it('ignores member-group rows and maps every runtime kind to a card tone', () => {
+    expect(
+      channelCards([row('group-a', '', 'waiting', { group: 'group-a' })])
+    ).toEqual([])
+    expect(channelTone('current')).toBe('serving')
+    expect(channelTone('ready')).toBe('ready')
+    expect(channelTone('cooldown')).toBe('warning')
+    expect(channelTone('rate-limited')).toBe('warning')
+    expect(channelTone('rejected')).toBe('warning')
+    expect(channelTone('probing')).toBe('warning')
+    expect(channelTone('half-open')).toBe('warning')
+    expect(channelTone('circuit-open')).toBe('fault')
+    expect(channelTone('unavailable')).toBe('fault')
+    expect(channelTone('disabled')).toBe('off')
+    expect(channelTone('channel-disabled')).toBe('off')
+    expect(channelTone('lane-disabled')).toBe('off')
+    expect(channelTone('waiting')).toBe('unknown')
   })
 })

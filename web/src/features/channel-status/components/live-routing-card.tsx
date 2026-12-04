@@ -17,38 +17,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /*
-实时路由卡（2026-12-03 magpie 同构 map）：车道平铺 + 网关 + 成员平铺。
+实时路由卡（2026-12-04 精简：渠道卡片网格）。
 
-magpie 的处理逻辑：顺序属于路由组（车道），状态属于 provider（成员）。
-PBR 把两者都平铺出来——左列所有车道，右列所有用到的成员（每个只出现一次，
-共享运行态与 30s 速度），中间是 PBR；跨网关画全量连线，成员顺序完全相同的
-车道合并成一束线（线头用车道色点标记），顺序不同的车道另起一束、在网关出口
-错开。切换车道只改强调与故事/请求，不重排成员、不改卡片高度。
+不再画网关与连线，也不再保留左列车道：一个渠道一张卡，卡片的边框/底色/左条
+直接表达运行态（服务中 / 就绪 / 注意 / 故障 / 停用 / 无数据）。同一渠道被多条
+车道或多个模型引用时只出现一次，状态按"最可用的一档"聚合。
 
 数据源（全部只读，无后端改动）：
-- 车道列表：GET /api/v1/lane-summaries；
+- 车道列表：GET /api/v1/lane-summaries（用于解析成员与探活代表车道）；
 - 运行态：SSE /api/v1/route-events + 30s 健康轮询（useLaneRuntime）；
-- 车道策略六键：GET /api/v1/lanes/{name}（失败回落内置默认）；
-- 车道窗口统计：GET /api/stats?group_by=lane（小时桶，from/to 在 queryFn 内对齐）；
 - 渠道速度：GET /api/channel-speed（30s 窗口，5s 刷新）；
-- 最近一次请求：GET /api/v1/logs?lane=...&limit=1（含 attempts 链）。
+- 最近一次请求：GET /api/v1/logs?limit=...（含 attempts 链）。
 */
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { RefreshCw, Waypoints, Zap } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { Logo } from '@/assets/logo'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useChannelSpeed } from '@/features/channel-speed/lib/use-channel-speed'
-import { getPBRStats } from '@/features/dashboard/pbr-stats-api'
 import { listPBRLaneSummaries, probePBRLane } from '@/features/routes/api'
 import { useLaneRuntime } from '@/features/routes/hooks/use-lane-runtime'
 import { listPBRRequestLogs } from '@/features/usage-logs/pbr/pbr-logs-api'
-import { getChartColor } from '@/lib/colors'
 import { cn } from '@/lib/utils'
 
 import {
@@ -58,47 +51,23 @@ import {
   type LiveRequestScope,
 } from '../lib/live-requests'
 import {
+  channelCards,
   flattenMembers,
   isRecentlyAttempted,
   laneMemberRows,
-  laneStatsMap,
-  liveStatsWindow,
-  sortLanesForRail,
-  type MemberLiveKind,
 } from '../lib/live-routing'
 import { LiveRequestsList } from './live-requests-list'
 import { LiveRouteStory } from './live-route-story'
-import { LiveRoutingLanes } from './live-routing-lanes'
-import { MemberRows } from './live-routing-members'
-import { RoutingConnectors } from './routing-connectors'
+import { LiveRoutingChannels } from './live-routing-channels'
 
 const LIVE_QUERY_PREFIX = ['pbr-channel-status-live'] as const
 
-/** 实时路由卡的统计窗口；由所在页面（概览 / 渠道状态）注入。 */
-export interface LiveRoutingStatsRange {
-  from: number
-  to: number
-  /** 稳定的查询键：窗口变化才换键，避免每秒重取。 */
-  key: string
-  granularity?: 'hour' | 'day'
-}
-
 function LiveRoutingSkeleton() {
   return (
-    <div className='grid gap-4 lg:grid-cols-[minmax(220px,260px)_minmax(96px,1fr)_minmax(0,30rem)] lg:gap-8'>
-      <div className='flex flex-col gap-2'>
-        {['one', 'two', 'three', 'four'].map((key) => (
-          <Skeleton key={key} className='h-[52px] rounded-lg' />
-        ))}
-      </div>
-      <div className='hidden items-center justify-center lg:flex'>
-        <Skeleton className='size-20 rounded-2xl' />
-      </div>
-      <div className='flex flex-col gap-2'>
-        {['a', 'b', 'c', 'd', 'e', 'f'].map((key) => (
-          <Skeleton key={key} className='h-[62px] rounded-lg' />
-        ))}
-      </div>
+    <div className='grid gap-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'>
+      {['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((key) => (
+        <Skeleton key={key} className='h-[74px] rounded-lg' />
+      ))}
     </div>
   )
 }
@@ -129,11 +98,6 @@ function LiveBadge(props: { connected: boolean }) {
 }
 
 export interface LiveRoutingCardProps {
-  /**
-   * 显式统计窗口（测试注入）。省略时由卡片按 `nowMs` 对齐整点自行推导——
-   * 页面渲染期算一次会冻结在挂载那一刻，空闲时 24h 窗口不再前移。
-   */
-  range?: LiveRoutingStatsRange
   /** 深链固定的请求 id（`?log=`）；由页面从 search 传入。 */
   pinnedLogId?: number | null
   onPinnedLogChange?: (id: number | null) => void
@@ -141,9 +105,6 @@ export interface LiveRoutingCardProps {
 
 export function LiveRoutingCard(props: LiveRoutingCardProps) {
   const { t } = useTranslation()
-  const containerRef = useRef<HTMLDivElement>(null)
-  const hubRef = useRef<HTMLDivElement>(null)
-  const memberRefs = useRef(new Map<string, HTMLDivElement>())
 
   const lanesQuery = useQuery({
     queryKey: [...LIVE_QUERY_PREFIX, 'lanes'],
@@ -151,88 +112,30 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     staleTime: 60 * 1000,
     meta: { errorToast: false },
   })
-  const lanes = useMemo(
-    () => sortLanesForRail(lanesQuery.data ?? []),
-    [lanesQuery.data]
-  )
+  const lanes = useMemo(() => lanesQuery.data ?? [], [lanesQuery.data])
   const laneNames = useMemo(() => lanes.map((lane) => lane.name), [lanes])
-  // 30s 渠道输出速度：成员行显示单渠道，车道行显示本车道合计。
+  // 30s 渠道输出速度：每张渠道卡显示自己的速度。
   const speed = useChannelSpeed()
-  // `sseDriven` 比“连接已建立”更准确：SSE 连上但帧过期时仍按轮询展示。
+  // `sseDriven` 比"连接已建立"更准确：SSE 连上但帧过期时仍按轮询展示。
   const { runtime, nowMs } = useLaneRuntime(laneNames)
 
-  // 统计窗口：优先用注入值；否则按 nowMs 推导最近 24 个小时桶。
-  // `to` 取**下一个整点**而不是当前整点：小时桶聚合按 `from <= ts < to` 取数，
-  // 用当前整点会把正在发生的这一小时（也就是用户此刻最关心的请求）排除掉，
-  // 导致有流量时车道行仍显示 0。nowMs 未就绪时 to=0，查询不发起。
-  const statsRange = useMemo<LiveRoutingStatsRange>(() => {
-    if (props.range) return props.range
-    return { ...liveStatsWindow(nowMs), granularity: 'hour' }
-  }, [props.range, nowMs])
-  const statsQuery = useQuery({
-    queryKey: [...LIVE_QUERY_PREFIX, 'lane-stats', statsRange.key],
-    queryFn: async () => {
-      const res = await getPBRStats({
-        granularity: statsRange.granularity ?? 'hour',
-        from: statsRange.from,
-        to: statsRange.to,
-        groupBy: 'lane',
-      })
-      return res.items
-    },
-    enabled: statsRange.to > 0,
-    staleTime: 30 * 1000,
-    refetchInterval: 60 * 1000,
-    meta: { errorToast: false },
-  })
-
-  const statsByLane = useMemo(
-    () => laneStatsMap(statsQuery.data ?? []),
-    [statsQuery.data]
-  )
-
-  // 车道全平铺：每条车道各自按顺序解析成员（顺序属于车道）。
+  // 每条车道按顺序解析成员（顺序属于车道），再平铺成成员行。
   const laneRows = useMemo(
     () => laneMemberRows({ lanes, snapshots: runtime.byLane, now: nowMs }),
     [lanes, runtime.byLane, nowMs]
   )
-  // 成员平铺：每个成员只出现一次，状态共享。
   const flatRows = useMemo(() => flattenMembers(laneRows), [laneRows])
+  // 同一渠道只保留一张卡；状态取"最可用的一档"。
+  const cards = useMemo(() => channelCards(flatRows), [flatRows])
 
-  // 连线 props 用「内容签名」稳定身份：SSE 每秒都会重建 flatRows，
-  // 但成员集合与运行态大类通常不变，空闲时连线子树不应跟着 1s 心跳重绘。
-  const memberKeysSig = useMemo(
-    () => flatRows.map((row) => row.key).join('\n'),
-    [flatRows]
-  )
-  const memberKeys = useMemo(
-    () => (memberKeysSig === '' ? [] : memberKeysSig.split('\n')),
-    [memberKeysSig]
-  )
-  const memberStatesSig = useMemo(
-    () => flatRows.map((row) => `${row.key}\u0001${row.state.kind}`).join('\n'),
-    [flatRows]
-  )
-  const memberStates = useMemo(() => {
-    const map = new Map<string, MemberLiveKind>()
-    for (const entry of memberStatesSig === ''
-      ? []
-      : memberStatesSig.split('\n')) {
-      const split = entry.lastIndexOf('\u0001')
-      if (split < 0) continue
-      map.set(entry.slice(0, split), entry.slice(split + 1) as MemberLiveKind)
-    }
-    return map
-  }, [memberStatesSig])
-  // 脉冲只由真实尝试驱动：最近 2 秒内被选路选中过的成员。
-  // 值带上尝试时间，供连线把「每次新尝试」映射成一次重新播放的有限脉冲。
+  // 脉冲只由真实尝试驱动：最近 2 秒内被选路选中过的渠道。
   const pulseSig = useMemo(
     () =>
-      flatRows
-        .filter((row) => isRecentlyAttempted(row.lastAttemptAtMs, nowMs))
-        .map((row) => `${row.key}\u0001${row.lastAttemptAtMs ?? ''}`)
+      cards
+        .filter((card) => isRecentlyAttempted(card.lastAttemptAtMs, nowMs))
+        .map((card) => `${card.channel}\u0001${card.lastAttemptAtMs ?? ''}`)
         .join('\n'),
-    [flatRows, nowMs]
+    [cards, nowMs]
   )
   const pulseTokens = useMemo(() => {
     const map = new Map<string, number>()
@@ -244,12 +147,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     }
     return map
   }, [pulseSig])
-  const accents = useMemo(
-    () =>
-      new Map(lanes.map((lane, index) => [lane.name, getChartColor(index)])),
-    [lanes]
-  )
-  const laneAccent = (lane: string) => accents.get(lane) ?? getChartColor(0)
 
   const [requestScope, setRequestScope] = useState<LiveRequestScope>('live')
   // 「今天」的查询键按本地日界变化，跨过午夜自动换键重取。
@@ -259,7 +156,6 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     return Math.floor(date.getTime() / 1000)
   }, [nowMs])
   // 每 5s 刷新一次列表；范围切换只改查询参数，不重建组件。
-  // 全局请求流：不再按车道过滤（2026-12-03 用户裁决：实时路由不做车道切换）。
   const requestsQuery = useQuery({
     queryKey: [
       ...LIVE_QUERY_PREFIX,
@@ -279,10 +175,18 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     meta: { errorToast: false },
   })
 
-  // 拓扑归属跟着「故事区讲的那条请求」走：固定了就用固定的，否则用最新一条。
-  // 这样点选列表行时，成员徽章与下方叙事始终是同一个请求，不会各说各话。
+  // 卡片归属跟着「故事区讲的那条请求」走：固定了就用固定的，否则用最新一条。
   const story = storyLog(requestsQuery.data ?? [], props.pinnedLogId ?? null)
   const attribution = useMemo(() => requestAttribution(story), [story])
+  // 回答了这个请求的渠道：优先按成员标签精确匹配，匹配不到时按 `channel/model` 前缀。
+  const answeredChannel = useMemo(() => {
+    const answered = attribution.answered
+    if (!answered) return null
+    const row = flatRows.find((item) => item.label === answered)
+    if (row) return row.channel
+    const split = answered.lastIndexOf('/')
+    return split > 0 ? answered.slice(0, split) : null
+  }, [flatRows, attribution.answered])
   // 固定了 id 但它已不在当前窗口：故事区展示的是最新一条，必须明说。
   const pinnedMissing =
     props.pinnedLogId != null &&
@@ -342,13 +246,8 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
     },
   })
 
-  const registerMemberRef = (key: string, el: HTMLDivElement | null) => {
-    if (el) memberRefs.current.set(key, el)
-    else memberRefs.current.delete(key)
-  }
   const refresh = () => {
     void lanesQuery.refetch()
-    void statsQuery.refetch()
     void requestsQuery.refetch()
     speed.refetch()
   }
@@ -366,7 +265,7 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
           {lanes.length > 0 && (
             <span className='text-muted-foreground text-[11px]'>
               {lanes.length} {lanes.length === 1 ? t('Lane') : t('Lanes')} ·{' '}
-              {flatRows.length} {t('Members')}
+              {cards.length} {cards.length === 1 ? t('Channel') : t('Channels')}
             </span>
           )}
           {lanes.length > 0 && (
@@ -417,85 +316,21 @@ export function LiveRoutingCard(props: LiveRoutingCardProps) {
         )}
 
         {lanes.length > 0 && (
-          /*
-           * magpie 同构 map：车道（全平铺）→ PBR → 成员（全平铺）。
-           * 成员顺序完全相同的车道合并成一束线；顺序不同的线束在网关出口错开。
-           * 成员列是单列，连线从网关右侧扇出时不会穿过相邻卡片。
-           */
-          <div
-            ref={containerRef}
-            className='relative grid gap-4 lg:grid-cols-[minmax(220px,260px)_minmax(96px,1fr)_minmax(0,30rem)] lg:items-center lg:gap-8'
-          >
-            <div className='relative z-10 min-w-0 lg:self-center'>
-              <LiveRoutingLanes
-                lanes={lanes}
-                byLane={laneRows}
-                statsByLane={statsByLane}
-                speedByChannel={speed.byChannel}
-                accents={accents}
-              />
-            </div>
-
-            <div className='relative z-10 hidden justify-center lg:flex'>
-              <div
-                ref={hubRef}
-                className='border-border/70 bg-card relative flex flex-col items-center gap-1 rounded-2xl border px-4 py-3 shadow-sm'
-              >
-                <span
-                  aria-hidden='true'
-                  className='bg-success absolute top-2 right-2 size-1.5 rounded-full motion-safe:animate-pulse'
-                />
-                <span className='bg-primary/10 text-primary flex size-10 items-center justify-center rounded-xl'>
-                  <Logo className='size-6' />
-                </span>
-                <span className='text-[11px] font-medium'>PBR</span>
-                <span className='text-muted-foreground text-[10px]'>
-                  {t('Gateway')}
-                </span>
-              </div>
-            </div>
-
-            {/* 成员列固定在网格末列；网关列吃掉剩余空间以保持视觉居中。 */}
-            <div className='relative z-10 min-w-0'>
-              <div className='mb-2 flex items-center justify-between gap-2'>
-                <span className='text-muted-foreground text-[11px]'>
-                  {flatRows.length} {t('Members')}
-                </span>
-                <span className='text-muted-foreground text-[11px]'>
-                  {runtime.sseDriven
-                    ? t('Live updates via SSE')
-                    : t('Falling back to polling')}
-                </span>
-              </div>
-              <MemberRows
-                rows={flatRows}
-                accent={laneAccent(lanes[0]?.name ?? '')}
-                registerRef={registerMemberRef}
-                answeredMember={attribution.answered}
-                bypassedMembers={attribution.bypassed}
-                speedByChannel={speed.byChannel}
-              />
-            </div>
-
-            <RoutingConnectors
-              containerRef={containerRef}
-              hubRef={hubRef}
-              memberRefs={memberRefs}
-              memberKeys={memberKeys}
-              memberStates={memberStates}
-              pulseTokens={pulseTokens}
-            />
-          </div>
+          <LiveRoutingChannels
+            cards={cards}
+            speedByChannel={speed.byChannel}
+            answeredChannel={answeredChannel}
+            pulseTokens={pulseTokens}
+          />
         )}
       </div>
 
       {lanes.length > 0 && (
         <div className='flex flex-col'>
           {/*
-           * 路由故事在车道/成员两区之后、请求列表之上，全宽纯文本（magpie 式）。
-           * 顺序固定为「车道平铺 → 成员平铺 → 故事 → 请求」。
+           * 路由故事在渠道网格之后、请求列表之上，全宽纯文本。
+           * 顺序固定为「渠道卡片 → 故事 → 请求」。
            */}
-          {/* 与请求列表同一 16px 内缩：两段左边缘对齐（分隔线仍由 story 自己画满宽）。 */}
           <div className='px-4'>
             <LiveRouteStory
               log={story}
